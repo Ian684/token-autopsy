@@ -109,6 +109,12 @@ pub fn call_payload(
                     .map(norm_ws)
                     .unwrap_or_else(canonical),
             };
+            // Directory-independent identity, used to match acceptance checks
+            // (`progress`) against the agent's own test runs.
+            m.insert(
+                "command_fp".into(),
+                Value::String(fp(salt, "command", &[&cmd])),
+            );
             fp(salt, "cmd", &[&cmd, cwd])
         }
         "edit" => {

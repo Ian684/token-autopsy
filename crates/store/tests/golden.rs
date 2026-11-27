@@ -235,10 +235,10 @@ fn file_database_persists_and_migrations_are_idempotent() {
         let mut s = Store::open(&db).unwrap();
         s.ingest_file(Provider::Codex, &fixture("codex/normal.jsonl"))
             .unwrap();
-        assert_eq!(s.schema_version().unwrap(), 5);
+        assert_eq!(s.schema_version().unwrap(), 6);
     }
     let s = Store::open(&db).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 5);
+    assert_eq!(s.schema_version().unwrap(), 6);
     assert_eq!(
         s.usage_totals(&Filter::default()).unwrap().total.known,
         3850
@@ -268,7 +268,7 @@ fn v1_database_upgrades_without_losing_rows() {
         .unwrap();
     }
     let s = Store::open(&db).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 5);
+    assert_eq!(s.schema_version().unwrap(), 6);
     let rows = s.usage_rows(&Filter::default()).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].total(), Some(10));

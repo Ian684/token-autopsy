@@ -207,6 +207,11 @@ enum Cmd {
         #[arg(long)]
         demo: bool,
     },
+    /// Progress against a frozen acceptance spec (no spec → no percentage).
+    Progress {
+        #[command(subcommand)]
+        cmd: ProgressCmd,
+    },
     /// Open the local Web Studio (127.0.0.1 only; a fresh access token each start).
     Dashboard {
         /// Port to listen on (0 = pick a free one).
@@ -543,6 +548,10 @@ fn run(cli: Cli) -> R<()> {
             };
             graph_cmd(&store, &f, session.is_some(), format, out.as_deref(), demo)
         }
+        Cmd::Progress { cmd } => {
+            let (store, _) = open_db(&cli.db)?;
+            progress_cmd(&store, cmd)
+        }
         Cmd::Dashboard { port, demo, prices } => {
             // Demo files must outlive the server so explain can read them.
             let (store, _demo_dir) = if demo {
@@ -815,6 +824,43 @@ fn demo_store_keep() -> R<(Store, ImportReport, DemoDir)> {
         rep.merge(&store.ingest_file(*provider, &p)?);
     }
     Ok((store, rep, dir))
+}
+
+#[derive(Subcommand)]
+enum ProgressCmd {
+    /// Validate and freeze a spec file (agentdoctor-acceptance/1 JSON). Editing
+    /// the file later creates a new version; old results stay with the old one.
+    AddSpec { file: PathBuf },
+    /// List stored specs.
+    Specs {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run the spec's runner commands in REPO. Shows them first; needs --yes to execute.
+    Run {
+        spec: String,
+        #[arg(long)]
+        repo: PathBuf,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Record a manual result for one check.
+    Mark {
+        spec: String,
+        check: String,
+        #[arg(value_parser = ["pass", "fail", "unknown"])]
+        result: String,
+    },
+    /// Show progress curves (observed in a session, runner, manual) and R08 stalls.
+    Show {
+        spec: String,
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1334,6 +1380,360 @@ fn graph_cmd(
         None => print!("{body}"),
     }
     Ok(())
+}
+
+// ---- progress ----
+
+/// Current UTC time as RFC 3339 (`2026-11-27T10:00:00Z`).
+fn now_rfc3339() -> String {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    fmt_utc(ms).replace(' ', "T")
+}
+
+/// Environment passed to runner commands. Everything else (API keys, tokens,
+/// credentials in env vars) is removed (AGENTS.md §8).
+const RUNNER_ENV: &[&str] = &[
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "SystemDrive",
+    "WINDIR",
+    "TEMP",
+    "TMP",
+    "HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "LANG",
+    "LC_ALL",
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "TERM",
+];
+
+struct RunOutcome {
+    passed: Option<bool>,
+    exit_code: Option<i64>,
+    duration_ms: i64,
+    note: String,
+}
+
+fn run_one(argv: &[String], cwd: &Path, timeout_s: u64, expected: i64) -> RunOutcome {
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..])
+        .current_dir(cwd)
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    for k in RUNNER_ENV {
+        if let Some(v) = std::env::var_os(k) {
+            cmd.env(k, v);
+        }
+    }
+    let start = std::time::Instant::now();
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            return RunOutcome {
+                passed: None,
+                exit_code: None,
+                duration_ms: 0,
+                note: format!("could not start: {e}"),
+            };
+        }
+    };
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let code = status.code().map(i64::from);
+                return RunOutcome {
+                    passed: code.map(|c| c == expected),
+                    exit_code: code,
+                    duration_ms: start.elapsed().as_millis() as i64,
+                    note: match code {
+                        Some(c) => format!("exit code {c}"),
+                        None => "terminated by a signal".into(),
+                    },
+                };
+            }
+            Ok(None) if start.elapsed().as_secs() >= timeout_s => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return RunOutcome {
+                    passed: None,
+                    exit_code: None,
+                    duration_ms: start.elapsed().as_millis() as i64,
+                    note: format!("timed out after {timeout_s}s (result unknown)"),
+                };
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(e) => {
+                return RunOutcome {
+                    passed: None,
+                    exit_code: None,
+                    duration_ms: 0,
+                    note: format!("wait failed: {e}"),
+                };
+            }
+        }
+    }
+}
+
+fn pctf(x: f64) -> String {
+    format!("{:.0}%", x * 100.0)
+}
+
+fn progress_cmd(store: &Store, cmd: ProgressCmd) -> R<()> {
+    use agentdoctor_analysis::progress::AcceptanceSpec;
+    use agentdoctor_server::service::{load_spec, progress_report};
+    match cmd {
+        ProgressCmd::AddSpec { file } => {
+            if std::fs::metadata(&file)?.len() > 1024 * 1024 {
+                return Err("spec file larger than 1 MiB".into());
+            }
+            let spec = AcceptanceSpec::parse(&std::fs::read_to_string(&file)?)?;
+            let id = spec.id();
+            let new = store.save_spec(
+                &id,
+                &spec.task_id,
+                &spec.version(),
+                &serde_json::to_string(&spec)?,
+            )?;
+            println!(
+                "{} spec {id} ({} checks, total weight {})",
+                if new { "stored" } else { "already stored:" },
+                spec.checks.len(),
+                spec.total_weight()
+            );
+            Ok(())
+        }
+        ProgressCmd::Specs { json } => {
+            let list = store.specs()?;
+            if json {
+                let v: Vec<_> = list
+                    .iter()
+                    .map(|(id, t, v, _)| json!({"spec_id": id, "task_id": t, "version": v}))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else if list.is_empty() {
+                println!("No specs yet. Add one with `{APP} progress add-spec FILE`.");
+            } else {
+                for (id, _, _, _) in list {
+                    println!("{id}");
+                }
+            }
+            Ok(())
+        }
+        ProgressCmd::Run {
+            spec,
+            repo,
+            yes,
+            json,
+        } => {
+            let s = load_spec(store, &spec)?;
+            if !repo.is_dir() {
+                return Err(format!("repository folder not found: {}", repo.display()).into());
+            }
+            let repo = repo.canonicalize()?;
+            let checks: Vec<_> = s.checks.iter().filter(|c| c.runner.is_some()).collect();
+            if checks.is_empty() {
+                return Err("no check in this spec has a runner".into());
+            }
+            eprintln!(
+                "Will run in {} (no shell, cleared environment, output not stored):",
+                repo.display()
+            );
+            for c in &checks {
+                let r = c.runner.as_ref().expect("filtered");
+                eprintln!(
+                    "  [{}] {}   (cwd: {}, timeout {}s)",
+                    c.check_id,
+                    r.argv.join(" "),
+                    r.cwd.as_deref().unwrap_or("."),
+                    r.timeout_s
+                );
+            }
+            if !yes {
+                return Err(
+                    "review the commands above, then re-run with --yes to execute them".into(),
+                );
+            }
+            let mut rows = Vec::new();
+            for c in checks {
+                let r = c.runner.as_ref().expect("filtered");
+                let cwd = repo.join(r.cwd.as_deref().unwrap_or(""));
+                let cwd = cwd
+                    .canonicalize()
+                    .map_err(|e| format!("{}: {e}", cwd.display()))?;
+                if !cwd.starts_with(&repo) {
+                    return Err(format!(
+                        "check {}: working directory escapes the repository",
+                        c.check_id
+                    )
+                    .into());
+                }
+                let out = run_one(
+                    &r.argv,
+                    &cwd,
+                    r.timeout_s,
+                    c.expected_exit_code.unwrap_or(0),
+                );
+                let at = now_rfc3339();
+                let id = store.add_result(
+                    &spec,
+                    &c.check_id,
+                    out.passed,
+                    &at,
+                    "runner",
+                    out.exit_code,
+                    Some(out.duration_ms),
+                )?;
+                rows.push(json!({"check_id": c.check_id, "passed": out.passed, "exit_code": out.exit_code, "duration_ms": out.duration_ms, "note": out.note, "result_id": id}));
+                if !json {
+                    let mark = match out.passed {
+                        Some(true) => "✓ pass",
+                        Some(false) => "✗ fail",
+                        None => "? unknown",
+                    };
+                    println!(
+                        "  {mark:<10} {}  ({}, {} ms)",
+                        c.check_id, out.note, out.duration_ms
+                    );
+                }
+            }
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"spec_id": spec, "results": rows}))?
+                );
+            }
+            Ok(())
+        }
+        ProgressCmd::Mark {
+            spec,
+            check,
+            result,
+        } => {
+            let s = load_spec(store, &spec)?;
+            if !s.checks.iter().any(|c| c.check_id == check) {
+                return Err(format!("spec {spec} has no check {check:?}").into());
+            }
+            let passed = match result.as_str() {
+                "pass" => Some(true),
+                "fail" => Some(false),
+                _ => None,
+            };
+            store.add_result(&spec, &check, passed, &now_rfc3339(), "manual", None, None)?;
+            println!(
+                "recorded manual result {result} for {check} (kept separate from runner/observed results)"
+            );
+            Ok(())
+        }
+        ProgressCmd::Show {
+            spec,
+            session,
+            json,
+        } => {
+            let v = progress_report(store, &spec, session.as_deref())?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+                return Ok(());
+            }
+            println!(
+                "Spec {}  —  {}",
+                v["spec_id"].as_str().unwrap_or("?"),
+                v["definition"].as_str().unwrap_or("")
+            );
+            let show = |name: &str, s: &serde_json::Value| {
+                let n = s["points"].as_array().map_or(0, Vec::len);
+                if n == 0 {
+                    println!("\n{name}: no results");
+                    return;
+                }
+                println!(
+                    "\n{name}: progress {}–{} after {n} results; accepted at {}; regressions {}{}",
+                    pctf(s["final_lower"].as_f64().unwrap_or(0.0)),
+                    pctf(s["final_upper"].as_f64().unwrap_or(0.0)),
+                    s["accepted_at"].as_str().unwrap_or("never"),
+                    s["regressions"],
+                    s["flaky_suspects"]
+                        .as_array()
+                        .filter(|a| !a.is_empty())
+                        .map_or(String::new(), |a| format!("; flaky suspects {a:?}"))
+                );
+                for p in s["points"].as_array().into_iter().flatten() {
+                    println!(
+                        "  {}  {:<16} {:<8} → {}–{}{}",
+                        p["at"].as_str().unwrap_or("?"),
+                        p["check_id"].as_str().unwrap_or("?"),
+                        match p["passed"].as_bool() {
+                            Some(true) => "pass",
+                            Some(false) => "fail",
+                            None => "unknown",
+                        },
+                        pctf(p["lower"].as_f64().unwrap_or(0.0)),
+                        pctf(p["upper"].as_f64().unwrap_or(0.0)),
+                        if p["regression"] == true {
+                            "  ← regression"
+                        } else {
+                            ""
+                        }
+                    );
+                }
+            };
+            if v["observed"].is_null() {
+                println!("\nobserved: pass --session ID to match the agent's own test runs");
+            } else {
+                let o = &v["observed"];
+                show(
+                    &format!(
+                        "observed (session {})",
+                        o["session"].as_str().unwrap_or("?")
+                    ),
+                    &o["series"],
+                );
+                let t = &o["tokens"];
+                println!(
+                    "  tokens to acceptance: {} (requests {}, unknown {}); session total {} known + {} unknown requests",
+                    t["tokens_to_acceptance"]
+                        .as_u64()
+                        .map_or("not accepted".into(), group),
+                    t["requests_to_acceptance"],
+                    t["unknown_requests_before_acceptance"],
+                    group(t["tokens_total"].as_u64().unwrap_or(0)),
+                    t["unknown_requests_total"]
+                );
+                for st in o["stalls"].as_array().into_iter().flatten() {
+                    println!(
+                        "  R08 progress stall ({} confidence): {} → {}, {} observations at {}–{}, {} tokens over {} requests",
+                        st["confidence_level"].as_str().unwrap_or("?"),
+                        st["from"].as_str().unwrap_or("?"),
+                        st["to"].as_str().unwrap_or("?"),
+                        st["observations"],
+                        pctf(st["lower"].as_f64().unwrap_or(0.0)),
+                        pctf(st["upper"].as_f64().unwrap_or(0.0)),
+                        group(st["tokens"].as_u64().unwrap_or(0)),
+                        st["requests"]
+                    );
+                }
+                if let Some(a) = o["checks_without_observe"]
+                    .as_array()
+                    .filter(|a| !a.is_empty())
+                {
+                    println!("  checks with no `observe` command (never matched in logs): {a:?}");
+                }
+            }
+            show("runner", &v["runner"]);
+            show("manual", &v["manual"]);
+            println!("\n{}", v["note"].as_str().unwrap_or(""));
+            Ok(())
+        }
+    }
 }
 
 // ---- labelling support ----

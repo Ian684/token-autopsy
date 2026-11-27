@@ -609,6 +609,162 @@ fn graph_command_formats_and_cycles() {
 }
 
 #[test]
+fn progress_spec_runner_manual_and_observed() {
+    let dir = tmpdir("progress");
+    let db = dir.join("p.db");
+    let db_s = db.to_str().unwrap().to_owned();
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::copy(fixtures().join("claude/waste.jsonl"), logs.join("w.jsonl")).unwrap();
+    stdout_json(&run(&[
+        "--db",
+        &db_s,
+        "scan",
+        "--agent",
+        "claude",
+        "--path",
+        logs.to_str().unwrap(),
+        "--allow",
+        "--json",
+    ]));
+
+    let exe = env!("CARGO_BIN_EXE_agentdoctor");
+    let idle_db = dir.join("idle.db");
+    let spec = serde_json::json!({
+        "schema": "agentdoctor-acceptance/1",
+        "task_id": "demo-task",
+        "checks": [
+            {"check_id": "npm", "description": "npm test passes", "weight": 2, "required": true, "observe": {"command": "npm  test"}},
+            {"check_id": "cli", "description": "binary starts", "weight": 1, "runner": {"argv": [exe, "--version"]}},
+            {"check_id": "bad", "description": "unknown command fails", "weight": 1, "runner": {"argv": [exe, "no-such-command"]}},
+            {"check_id": "slow", "description": "times out", "weight": 1,
+             "runner": {"argv": [exe, "--db", idle_db.to_str().unwrap(), "dashboard", "--port", "0"], "timeout_s": 1}},
+            {"check_id": "review", "description": "a human approved it", "weight": 1}
+        ]
+    });
+    let file = dir.join("spec.json");
+    std::fs::write(&file, spec.to_string()).unwrap();
+    let add = run(&[
+        "--db",
+        &db_s,
+        "progress",
+        "add-spec",
+        file.to_str().unwrap(),
+    ]);
+    assert!(add.status.success());
+    let out = String::from_utf8_lossy(&add.stdout).to_string();
+    let id = out
+        .split_whitespace()
+        .find(|w| w.starts_with("demo-task@"))
+        .unwrap()
+        .to_owned();
+    // Same content again: no new version.
+    let again = String::from_utf8_lossy(
+        &run(&[
+            "--db",
+            &db_s,
+            "progress",
+            "add-spec",
+            file.to_str().unwrap(),
+        ])
+        .stdout,
+    )
+    .to_string();
+    assert!(again.contains("already stored"));
+
+    // Without --yes nothing runs.
+    let dry = run(&[
+        "--db",
+        &db_s,
+        "progress",
+        "run",
+        &id,
+        "--repo",
+        dir.to_str().unwrap(),
+    ]);
+    assert_eq!(dry.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&dry.stderr).contains("--yes"));
+    let r = stdout_json(&run(&["--db", &db_s, "progress", "show", &id, "--json"]));
+    assert_eq!(r["runner"]["points"].as_array().unwrap().len(), 0);
+
+    let ran = stdout_json(&run(&[
+        "--db",
+        &db_s,
+        "progress",
+        "run",
+        &id,
+        "--repo",
+        dir.to_str().unwrap(),
+        "--yes",
+        "--json",
+    ]));
+    let by: std::collections::HashMap<String, serde_json::Value> = ran["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| {
+            (
+                x["check_id"].as_str().unwrap().to_owned(),
+                x["passed"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(by["cli"], true);
+    assert_eq!(by["bad"], false);
+    assert_eq!(
+        by["slow"],
+        serde_json::Value::Null,
+        "timeout → unknown, never a guess"
+    );
+
+    assert!(
+        run(&["--db", &db_s, "progress", "mark", &id, "review", "pass"])
+            .status
+            .success()
+    );
+    assert_eq!(
+        run(&["--db", &db_s, "progress", "mark", &id, "nope", "pass"])
+            .status
+            .code(),
+        Some(1)
+    );
+
+    let r = stdout_json(&run(&[
+        "--db",
+        &db_s,
+        "progress",
+        "show",
+        &id,
+        "--session",
+        "mix_storm_then_loop",
+        "--json",
+    ]));
+    // Observed: the agent ran `npm test` 6 times, always failing.
+    let obs = &r["observed"]["series"];
+    assert_eq!(obs["points"].as_array().unwrap().len(), 6);
+    assert_eq!(obs["final_lower"], 0.0);
+    assert!((obs["final_upper"].as_f64().unwrap() - 4.0 / 6.0).abs() < 1e-9);
+    assert!(obs["accepted_at"].is_null());
+    assert!(
+        r["observed"]["tokens"]["tokens_to_acceptance"].is_null(),
+        "not accepted: no tokens-to-acceptance"
+    );
+    // Runner: cli pass (1) + bad fail + slow unknown; npm/review never run by the runner.
+    let run_s = &r["runner"];
+    assert!((run_s["final_lower"].as_f64().unwrap() - 1.0 / 6.0).abs() < 1e-9);
+    assert!((run_s["final_upper"].as_f64().unwrap() - 5.0 / 6.0).abs() < 1e-9);
+    // Manual results are a separate stream.
+    assert_eq!(r["manual"]["points"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        run(&["--db", &db_s, "progress", "show", "nope@000"])
+            .status
+            .code(),
+        Some(1)
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn missing_folder_fails_with_1() {
     let dir = tmpdir("missing");
     let db = dir.join("t.db");

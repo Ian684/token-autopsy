@@ -260,6 +260,131 @@ pub fn explain(store: &Store, f: &Filter, id: &str) -> R<Explained> {
     })
 }
 
+/// Loads a stored acceptance spec.
+pub fn load_spec(
+    store: &Store,
+    spec_id: &str,
+) -> R<agentdoctor_analysis::progress::AcceptanceSpec> {
+    let body = store
+        .spec_body(spec_id)?
+        .ok_or_else(|| format!("no acceptance spec {spec_id} (see `progress spec list`)"))?;
+    Ok(agentdoctor_analysis::progress::AcceptanceSpec::parse(
+        &body,
+    )?)
+}
+
+/// Progress for one spec: separate curves for observed (needs a session),
+/// runner and manual results, plus tokens-to-acceptance and R08 stalls for
+/// the observed curve.
+pub fn progress_report(store: &Store, spec_id: &str, session: Option<&str>) -> R<Value> {
+    use agentdoctor_adapters::fingerprint::norm_ws;
+    use agentdoctor_analysis::progress::{self as pg, CheckResult, Provenance, StallConfig};
+    let spec = load_spec(store, spec_id)?;
+    let stored = store.results(spec_id)?;
+    let to_results = |prov: &str, p: Provenance| -> Vec<CheckResult> {
+        stored
+            .iter()
+            .filter(|r| r.provenance == prov)
+            .map(|r| CheckResult {
+                check_id: r.check_id.clone(),
+                passed: r.passed,
+                at: Some(r.at.clone()),
+                at_ms: agentdoctor_air::parse_rfc3339_ms(&r.at),
+                provenance: p,
+                evidence: format!("{prov}:{}", r.id),
+            })
+            .collect()
+    };
+    let runner = pg::series(&spec, &to_results("runner", Provenance::Runner));
+    let manual = pg::series(&spec, &to_results("manual", Provenance::Manual));
+
+    let mut observed = Value::Null;
+    if let Some(sid) = session {
+        let fps: BTreeMap<String, String> = spec
+            .checks
+            .iter()
+            .filter_map(|c| {
+                c.observe.as_ref().map(|o| {
+                    (
+                        c.check_id.clone(),
+                        store.fingerprint("command", &[&norm_ws(&o.command)]),
+                    )
+                })
+            })
+            .collect();
+        let f = Filter {
+            session_id: Some(sid.to_owned()),
+            ..Default::default()
+        };
+        let rows = store.events(&f)?;
+        if rows.is_empty() {
+            return Err(format!("no events for session {sid}").into());
+        }
+        let evs: Vec<pg::ObservedEvent> = rows
+            .iter()
+            .map(|e| {
+                (
+                    e.event_type.clone(),
+                    e.payload.clone(),
+                    e.timestamp_utc.clone(),
+                    e.event_id.clone(),
+                    e.tool_call_id.clone(),
+                )
+            })
+            .collect();
+        let edits: Vec<i64> = rows
+            .iter()
+            .filter(|e| {
+                e.event_type == "TOOL_CALL"
+                    && matches!(
+                        e.payload.get("tool_class").and_then(Value::as_str),
+                        Some("edit" | "write")
+                    )
+            })
+            .filter_map(|e| {
+                e.timestamp_utc
+                    .as_deref()
+                    .and_then(agentdoctor_air::parse_rfc3339_ms)
+            })
+            .collect();
+        let results = pg::observed_results(&spec, &fps, &evs);
+        let s = pg::series(&spec, &results);
+        let usage: Vec<(i64, Option<u64>)> = store
+            .usage_rows(&f)?
+            .iter()
+            .filter_map(|u| {
+                u.timestamp_utc
+                    .as_deref()
+                    .and_then(agentdoctor_air::parse_rfc3339_ms)
+                    .map(|t| (t, u.total()))
+            })
+            .collect();
+        let stalls = pg::stalls(&s, &usage, &edits, &StallConfig::default());
+        let unobservable: Vec<&str> = spec
+            .checks
+            .iter()
+            .filter(|c| c.observe.is_none())
+            .map(|c| c.check_id.as_str())
+            .collect();
+        observed = json!({
+            "session": sid,
+            "series": s,
+            "tokens": pg::token_view(&s, &usage),
+            "stalls": stalls,
+            "checks_without_observe": unobservable,
+        });
+    }
+    Ok(json!({
+        "spec_id": spec.id(),
+        "spec": spec,
+        "definition": "progress = passed weight / total weight; lower bound treats unknown as not passed, upper bound as passed",
+        "observed": observed,
+        "runner": runner,
+        "manual": manual,
+        "note": "Streams are kept separate. Progress and tokens are correlated, not causally linked.",
+    }))
+}
+
 /// Capability matrix shown by `doctor` and the Settings page.
 pub fn capabilities() -> Value {
     json!({

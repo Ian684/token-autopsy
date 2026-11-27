@@ -100,7 +100,34 @@ CREATE INDEX usage_session ON usage(provider, session_id);
            finding_id TEXT PRIMARY KEY, label TEXT NOT NULL CHECK(label IN ('accept','reject','ignore')),
            rule_id TEXT, updated_at INTEGER NOT NULL);",
     ),
+    (
+        6,
+        // Frozen acceptance specs and the results that are not derivable from
+        // logs (trusted runner, manual marks). Observed results are recomputed.
+        "CREATE TABLE acceptance_specs(
+           spec_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, version TEXT NOT NULL,
+           body_json TEXT NOT NULL, created_at INTEGER NOT NULL);
+         CREATE TABLE acceptance_results(
+           id INTEGER PRIMARY KEY AUTOINCREMENT,
+           spec_id TEXT NOT NULL REFERENCES acceptance_specs(spec_id) ON DELETE CASCADE,
+           check_id TEXT NOT NULL, passed INTEGER, at TEXT NOT NULL,
+           provenance TEXT NOT NULL CHECK(provenance IN ('runner','manual')),
+           exit_code INTEGER, duration_ms INTEGER);
+         CREATE INDEX acceptance_results_spec ON acceptance_results(spec_id, at);",
+    ),
 ];
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StoredResult {
+    pub id: i64,
+    pub spec_id: String,
+    pub check_id: String,
+    pub passed: Option<bool>,
+    pub at: String,
+    pub provenance: String,
+    pub exit_code: Option<i64>,
+    pub duration_ms: Option<i64>,
+}
 
 /// 256-bit salt from the OS-seeded hasher keys (no extra dependency).
 fn random_salt() -> String {
@@ -237,6 +264,88 @@ impl Store {
             |r| r.get(0),
         )?;
         Ok(s)
+    }
+
+    /// Salted fingerprint with this database's salt (for matching user-given
+    /// commands against stored fingerprints; the salt itself never leaves).
+    pub fn fingerprint(&self, kind: &str, parts: &[&str]) -> String {
+        agentdoctor_adapters::fingerprint::fp(&self.salt, kind, parts)
+    }
+
+    // ---- acceptance specs ----
+
+    /// Stores a spec under its id; identical content is a no-op.
+    pub fn save_spec(
+        &self,
+        spec_id: &str,
+        task_id: &str,
+        version: &str,
+        body_json: &str,
+    ) -> Result<bool> {
+        let n = self.conn.execute(
+            "INSERT OR IGNORE INTO acceptance_specs(spec_id, task_id, version, body_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![spec_id, task_id, version, body_json, now()],
+        )?;
+        Ok(n > 0)
+    }
+
+    pub fn specs(&self) -> Result<Vec<(String, String, String, i64)>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT spec_id, task_id, version, created_at FROM acceptance_specs ORDER BY created_at, spec_id")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn spec_body(&self, spec_id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT body_json FROM acceptance_specs WHERE spec_id = ?1",
+                [spec_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_result(
+        &self,
+        spec_id: &str,
+        check_id: &str,
+        passed: Option<bool>,
+        at: &str,
+        provenance: &str,
+        exit_code: Option<i64>,
+        duration_ms: Option<i64>,
+    ) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO acceptance_results(spec_id, check_id, passed, at, provenance, exit_code, duration_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![spec_id, check_id, passed.map(i64::from), at, provenance, exit_code, duration_ms],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn results(&self, spec_id: &str) -> Result<Vec<StoredResult>> {
+        let mut st = self.conn.prepare(
+            "SELECT id, spec_id, check_id, passed, at, provenance, exit_code, duration_ms
+             FROM acceptance_results WHERE spec_id = ?1 ORDER BY at, id",
+        )?;
+        let rows = st.query_map([spec_id], |r| {
+            Ok(StoredResult {
+                id: r.get(0)?,
+                spec_id: r.get(1)?,
+                check_id: r.get(2)?,
+                passed: r.get::<_, Option<i64>>(3)?.map(|v| v != 0),
+                at: r.get(4)?,
+                provenance: r.get(5)?,
+                exit_code: r.get(6)?,
+                duration_ms: r.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     // ---- local annotations ----
