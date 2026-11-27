@@ -1,0 +1,122 @@
+{
+  "acceptance": {
+    "accepted_agree": 8,
+    "false_done": 0,
+    "invented_values": 0,
+    "mean_abs_error_final": 0.0,
+    "regressions_found": 3,
+    "regressions_true": 3,
+    "scenarios": 8
+  },
+  "data": "synthetic only (crates/bench/src/scenarios.rs e4(), same author as the method)",
+  "experiment": "E4 progress: activity proxy vs acceptance evidence",
+  "proxy": {
+    "accepted_agree": 5,
+    "false_done": 5,
+    "invented_values": 1,
+    "mean_abs_error_final": 0.2857142857142857,
+    "regressions_found": 0,
+    "regressions_true": 3,
+    "scenarios": 8
+  },
+  "reproduce": "cargo run -p agentdoctor-bench --release -- --write",
+  "rows": [
+    {
+      "acceptance_accepted": true,
+      "acceptance_final": 1.0,
+      "acceptance_regressions": 0,
+      "acceptance_upper": 1.0,
+      "proxy_final": 1.0,
+      "proxy_regressions": 0,
+      "scenario": "e4_steady_success",
+      "truth_accepted": true,
+      "truth_final": 1.0,
+      "truth_regressions": 0
+    },
+    {
+      "acceptance_accepted": false,
+      "acceptance_final": 0.5,
+      "acceptance_regressions": 0,
+      "acceptance_upper": 0.5,
+      "proxy_final": 1.0,
+      "proxy_regressions": 0,
+      "scenario": "e4_busy_no_progress",
+      "truth_accepted": false,
+      "truth_final": 0.5,
+      "truth_regressions": 0
+    },
+    {
+      "acceptance_accepted": true,
+      "acceptance_final": 0.5,
+      "acceptance_regressions": 1,
+      "acceptance_upper": 0.5,
+      "proxy_final": 1.0,
+      "proxy_regressions": 0,
+      "scenario": "e4_regression",
+      "truth_accepted": true,
+      "truth_final": 0.5,
+      "truth_regressions": 1
+    },
+    {
+      "acceptance_accepted": true,
+      "acceptance_final": 1.0,
+      "acceptance_regressions": 1,
+      "acceptance_upper": 1.0,
+      "proxy_final": 1.0,
+      "proxy_regressions": 0,
+      "scenario": "e4_recover_after_regression",
+      "truth_accepted": true,
+      "truth_final": 1.0,
+      "truth_regressions": 1
+    },
+    {
+      "acceptance_accepted": false,
+      "acceptance_final": null,
+      "acceptance_regressions": 0,
+      "acceptance_upper": null,
+      "proxy_final": 1.0,
+      "proxy_regressions": 0,
+      "scenario": "e4_no_checks_run",
+      "truth_accepted": false,
+      "truth_final": null,
+      "truth_regressions": 0
+    },
+    {
+      "acceptance_accepted": false,
+      "acceptance_final": 0.5,
+      "acceptance_regressions": 0,
+      "acceptance_upper": 1.0,
+      "proxy_final": 1.0,
+      "proxy_regressions": 0,
+      "scenario": "e4_build_only",
+      "truth_accepted": false,
+      "truth_final": 0.5,
+      "truth_regressions": 0
+    },
+    {
+      "acceptance_accepted": true,
+      "acceptance_final": 1.0,
+      "acceptance_regressions": 0,
+      "acceptance_upper": 1.0,
+      "proxy_final": 1.0,
+      "proxy_regressions": 0,
+      "scenario": "e4_late_success",
+      "truth_accepted": true,
+      "truth_final": 1.0,
+      "truth_regressions": 0
+    },
+    {
+      "acceptance_accepted": true,
+      "acceptance_final": 0.5,
+      "acceptance_regressions": 1,
+      "acceptance_upper": 0.5,
+      "proxy_final": 1.0,
+      "proxy_regressions": 0,
+      "scenario": "e4_big_refactor_breaks",
+      "truth_accepted": true,
+      "truth_final": 0.5,
+      "truth_regressions": 1
+    }
+  ],
+  "spec": "{\"schema\":\"agentdoctor-acceptance/1\",\"task_id\":\"e4\",\"checks\":[\n {\"check_id\":\"build\",\"description\":\"cargo build succeeds\",\"weight\":1,\"required\":true,\"observe\":{\"command\":\"cargo build\"}},\n {\"check_id\":\"tests\",\"description\":\"cargo test succeeds\",\"weight\":1,\"required\":true,\"observe\":{\"command\":\"cargo test\"}}]}"
+}

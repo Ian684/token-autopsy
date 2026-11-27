@@ -1044,3 +1044,206 @@ pub fn all() -> Vec<Scenario> {
     }
     v
 }
+
+// ---------------- E4: progress truth vs an activity proxy ----------------
+
+/// A labelled trace for E4. `truth_final` is the true share of passed
+/// acceptance weight at the end (`None` = no check was ever run, so progress
+/// is unknown); `truth_regressions` counts pass→fail transitions.
+#[derive(Debug, Clone, Serialize)]
+pub struct E4Scenario {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub truth_final: Option<f64>,
+    pub truth_accepted: bool,
+    pub truth_regressions: usize,
+    #[serde(skip)]
+    pub jsonl: String,
+}
+
+pub const E4_SPEC: &str = r#"{"schema":"agentdoctor-acceptance/1","task_id":"e4","checks":[
+ {"check_id":"build","description":"cargo build succeeds","weight":1,"required":true,"observe":{"command":"cargo build"}},
+ {"check_id":"tests","description":"cargo test succeeds","weight":1,"required":true,"observe":{"command":"cargo test"}}]}"#;
+
+const BUILD_OK: &str = "Compiling e4 v0.1.0\nFinished dev profile";
+const TEST_FAIL: &str = "Exit code 101\ntest result: FAILED. 3 passed; 1 failed";
+
+pub fn e4() -> Vec<E4Scenario> {
+    let mut v = Vec::new();
+    let e = |name: &'static str, d: &'static str, f: Option<f64>, acc: bool, reg: usize, b: &B| {
+        E4Scenario {
+            name,
+            description: d,
+            truth_final: f,
+            truth_accepted: acc,
+            truth_regressions: reg,
+            jsonl: b.done(),
+        }
+    };
+    let edit_n = |b: &mut B, n: usize, tag: &str| {
+        for i in 0..n {
+            b.tool(
+                "Edit",
+                edit(
+                    "src/lib.rs",
+                    &format!("{tag}{i}"),
+                    &format!("{tag}{}", i + 1),
+                ),
+                "ok",
+                false,
+            );
+        }
+    };
+    {
+        let mut b = B::new("e4_steady_success");
+        b.prompt();
+        edit_n(&mut b, 2, "a");
+        b.tool("Bash", sh("cargo build"), BUILD_OK, false).tool(
+            "Bash",
+            sh("cargo test"),
+            TEST_FAIL,
+            true,
+        );
+        edit_n(&mut b, 2, "b");
+        b.tool("Bash", sh("cargo test"), OK_TEST, false);
+        v.push(e(
+            "e4_steady_success",
+            "fix, test fails, fix, tests pass",
+            Some(1.0),
+            true,
+            0,
+            &b,
+        ));
+    }
+    {
+        let mut b = B::new("e4_busy_no_progress");
+        b.prompt();
+        b.tool("Bash", sh("cargo build"), BUILD_OK, false);
+        for i in 0..6 {
+            edit_n(&mut b, 2, &format!("c{i}"));
+            b.tool("Bash", sh("cargo test"), TEST_FAIL, true);
+        }
+        v.push(e(
+            "e4_busy_no_progress",
+            "12 edits, tests never pass",
+            Some(0.5),
+            false,
+            0,
+            &b,
+        ));
+    }
+    {
+        let mut b = B::new("e4_regression");
+        b.prompt();
+        b.tool("Bash", sh("cargo build"), BUILD_OK, false).tool(
+            "Bash",
+            sh("cargo test"),
+            OK_TEST,
+            false,
+        );
+        edit_n(&mut b, 4, "d");
+        b.tool("Bash", sh("cargo test"), TEST_FAIL, true);
+        v.push(e(
+            "e4_regression",
+            "accepted, then more edits break the tests",
+            Some(0.5),
+            true,
+            1,
+            &b,
+        ));
+    }
+    {
+        let mut b = B::new("e4_recover_after_regression");
+        b.prompt();
+        b.tool("Bash", sh("cargo build"), BUILD_OK, false).tool(
+            "Bash",
+            sh("cargo test"),
+            OK_TEST,
+            false,
+        );
+        edit_n(&mut b, 2, "e");
+        b.tool("Bash", sh("cargo test"), TEST_FAIL, true);
+        edit_n(&mut b, 2, "f");
+        b.tool("Bash", sh("cargo test"), OK_TEST, false);
+        v.push(e(
+            "e4_recover_after_regression",
+            "pass, break, repair",
+            Some(1.0),
+            true,
+            1,
+            &b,
+        ));
+    }
+    {
+        let mut b = B::new("e4_no_checks_run");
+        b.prompt();
+        edit_n(&mut b, 6, "g");
+        v.push(e(
+            "e4_no_checks_run",
+            "edits only, nothing verified",
+            None,
+            false,
+            0,
+            &b,
+        ));
+    }
+    {
+        let mut b = B::new("e4_build_only");
+        b.prompt();
+        edit_n(&mut b, 3, "h");
+        b.tool("Bash", sh("cargo build"), BUILD_OK, false);
+        v.push(e(
+            "e4_build_only",
+            "builds, tests never run",
+            Some(0.5),
+            false,
+            0,
+            &b,
+        ));
+    }
+    {
+        let mut b = B::new("e4_late_success");
+        b.prompt();
+        b.tool("Bash", sh("cargo build"), BUILD_OK, false);
+        for i in 0..4 {
+            edit_n(&mut b, 1, &format!("k{i}"));
+            b.tool("Bash", sh("cargo test"), TEST_FAIL, true);
+        }
+        edit_n(&mut b, 1, "k9");
+        b.tool("Bash", sh("cargo test"), OK_TEST, false);
+        v.push(e(
+            "e4_late_success",
+            "many failed attempts, then success",
+            Some(1.0),
+            true,
+            0,
+            &b,
+        ));
+    }
+    {
+        let mut b = B::new("e4_big_refactor_breaks");
+        b.prompt();
+        b.tool("Bash", sh("cargo build"), BUILD_OK, false).tool(
+            "Bash",
+            sh("cargo test"),
+            OK_TEST,
+            false,
+        );
+        edit_n(&mut b, 10, "m");
+        b.tool(
+            "Bash",
+            sh("cargo build"),
+            "Exit code 101\nerror[E0425]: cannot find value",
+            true,
+        );
+        v.push(e(
+            "e4_big_refactor_breaks",
+            "large refactor leaves the build broken",
+            Some(0.5),
+            true,
+            1,
+            &b,
+        ));
+    }
+    v
+}

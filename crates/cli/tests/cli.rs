@@ -765,6 +765,42 @@ fn progress_spec_runner_manual_and_observed() {
 }
 
 #[test]
+fn prompt_audit_is_read_only_and_finds_issues() {
+    let dir = tmpdir("prompt");
+    let f = dir.join("AGENTS.md");
+    let body = "# Rules\n- Always run the full test suite before you commit.\n- Prefer small, focused pull requests over big ones.\n- Always run the full test suite before you commit.\n- Always push directly to the main branch once reviewed.\n- Never push directly to the main branch once reviewed.\n";
+    std::fs::write(&f, body).unwrap();
+    let j = stdout_json(&run(&["prompt", "audit", f.to_str().unwrap(), "--json"]));
+    let kinds: Vec<&str> = j["audit"]["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["kind"].as_str().unwrap())
+        .collect();
+    assert!(
+        kinds.contains(&"exact_duplicate") && kinds.contains(&"conflict_candidate"),
+        "{kinds:?}"
+    );
+    assert_eq!(j["audit"]["removable_lines"], serde_json::json!([4]));
+    let preview =
+        String::from_utf8(run(&["prompt", "audit", f.to_str().unwrap(), "--preview"]).stdout)
+            .unwrap();
+    assert_eq!(preview.lines().count(), 5);
+    assert_eq!(
+        std::fs::read_to_string(&f).unwrap(),
+        body,
+        "the file is never modified"
+    );
+    assert_eq!(
+        run(&["prompt", "audit", dir.join("missing.md").to_str().unwrap()])
+            .status
+            .code(),
+        Some(1)
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn missing_folder_fails_with_1() {
     let dir = tmpdir("missing");
     let db = dir.join("t.db");

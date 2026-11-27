@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 agentdoctor-air.workspace = true
+agentdoctor-adapters.workspace = true
 agentdoctor-store.workspace = true
 agentdoctor-analysis.workspace = true
 serde.workspace = true

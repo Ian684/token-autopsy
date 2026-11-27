@@ -5,6 +5,12 @@ _Last updated: 2026-11-27_
 ## Current phase
 Phase 5 (P0 release) is IN_PROGRESS: the Web Studio and API are done; lint/E2E and release packaging remain. Phase 4 Diagnostics is also IN_PROGRESS. Rules R01–R06, fingerprints, `diagnose`, labelling tools, the synthetic E2/E5 and the behaviour graph are done. Remaining: E3 (P4-09), graph-backed evidence (P4-11), and real-data labels (P4-07b, BLOCKED on the user). Phase 3 has only the task level (P3-05) left. Open items from earlier phases: P0-04 naming, P0-05 related work, P2-06 watch, P2-07 ccusage cross-check.
 
+## Update 2026-11-28 (tenth round): Phase 6 progress + R07/R08
+- `agentdoctor progress add-spec/specs/run/mark/show`: frozen acceptance specs and lower/upper bounds; observed, runner and manual streams kept separate; regressions; tokens-to-acceptance; R08 stalls.
+- `agentdoctor prompt audit FILE`: read-only R07 audit. AGENTS.md itself is clean.
+- E4 (synthetic): acceptance evidence has 0 false "done", while an edit-count proxy has 5 and misses every regression.
+- Rust tests pass; commits on feat/v0.1-foundation.
+
 ## Update 2026-11-27 (ninth round): lint + E2E
 - ESLint (0 warnings) and 10 Playwright E2E tests against the real binary are now in `scripts/check` and CI.
 - Full check → exit 0.

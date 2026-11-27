@@ -5,6 +5,29 @@ use agentdoctor_analysis::diagnose::Config;
 use agentdoctor_bench::{Mode, run_all, scenarios, score, unknown_violations};
 
 #[test]
+fn e4_acceptance_evidence_matches_truth() {
+    let rows = agentdoctor_bench::run_e4();
+    assert!(rows.len() >= 8);
+    for r in &rows {
+        assert_eq!(r.acceptance_final, r.truth_final, "{}", r.scenario);
+        assert_eq!(r.acceptance_accepted, r.truth_accepted, "{}", r.scenario);
+        assert_eq!(
+            r.acceptance_regressions, r.truth_regressions,
+            "{}",
+            r.scenario
+        );
+    }
+    let acc = agentdoctor_bench::score_e4(&rows, true);
+    let proxy = agentdoctor_bench::score_e4(&rows, false);
+    assert_eq!(acc.invented_values, 0);
+    assert_eq!(acc.false_done, 0);
+    assert!(
+        proxy.false_done > 0 && proxy.invented_values > 0,
+        "the proxy must show its known failure modes"
+    );
+}
+
+#[test]
 fn synthetic_gate() {
     let all = scenarios::all();
     assert!(all.len() >= 40, "spec asks for at least 40 scenarios");

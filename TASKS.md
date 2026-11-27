@@ -48,6 +48,19 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P2-11 | Request start time = earliest observed line (stream updates do not move it) | demo order A, B, subagent | VERIFIED | `flamegraph --demo --format text` order |
 | P2-10 | Remaining fixture scenarios: parallel requests, model switch mid-session, timezone offsets, Claude resume copies | golden | TODO | |
 
+## Phase 6 — Progress
+
+| ID | Task | Acceptance | Status | Evidence / gap |
+|---|---|---|---|---|
+| P6-01 | AcceptanceSpec (validated, frozen by content hash), DB migration 6 | invalid specs rejected; edits → new version | VERIFIED | `progress::tests` (7) |
+| P6-02 | Progress bounds, regressions, flaky suspects, accepted-at, tokens-to-acceptance | hand-checked bounds | VERIFIED | `bounds_regression_and_acceptance`, `tokens_to_acceptance_counts_only_until_acceptance` |
+| P6-03 | Three streams: observed (command fingerprint), runner (`--yes`, no shell, cleared env, timeout), manual | CLI end to end | VERIFIED | `progress_spec_runner_manual_and_observed` |
+| P6-04 | R08 progress stall (candidate; abstains without observations) | unit tests | VERIFIED | `stall_needs_observations_and_spend` |
+| P6-05 | R07 Prompt Doctor `prompt audit` (size, sections, exact/near duplicates, conflict candidates, safety-rule exemption, preview) | read-only; CJK works | VERIFIED | `prompt::tests` (4), `prompt_audit_is_read_only_and_finds_issues`; dogfooded on AGENTS.md (clean) |
+| P6-06 | E4 proxy vs acceptance evidence | reproducible | VERIFIED (synthetic only) | benchmarks/results/E4-synthetic.md; gate test |
+| P6-07 | Web pages: Progress Inspector, Prompt Doctor | UI + E2E | TODO | |
+| P6-08 | ≥12 reproducible real coding tasks with frozen specs and baselines (§9) | task repo | TODO | |
+
 ## Phase 5 — P0 release (Web Studio)
 
 | ID | Task | Acceptance | Status | Evidence / gap |

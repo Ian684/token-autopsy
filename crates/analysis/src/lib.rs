@@ -21,6 +21,7 @@ pub mod flamegraph;
 pub mod graph;
 pub mod pricing;
 pub mod progress;
+pub mod prompt;
 pub mod timeline;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

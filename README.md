@@ -32,6 +32,9 @@ Security:
 
 - `agentdoctor graph [--session ID] [--format text|json|dot]`: a behaviour graph of tool calls, requests, file versions and error clusters. Every edge is marked observed or inferred and carries its evidence. It also reports **state cycles**, where the session went back to a state it had already been in, such as a change made, undone and redone ([how](docs/algorithms/behavior-graph.md)).
 
+- `agentdoctor progress …`: progress against an acceptance spec you write (frozen, versioned). It shows lower/upper bounds and keeps the agent's own observed test runs, your trusted runner (`--yes`, no shell) and manual marks apart. It detects regressions, reports tokens-to-acceptance and finds R08 stalls. No spec, no percentage ([how](docs/algorithms/progress.md)).
+- `agentdoctor prompt audit AGENTS.md`: a read-only check of instruction files for size, duplicates and candidate conflicts (R07).
+
 ![Demo flame graph (synthetic data)](docs/images/demo-flamegraph.svg)
 
 ## Cross-checked

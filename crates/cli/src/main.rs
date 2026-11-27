@@ -207,6 +207,11 @@ enum Cmd {
         #[arg(long)]
         demo: bool,
     },
+    /// Instruction files (AGENTS.md, CLAUDE.md…): read-only audit (R07).
+    Prompt {
+        #[command(subcommand)]
+        cmd: PromptCmd,
+    },
     /// Progress against a frozen acceptance spec (no spec → no percentage).
     Progress {
         #[command(subcommand)]
@@ -548,6 +553,81 @@ fn run(cli: Cli) -> R<()> {
             };
             graph_cmd(&store, &f, session.is_some(), format, out.as_deref(), demo)
         }
+        Cmd::Prompt {
+            cmd:
+                PromptCmd::Audit {
+                    file,
+                    preview,
+                    json,
+                },
+        } => {
+            use agentdoctor_analysis::prompt;
+            let meta = std::fs::metadata(&file)?;
+            if meta.len() as usize > prompt::MAX_BYTES {
+                return Err(format!("file larger than {} bytes", prompt::MAX_BYTES).into());
+            }
+            let text = String::from_utf8_lossy(&std::fs::read(&file)?).into_owned();
+            let a = prompt::audit(&text);
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &json!({ "file": file.display().to_string(), "audit": a })
+                    )?
+                );
+                return Ok(());
+            }
+            if preview {
+                print!("{}", prompt::compacted(&text, &a.removable_lines));
+                return Ok(());
+            }
+            println!(
+                "{}: {} lines, {} words, ~{} tokens (estimate; paid on every turn if the agent loads this file each time)",
+                file.display(),
+                a.lines,
+                a.words,
+                group(a.estimated_tokens as u64)
+            );
+            println!("\nLargest sections:");
+            let mut secs = a.sections.clone();
+            secs.sort_by_key(|s| std::cmp::Reverse(s.estimated_tokens));
+            for s in secs.iter().take(6) {
+                println!(
+                    "  ~{:>6} tokens  line {:>4}  {}",
+                    group(s.estimated_tokens as u64),
+                    s.line,
+                    s.heading
+                );
+            }
+            if a.issues.is_empty() {
+                println!("\nNo duplicates or candidate conflicts found.");
+            }
+            for i in &a.issues {
+                println!(
+                    "\n[{} · {} confidence] lines {:?}{}",
+                    i.kind,
+                    i.confidence_level,
+                    i.lines,
+                    i.similarity
+                        .map_or(String::new(), |s| format!(" · similarity {s:.2}"))
+                );
+                for e in &i.excerpt {
+                    println!("    \"{e}\"");
+                }
+                for c in &i.counterevidence {
+                    println!("    - {c}");
+                }
+                println!("    → {}", i.recommendation);
+            }
+            println!(
+                "\nRemoving exact duplicates would drop {} lines (~{} tokens). Preview: {APP} prompt audit {} --preview",
+                a.removable_lines.len(),
+                a.removable_estimated_tokens,
+                file.display()
+            );
+            println!("Nothing was changed. {}", a.limitations.join(" "));
+            Ok(())
+        }
         Cmd::Progress { cmd } => {
             let (store, _) = open_db(&cli.db)?;
             progress_cmd(&store, cmd)
@@ -824,6 +904,19 @@ fn demo_store_keep() -> R<(Store, ImportReport, DemoDir)> {
         rep.merge(&store.ingest_file(*provider, &p)?);
     }
     Ok((store, rep, dir))
+}
+
+#[derive(Subcommand)]
+enum PromptCmd {
+    /// Size, duplicates, near duplicates and candidate conflicts. Never edits the file.
+    Audit {
+        file: PathBuf,
+        /// Print the file with exact duplicate lines removed (preview only).
+        #[arg(long)]
+        preview: bool,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]

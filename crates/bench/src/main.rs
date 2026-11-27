@@ -128,7 +128,42 @@ fn main() {
         );
     }
 
+    // E4: activity proxy vs acceptance evidence.
+    let e4 = agentdoctor_bench::run_e4();
+    let acc = agentdoctor_bench::score_e4(&e4, true);
+    let proxy = agentdoctor_bench::score_e4(&e4, false);
+    println!("\nE4 progress ({} synthetic scenarios):", e4.len());
+    for (name, s) in [
+        ("acceptance evidence", &acc),
+        ("activity proxy (edits done)", &proxy),
+    ] {
+        println!(
+            "  {name:<28} mean |error| {}  false 'done' {}  regressions found {}/{}  invented values {}  accepted agree {}/{}",
+            s.mean_abs_error_final
+                .map_or("n/a".into(), |x| format!("{x:.2}")),
+            s.false_done,
+            s.regressions_found,
+            s.regressions_true,
+            s.invented_values,
+            s.accepted_agree,
+            s.scenarios
+        );
+    }
+
     if write {
+        let e4_out = json!({
+            "experiment": "E4 progress: activity proxy vs acceptance evidence",
+            "data": "synthetic only (crates/bench/src/scenarios.rs e4(), same author as the method)",
+            "spec": agentdoctor_bench::scenarios::E4_SPEC,
+            "rows": e4,
+            "acceptance": acc,
+            "proxy": proxy,
+            "reproduce": "cargo run -p agentdoctor-bench --release -- --write",
+        });
+        let p4 = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../benchmarks/results/E4-synthetic.json");
+        std::fs::write(&p4, serde_json::to_string_pretty(&e4_out).expect("json"))
+            .expect("write E4");
         let out = json!({
             "experiment": "E2 detection + E5 ablation",
             "data": "synthetic only (agentdoctor-bench scenarios, same author as the rules)",

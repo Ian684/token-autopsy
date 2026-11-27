@@ -54,6 +54,7 @@ dependencies = [
 name = "agentdoctor-bench"
 version = "0.0.1"
 dependencies = [
+ "agentdoctor-adapters",
  "agentdoctor-air",
  "agentdoctor-analysis",
  "agentdoctor-store",
