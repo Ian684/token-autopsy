@@ -58,7 +58,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P5-04 | i18n en / zh-TW, light/dark, responsive, keyboard (focus rings, Enter on rows, ←/→ in replay), tables as chart alternatives, status not by colour alone | review | VERIFIED (manual) | |
 | P5-05 | UI embedded in binary; `agentdoctor dashboard [--demo] [--port]` | build without UI still works | VERIFIED | build.rs; NOT_BUILT notice |
 | P5-06 | Web checks in `scripts/check` + CI (frozen lockfile, typecheck, unit, build) | check.ps1 exit 0 | VERIFIED | 5 web unit tests |
-| P5-07 | Web lint (eslint) and automated E2E (Playwright) | in CI | TODO | Only manual browser verification so far |
+| P5-07 | Web lint (eslint) and automated E2E (Playwright) | in `scripts/check` + CI | VERIFIED | ESLint 0 warnings (incl. no-`dangerouslySetInnerHTML`, no-`eval`); 10 Playwright tests against the real binary (`pnpm e2e`): token removal, all pages without console/CSP/HTTP errors, URL filters, zoom, label + explain, search + replay, drill-down, demo rescan disabled, 375 px, no-token page. Fixed a missing favicon (404) found by E2E. TypeScript pinned to 6 (ADR-0018) |
 | P5-08 | Remaining P0 gates: install/uninstall docs, release binaries + checksums, demo GIF, three-OS CI run | §10 P0 gates | TODO | Needs push/release authorization; GIF needs recording |
 
 ## Phase 4 — Diagnostics

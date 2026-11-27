@@ -1,0 +1,130 @@
+import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { STATE_FILE } from "./global-setup";
+
+const { base, token } = JSON.parse(readFileSync(STATE_FILE, "utf8")) as { base: string; token: string };
+
+/** Opens a page with the token, in English, and collects console/CSP problems. */
+async function open(page: Page, path = "/") {
+  const problems: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" || /Content Security Policy/i.test(m.text())) problems.push(m.text());
+  });
+  page.on("pageerror", (e) => problems.push(String(e)));
+  page.on("response", (r) => {
+    if (r.status() >= 400) problems.push(`${r.status()} ${new URL(r.url()).pathname}`);
+  });
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem("agentdoctor.lang", "en");
+    } catch {
+      /* ignore */
+    }
+  });
+  await page.goto(`${base}${path}#token=${token}`);
+  return problems;
+}
+
+test("token is taken from the fragment and removed; demo is clearly labelled", async ({ page }) => {
+  const problems = await open(page);
+  await expect(page.getByText("DEMO — synthetic data, not your usage").first()).toBeVisible();
+  expect(page.url()).not.toContain("token=");
+  await expect(page.getByText("58,985 + 2 unknown")).toBeVisible();
+  // Unpriced cost must never read as $0.
+  await expect(page.getByText("N/A", { exact: true })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("every page loads without errors", async ({ page }) => {
+  const problems = await open(page);
+  for (const [nav, heading] of [
+    ["Sessions", "Sessions"],
+    ["Token Profiler", "Token Profiler"],
+    ["Waste Inspector", "Waste Inspector"],
+    ["Data Health", "Data Health"],
+    ["Overview", "Overview"],
+  ]) {
+    await page.getByRole("button", { name: nav, exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+  }
+  expect(problems).toEqual([]);
+});
+
+test("filters live in the URL and change the numbers", async ({ page }) => {
+  await open(page, "/?agent=codex");
+  await expect(page.getByText("3,960 + 1 unknown")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByText("58,985 + 2 unknown")).toBeVisible();
+  expect(page.url()).not.toContain("agent=");
+});
+
+test("profiler zooms and reconciles", async ({ page }) => {
+  await open(page, "/profiler");
+  await expect(page.getByRole("cell", { name: "✓ yes" })).toBeVisible();
+  await page.locator(".icicle button", { hasText: "session: claude_code:mix_storm_then_loop" }).click();
+  await expect(page.getByRole("navigation", { name: "Zoom path" })).toContainText("mix_storm_then_loop");
+  await page.getByRole("navigation", { name: "Zoom path" }).getByRole("button").first().click();
+  await expect(page.locator(".icicle button").first()).toContainText("all sessions");
+});
+
+test("waste inspector: evidence, original lines and a local label", async ({ page }) => {
+  await open(page, "/waste?min=high");
+  await page.getByRole("row", { name: /R03 failure_loop/ }).click();
+  await expect(page.getByText("same normalized error signature every time")).toBeVisible();
+  await page.getByRole("button", { name: "Show original log lines" }).click();
+  await expect(page.getByText("counted").first()).toBeVisible();
+  await expect(page.getByText(/call Bash \{"command":"npm test"\}/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Waste (accept)" }).click();
+  await expect(page.getByRole("row", { name: /R03 failure_loop/ })).toContainText("accept");
+});
+
+test("sessions: search, detail and replay", async ({ page }) => {
+  await open(page, "/sessions");
+  const search = page.getByRole("searchbox");
+  await search.fill("storm");
+  await search.press("Enter");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await page.locator("tbody tr").first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("mix_storm_then_loop");
+  await expect(page.getByText("/ 28")).toBeVisible();
+  await page.getByRole("button", { name: "Step forward" }).click();
+  await page.getByRole("button", { name: "Step forward" }).click();
+  await expect(page.getByText("3 / 28")).toBeVisible();
+});
+
+test("day drill-down sets the date filter", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Show as table" }).click();
+  await page.getByRole("row", { name: /^2026-11-03/ }).click();
+  await expect(page).toHaveURL(/since=2026-11-03&until=2026-11-03/);
+});
+
+test("data health: rescan is disabled for demo data", async ({ page }) => {
+  await open(page, "/health");
+  await expect(page.getByRole("button", { name: "Rescan authorized folders" })).toBeDisabled();
+  await expect(page.getByText("none (no telemetry, no outbound requests)")).toBeVisible();
+});
+
+test("no horizontal page scroll at phone width", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page);
+  for (const path of ["/", "/sessions", "/profiler", "/waste?min=high", "/health"]) {
+    await page.goto(`${base}${path}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(over, path).toBeLessThanOrEqual(0);
+  }
+});
+
+test("without a token the page explains what to do and reads no data", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  let apiCalls = 0;
+  page.on("request", (r) => {
+    if (r.url().includes("/api/")) apiCalls++;
+  });
+  await page.goto(`${base}/`);
+  await expect(page.getByText(/agentdoctor dashboard/)).toBeVisible();
+  expect(apiCalls).toBe(0);
+  await ctx.close();
+});

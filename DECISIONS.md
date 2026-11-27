@@ -36,6 +36,19 @@ Goals: I med · D high · T high · S high (numbers people can trust).
 **Unterminated final line:** consumed only when it parses as a complete JSON value at EOF (an object cannot be a strict prefix of another valid object). Otherwise it waits for the next import.
 Goals: I low · D high · T med · S med.
 
+## ADR-0018 · 2026-11-27 · Accepted
+**TypeScript 6 for the Web Studio; E2E on the real binary.** typescript-eslint 8.74 refuses TypeScript 7.0 (the native port), so the web app pins `typescript@6`. Revisit when typescript-eslint supports TS ≥7.1. The E2E suite starts `agentdoctor dashboard --demo --port 0` and reads the token from stdout, so it covers the true fixture → DB → analyzer → API → UI chain (§10). Locally it drives the system Edge, so there is no browser download; CI installs Playwright Chromium.
+Goals: D med · T med · S med.
+
+## ADR-0017 · 2026-11-27 · Accepted (standing authorizations from the user)
+The user granted these standing authorizations in chat on 2026-11-27 ("都授權，繼續往後做"):
+1. **Local commits on feature branches**, without asking each time. No push, no commits to `main`, no force operations or history rewrites of pushed commits.
+2. **Installing project-local development dependencies** (cargo crates; pnpm packages under `apps/web`; Playwright using the already-installed system Edge). Nothing global.
+3. **Read-only analysis of the user's local Codex / Claude Code logs**, aggregates only. No content is stored or committed; throwaway databases are deleted.
+
+Still requiring explicit approval each time: push, creating remotes, releases or publishing, live experiments that use model quota or money, global installs or setting changes, deleting user data.
+Goals: T high (fewer interruptions) · S low.
+
 ## ADR-0016 · 2026-11-27 · Accepted
 **Web Studio stack and security.**
 - **Server:** axum 0.8 + tokio, bound to loopback only. A per-start random token travels in the URL fragment and is sent as a bearer header; it is kept in `sessionStorage` per tab and removed from the address bar. Host and Origin are checked, there is no CORS, and the CSP is strict. Store access goes through `spawn_blocking` behind a mutex.

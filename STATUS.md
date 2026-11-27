@@ -5,6 +5,11 @@ _Last updated: 2026-11-27_
 ## Current phase
 Phase 5 (P0 release) is IN_PROGRESS: the Web Studio and API are done; lint/E2E and release packaging remain. Phase 4 Diagnostics is also IN_PROGRESS. Rules R01–R06, fingerprints, `diagnose`, labelling tools, the synthetic E2/E5 and the behaviour graph are done. Remaining: E3 (P4-09), graph-backed evidence (P4-11), and real-data labels (P4-07b, BLOCKED on the user). Phase 3 has only the task level (P3-05) left. Open items from earlier phases: P0-04 naming, P0-05 related work, P2-06 watch, P2-07 ccusage cross-check.
 
+## Update 2026-11-27 (ninth round): lint + E2E
+- ESLint (0 warnings) and 10 Playwright E2E tests against the real binary are now in `scripts/check` and CI.
+- Full check → exit 0.
+- Standing authorizations recorded (ADR-0017).
+
 ## Update 2026-11-27 (eighth round): Phase 5 Web Studio
 - `agentdoctor dashboard [--demo]`: loopback API (axum) plus an embedded React Web Studio with Overview, Sessions/replay, Token Profiler, Waste Inspector and Data Health; en / zh-TW, light/dark, responsive.
 - Security implemented and tested: token in the URL fragment, Host/Origin checks, no CORS, CSP, no-store.

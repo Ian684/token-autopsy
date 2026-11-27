@@ -25,6 +25,11 @@ jobs:
           node-version: lts/*
           cache: pnpm
           cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: install web deps and Playwright Chromium
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
       - name: check (unix)
         if: runner.os != 'Windows'
         run: sh scripts/check.sh
