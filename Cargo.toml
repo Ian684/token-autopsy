@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/air", "crates/adapters", "crates/store", "crates/analysis", "crates/report", "crates/bench", "crates/server", "crates/cli"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.85"
+
+[workspace.dependencies]
+agentdoctor-air = { path = "crates/air" }
+agentdoctor-adapters = { path = "crates/adapters" }
+agentdoctor-store = { path = "crates/store" }
+agentdoctor-analysis = { path = "crates/analysis" }
+agentdoctor-report = { path = "crates/report" }
+agentdoctor-server = { path = "crates/server" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.140"
+sha2 = "0.11"
+rusqlite = { version = "0.43", features = ["bundled"] }
+clap = { version = "4.6", features = ["derive"] }
+directories = "6"
+thiserror = "2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

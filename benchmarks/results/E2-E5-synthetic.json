@@ -1,0 +1,1148 @@
+{
+  "config": {
+    "bloat_growth": 2.0,
+    "bloat_min_requests": 5,
+    "bloat_min_tokens": 150000,
+    "fail_loop_min": 3,
+    "min_repeats": 3,
+    "poll_gap_ms": 60000,
+    "storm_min": 3,
+    "use_epoch": true,
+    "use_error_sig": true,
+    "use_result_fp": true,
+    "use_write_tracking": true,
+    "window_events": 100,
+    "window_ms": 1800000
+  },
+  "data": "synthetic only (agentdoctor-bench scenarios, same author as the rules)",
+  "e2": [
+    {
+      "method": "state-aware, high confidence",
+      "metrics": {
+        "overall": {
+          "fn_": 0,
+          "fp": 0,
+          "tp": 19
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "split": "all"
+    },
+    {
+      "method": "state-aware, high confidence",
+      "metrics": {
+        "overall": {
+          "fn_": 0,
+          "fp": 0,
+          "tp": 7
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 2
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 1
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 2
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 1
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 1
+          }
+        }
+      },
+      "split": "holdout"
+    },
+    {
+      "method": "state-aware, any confidence",
+      "metrics": {
+        "overall": {
+          "fn_": 0,
+          "fp": 0,
+          "tp": 19
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "split": "all"
+    },
+    {
+      "method": "state-aware, any confidence",
+      "metrics": {
+        "overall": {
+          "fn_": 0,
+          "fp": 0,
+          "tp": 7
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 2
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 1
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 2
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 1
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 1
+          }
+        }
+      },
+      "split": "holdout"
+    },
+    {
+      "method": "naive count baseline",
+      "metrics": {
+        "overall": {
+          "fn_": 0,
+          "fp": 53,
+          "tp": 19
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 8,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 16,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 5,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 13,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 2,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 9,
+            "tp": 3
+          }
+        }
+      },
+      "split": "all"
+    },
+    {
+      "method": "naive count baseline",
+      "metrics": {
+        "overall": {
+          "fn_": 0,
+          "fp": 27,
+          "tp": 7
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 4,
+            "tp": 2
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 8,
+            "tp": 1
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 2,
+            "tp": 2
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 8,
+            "tp": 1
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 5,
+            "tp": 1
+          }
+        }
+      },
+      "split": "holdout"
+    }
+  ],
+  "e2_errors_high": [],
+  "e2_errors_naive": [
+    "false R01 r01_neg_edit_between",
+    "false R01 r01_neg_compaction_between",
+    "false R01 r01_neg_content_changed",
+    "false R01 r01_neg_different_ranges",
+    "false R01 r01_unknown_no_results",
+    "false R02 r02_neg_edit_between",
+    "false R04 r02_neg_edit_between",
+    "false R02 r02_cand_polling",
+    "false R02 r02_neg_changing_output",
+    "false R02 r02_unknown_no_results",
+    "false R02 r03_pos_3_cycles",
+    "false R04 r03_pos_3_cycles",
+    "false R06 r03_pos_3_cycles",
+    "false R02 r03_pos_4_cycles",
+    "false R04 r03_pos_4_cycles",
+    "false R06 r03_pos_4_cycles",
+    "false R01 r03_pos_with_reads",
+    "false R02 r03_pos_with_reads",
+    "false R04 r03_pos_with_reads",
+    "false R06 r03_pos_with_reads",
+    "false R02 r03_neg_error_changes",
+    "false R03 r03_neg_error_changes",
+    "false R04 r03_neg_error_changes",
+    "false R06 r03_neg_error_changes",
+    "false R02 r03_neg_success_between",
+    "false R03 r03_neg_success_between",
+    "false R04 r03_neg_success_between",
+    "false R06 r03_neg_success_between",
+    "false R02 r03_unknown_no_error_text",
+    "false R03 r03_unknown_no_error_text",
+    "false R04 r03_unknown_no_error_text",
+    "false R06 r03_unknown_no_error_text",
+    "false R04 r04_neg_progressive_edits",
+    "false R05 r05_cand_growth",
+    "false R05 r05_neg_large_stable",
+    "false R02 r06_pos_same_failure_4x",
+    "false R03 r06_pos_same_failure_4x",
+    "false R02 r06_cand_backoff_recovers",
+    "false R03 r06_cand_backoff_recovers",
+    "false R06 r06_cand_backoff_recovers",
+    "false R04 r06_neg_edits_between",
+    "false R06 r06_neg_edits_between",
+    "false R01 ok_long_with_compaction",
+    "false R02 ok_long_with_compaction",
+    "false R04 ok_long_with_compaction",
+    "false R02 mix_loop_and_reads",
+    "false R04 mix_loop_and_reads",
+    "false R06 mix_loop_and_reads",
+    "false R02 mix_storm_then_loop",
+    "false R04 mix_storm_then_loop",
+    "false R01 mix_healthy_tests_repeated_after_edits",
+    "false R02 mix_healthy_tests_repeated_after_edits",
+    "false R04 mix_healthy_tests_repeated_after_edits"
+  ],
+  "e5": [
+    {
+      "any": {
+        "overall": {
+          "fn_": 0,
+          "fp": 0,
+          "tp": 19
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "errors_any": [],
+      "high": {
+        "overall": {
+          "fn_": 0,
+          "fp": 0,
+          "tp": 19
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "variant": "full"
+    },
+    {
+      "any": {
+        "overall": {
+          "fn_": 0,
+          "fp": 1,
+          "tp": 19
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 1,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "errors_any": [
+        "false R01 r01_neg_compaction_between"
+      ],
+      "high": {
+        "overall": {
+          "fn_": 0,
+          "fp": 1,
+          "tp": 19
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 1,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "variant": "no epoch (compaction)"
+    },
+    {
+      "any": {
+        "overall": {
+          "fn_": 0,
+          "fp": 2,
+          "tp": 19
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 2,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "errors_any": [
+        "false R02 r02_neg_edit_between",
+        "false R02 mix_healthy_tests_repeated_after_edits"
+      ],
+      "high": {
+        "overall": {
+          "fn_": 0,
+          "fp": 2,
+          "tp": 19
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 2,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "variant": "no write tracking"
+    },
+    {
+      "any": {
+        "overall": {
+          "fn_": 0,
+          "fp": 2,
+          "tp": 19
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 1,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 1,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "errors_any": [
+        "false R01 r01_neg_content_changed",
+        "false R02 r02_neg_changing_output"
+      ],
+      "high": {
+        "overall": {
+          "fn_": 8,
+          "fp": 0,
+          "tp": 11
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 5,
+            "fp": 0,
+            "tp": 0
+          },
+          "R02": {
+            "fn_": 3,
+            "fp": 0,
+            "tp": 0
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "variant": "no result fingerprint"
+    },
+    {
+      "any": {
+        "overall": {
+          "fn_": 0,
+          "fp": 1,
+          "tp": 19
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 1,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "errors_any": [
+        "false R03 r03_neg_error_changes"
+      ],
+      "high": {
+        "overall": {
+          "fn_": 5,
+          "fp": 0,
+          "tp": 14
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 5,
+            "fp": 0,
+            "tp": 0
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "variant": "no error signature"
+    }
+  ],
+  "experiment": "E2 detection + E5 ablation",
+  "reproduce": "cargo run -p agentdoctor-bench --release -- --write",
+  "scenarios": [
+    {
+      "candidate": [],
+      "description": "same file read 3x, nothing changed",
+      "holdout": false,
+      "name": "r01_pos_same_file_3x",
+      "unknown": [],
+      "waste": [
+        "R01"
+      ]
+    },
+    {
+      "candidate": [],
+      "description": "same file read 4x with unrelated searches between",
+      "holdout": true,
+      "name": "r01_pos_interleaved_4x",
+      "unknown": [],
+      "waste": [
+        "R01"
+      ]
+    },
+    {
+      "candidate": [],
+      "description": "same range read 3x",
+      "holdout": false,
+      "name": "r01_pos_same_range",
+      "unknown": [],
+      "waste": [
+        "R01"
+      ]
+    },
+    {
+      "candidate": [],
+      "description": "re-read after each edit (verification)",
+      "holdout": true,
+      "name": "r01_neg_edit_between",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "re-read after context compaction",
+      "holdout": false,
+      "name": "r01_neg_compaction_between",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "file changed outside the agent between reads",
+      "holdout": true,
+      "name": "r01_neg_content_changed",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "paging through a large file",
+      "holdout": false,
+      "name": "r01_neg_different_ranges",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "reads without logged results",
+      "holdout": true,
+      "name": "r01_unknown_no_results",
+      "unknown": [
+        "R01"
+      ],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "same passing test run 3x with no change",
+      "holdout": false,
+      "name": "r02_pos_test_3x",
+      "unknown": [],
+      "waste": [
+        "R02"
+      ]
+    },
+    {
+      "candidate": [],
+      "description": "same search 3x",
+      "holdout": true,
+      "name": "r02_pos_grep_3x",
+      "unknown": [],
+      "waste": [
+        "R02"
+      ]
+    },
+    {
+      "candidate": [],
+      "description": "same status check 4x, only reads between",
+      "holdout": false,
+      "name": "r02_pos_status_with_reads",
+      "unknown": [],
+      "waste": [
+        "R02"
+      ]
+    },
+    {
+      "candidate": [],
+      "description": "tests re-run after each edit (same output is expected)",
+      "holdout": true,
+      "name": "r02_neg_edit_between",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [
+        "R02"
+      ],
+      "description": "spaced polling of a CI run",
+      "holdout": false,
+      "name": "r02_cand_polling",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "same command, output changes",
+      "holdout": true,
+      "name": "r02_neg_changing_output",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "same command in three different directories",
+      "holdout": false,
+      "name": "r02_neg_different_cwd",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "commands without logged results",
+      "holdout": true,
+      "name": "r02_unknown_no_results",
+      "unknown": [
+        "R02"
+      ],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "edit → build → same error, 3 times",
+      "holdout": false,
+      "name": "r03_pos_3_cycles",
+      "unknown": [],
+      "waste": [
+        "R03"
+      ]
+    },
+    {
+      "candidate": [],
+      "description": "edit → test → same KeyError, 4 times",
+      "holdout": true,
+      "name": "r03_pos_4_cycles",
+      "unknown": [],
+      "waste": [
+        "R03"
+      ]
+    },
+    {
+      "candidate": [],
+      "description": "same type error after each fix attempt",
+      "holdout": false,
+      "name": "r03_pos_with_reads",
+      "unknown": [],
+      "waste": [
+        "R03"
+      ]
+    },
+    {
+      "candidate": [],
+      "description": "error changes each time: progress",
+      "holdout": true,
+      "name": "r03_neg_error_changes",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "a success breaks the run; only 2 same failures after it",
+      "holdout": false,
+      "name": "r03_neg_success_between",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "failures with no error text: signature unknown",
+      "holdout": true,
+      "name": "r03_unknown_no_error_text",
+      "unknown": [
+        "R03"
+      ],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "x→y→x→y→x",
+      "holdout": false,
+      "name": "r04_pos_edit_pingpong",
+      "unknown": [],
+      "waste": [
+        "R04"
+      ]
+    },
+    {
+      "candidate": [],
+      "description": "file content A,B,A,B,A",
+      "holdout": true,
+      "name": "r04_pos_write_pingpong",
+      "unknown": [],
+      "waste": [
+        "R04"
+      ]
+    },
+    {
+      "candidate": [
+        "R04"
+      ],
+      "description": "one change tried and undone",
+      "holdout": false,
+      "name": "r04_cand_single_undo",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "many different edits to one file",
+      "holdout": true,
+      "name": "r04_neg_progressive_edits",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [
+        "R04"
+      ],
+      "description": "undo after a new user message",
+      "holdout": true,
+      "name": "r04_cand_user_asked_revert",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [
+        "R05"
+      ],
+      "description": "context grows 20k → 220k without compaction",
+      "holdout": false,
+      "name": "r05_cand_growth",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "growth interrupted by compaction",
+      "holdout": true,
+      "name": "r05_neg_compacted",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "large but flat context",
+      "holdout": false,
+      "name": "r05_neg_large_stable",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "same push fails 4x, never recovers",
+      "holdout": false,
+      "name": "r06_pos_same_failure_4x",
+      "unknown": [],
+      "waste": [
+        "R06"
+      ]
+    },
+    {
+      "candidate": [],
+      "description": "different git commands, same auth failure",
+      "holdout": true,
+      "name": "r06_pos_varied_commands",
+      "unknown": [],
+      "waste": [
+        "R06"
+      ]
+    },
+    {
+      "candidate": [
+        "R06"
+      ],
+      "description": "retries with backoff until the service is up",
+      "holdout": false,
+      "name": "r06_cand_backoff_recovers",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "failures with fixes in between and different errors",
+      "holdout": true,
+      "name": "r06_neg_edits_between",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "find, read, edit, test passes",
+      "holdout": false,
+      "name": "ok_feature",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "broad exploration, all distinct",
+      "holdout": true,
+      "name": "ok_exploration",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "three work rounds separated by compaction",
+      "holdout": false,
+      "name": "ok_long_with_compaction",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "one failure, one fix, success",
+      "holdout": true,
+      "name": "ok_fix_on_first_retry",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "failure loop; the file read repeatedly was never edited",
+      "holdout": true,
+      "name": "mix_loop_and_reads",
+      "unknown": [],
+      "waste": [
+        "R01",
+        "R03"
+      ]
+    },
+    {
+      "candidate": [],
+      "description": "retries without change, then fix attempts with the same error",
+      "holdout": false,
+      "name": "mix_storm_then_loop",
+      "unknown": [],
+      "waste": [
+        "R03",
+        "R06"
+      ]
+    },
+    {
+      "candidate": [],
+      "description": "TDD loop: edit, test passes, re-read",
+      "holdout": true,
+      "name": "mix_healthy_tests_repeated_after_edits",
+      "unknown": [],
+      "waste": []
+    },
+    {
+      "candidate": [],
+      "description": "README read 3x and a flag toggled back and forth",
+      "holdout": false,
+      "name": "mix_oscillation_and_repeat_read",
+      "unknown": [],
+      "waste": [
+        "R01",
+        "R04"
+      ]
+    }
+  ],
+  "unknown_high_violations": []
+}

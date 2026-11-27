@@ -1,0 +1,24 @@
+{
+  "totals": {
+    "requests": 4,
+    "input_uncached": { "known": 1800, "unknown_count": 0 },
+    "input_cache_read": { "known": 2000, "unknown_count": 0 },
+    "input_cache_write": { "known": 0, "unknown_count": 0 },
+    "output_total": { "known": 190, "unknown_count": 0 },
+    "reasoning_subset": { "known": 25, "unknown_count": 0 },
+    "input_total": { "known": 3800, "unknown_count": 0 },
+    "total": { "known": 3990, "unknown_count": 0 }
+  },
+  "diagnostics": {
+    "records": 11,
+    "empty_lines": 0,
+    "corrupt_lines": 0,
+    "oversized_lines": 0,
+    "duplicate_records": 1,
+    "unknown_types": {}
+  },
+  "events": 6,
+  "sessions": ["syn-codex-0003"],
+  "flagged_requests": {},
+  "store": { "inserted": 4, "duplicates": 1, "updated": 0 }
+}

@@ -1,0 +1,1727 @@
+//! `agentdoctor` command-line interface.
+//! Exit codes: 0 success, 1 failure, 2 invalid arguments (AGENTS.md §7).
+//! Machine-readable output goes to stdout (`--json`); errors go to stderr.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use agentdoctor_air::{Provider, Tally, UsageTotals};
+
+use agentdoctor_analysis::diagnose::{self, Finding, Level};
+use agentdoctor_analysis::pricing::{self, CostSummary};
+use agentdoctor_analysis::{Metric, build_tree, flamegraph, reconcile};
+use agentdoctor_server::service::{price_table, run_diagnosis, session_events, session_timelines};
+use agentdoctor_store::{Filter, ImportReport, Store, discover};
+use clap::{Parser, Subcommand, ValueEnum};
+use serde_json::json;
+
+/// Product name lives in one place so a rename touches one line (AGENTS.md §2).
+const APP: &str = "agentdoctor";
+
+#[derive(Parser)]
+#[command(name = APP, version, about = "Local-first performance engineering for AI coding agents.")]
+struct Cli {
+    /// SQLite database path (default: OS data dir, or $AGENTDOCTOR_DB).
+    #[arg(long, global = true)]
+    db: Option<PathBuf>,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Agent {
+    Codex,
+    Claude,
+}
+
+impl Agent {
+    fn provider(self) -> Provider {
+        match self {
+            Agent::Codex => Provider::Codex,
+            Agent::Claude => Provider::ClaudeCode,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Analyse bundled synthetic logs in memory. Reads none of your data.
+    Demo {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Import local agent logs (read-only). The first scan of a folder needs --allow.
+    Scan {
+        #[arg(long, value_enum)]
+        agent: Agent,
+        /// Log folder (default: $CODEX_HOME/sessions or ~/.claude/projects).
+        #[arg(long)]
+        path: Option<PathBuf>,
+        /// Record your permission to read this folder.
+        #[arg(long)]
+        allow: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List imported sessions.
+    Sessions {
+        #[arg(long, value_enum)]
+        agent: Option<Agent>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Token usage totals (unknown values are counted, never shown as 0).
+    Usage {
+        #[arg(long, value_enum)]
+        agent: Option<Agent>,
+        #[arg(long)]
+        session: Option<String>,
+        /// First UTC day to include (YYYY-MM-DD).
+        #[arg(long, value_parser = parse_day)]
+        since: Option<String>,
+        /// Last UTC day to include (YYYY-MM-DD).
+        #[arg(long, value_parser = parse_day)]
+        until: Option<String>,
+        /// Add an API-equivalent cost estimate (list prices; N/A when unknown).
+        #[arg(long)]
+        cost: bool,
+        /// Extra price table (agentdoctor-prices/1 JSON) to add or override models.
+        #[arg(long)]
+        prices: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Token flame graph: session → turn → [subagent] → request, conserved totals.
+    Flamegraph {
+        #[arg(long, value_enum)]
+        agent: Option<Agent>,
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long, value_enum, default_value = "svg")]
+        format: FlameFormat,
+        #[arg(long, value_enum, default_value = "total")]
+        metric: MetricArg,
+        /// Write to this file instead of stdout.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Use the bundled synthetic data instead of your database.
+        #[arg(long)]
+        demo: bool,
+    },
+    /// Session timeline: span, tool wall time (parallel tools merged), idle gaps.
+    Timeline {
+        #[arg(long, value_enum)]
+        agent: Option<Agent>,
+        #[arg(long)]
+        session: Option<String>,
+        /// Gaps between events at least this many minutes long are listed as idle.
+        #[arg(long, default_value_t = 5)]
+        idle_minutes: u32,
+        #[arg(long)]
+        json: bool,
+        /// Use the bundled synthetic data instead of your database.
+        #[arg(long)]
+        demo: bool,
+    },
+    /// Offline report (HTML or JSON). Identifiers are pseudonymized by default.
+    Report {
+        #[arg(long, value_enum)]
+        agent: Option<Agent>,
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long, value_parser = parse_day)]
+        since: Option<String>,
+        #[arg(long, value_parser = parse_day)]
+        until: Option<String>,
+        #[arg(long, value_enum, default_value = "html")]
+        format: ReportFormat,
+        /// Write to this file instead of stdout.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Show real session IDs instead of report-local pseudonyms.
+        #[arg(long)]
+        no_redact: bool,
+        /// Extra price table (agentdoctor-prices/1 JSON).
+        #[arg(long)]
+        prices: Option<PathBuf>,
+        /// Use the bundled synthetic data instead of your database.
+        #[arg(long)]
+        demo: bool,
+    },
+    /// Waste findings (R01–R06) with evidence, counter-evidence and confidence.
+    Diagnose {
+        #[arg(long, value_enum)]
+        agent: Option<Agent>,
+        #[arg(long)]
+        session: Option<String>,
+        /// Hide findings below this confidence level (low-confidence ones are
+        /// candidates only, e.g. R05 context growth; use `low` to see them).
+        #[arg(long, value_enum, default_value = "medium")]
+        min_confidence: ConfArg,
+        /// Only this rule (e.g. R03).
+        #[arg(long)]
+        rule: Option<String>,
+        /// Record a local label for a finding: FINDING_ID=accept|reject|ignore.
+        #[arg(long)]
+        mark: Option<String>,
+        /// Show one finding with the original log lines behind its evidence,
+        /// read live from your local files (shown on screen, never stored).
+        #[arg(long)]
+        explain: Option<String>,
+        /// With --explain or --sample: hide confidence, severity and basis so
+        /// the label is not influenced by them.
+        #[arg(long)]
+        blind: bool,
+        /// Stratified sample of N unlabeled findings (by rule × confidence) for labelling.
+        #[arg(long)]
+        sample: Option<usize>,
+        /// Seed for --sample (same seed, same sample).
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// Precision per rule × confidence from your labels (Wilson 95% interval).
+        #[arg(long)]
+        labels_report: bool,
+        /// With --labels-report: a second annotator's database, for agreement (Cohen's kappa).
+        #[arg(long)]
+        compare_db: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+        /// Use the bundled synthetic data instead of your database.
+        #[arg(long)]
+        demo: bool,
+    },
+    /// Behaviour graph: tools, requests, file versions, error clusters, and
+    /// state cycles (the session returning to an earlier state).
+    Graph {
+        #[arg(long, value_enum)]
+        agent: Option<Agent>,
+        /// One session (required for json/dot); without it, a per-session summary.
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long, value_enum, default_value = "text")]
+        format: GraphFormat,
+        /// Write to this file instead of stdout.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Use the bundled synthetic data instead of your database.
+        #[arg(long)]
+        demo: bool,
+    },
+    /// Open the local Web Studio (127.0.0.1 only; a fresh access token each start).
+    Dashboard {
+        /// Port to listen on (0 = pick a free one).
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// Serve the bundled synthetic data instead of your database.
+        #[arg(long)]
+        demo: bool,
+        /// Extra price table (agentdoctor-prices/1 JSON).
+        #[arg(long)]
+        prices: Option<PathBuf>,
+    },
+    /// Show versions, database location, authorized folders and data health.
+    Doctor {
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse(); // exits with code 2 on invalid arguments
+    match run(cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{APP}: error: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+type R<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+fn default_db() -> R<PathBuf> {
+    if let Some(p) = std::env::var_os("AGENTDOCTOR_DB") {
+        return Ok(PathBuf::from(p));
+    }
+    let dirs = directories::ProjectDirs::from("dev", APP, APP)
+        .ok_or("cannot determine a data directory; pass --db")?;
+    Ok(dirs.data_local_dir().join(format!("{APP}.db")))
+}
+
+/// Default log folders. Codex keeps live sessions in `sessions/` and older
+/// ones in `archived_sessions/` (both may hold `.jsonl.zst`). Only folders
+/// that exist are returned.
+fn default_roots(agent: Agent) -> R<Vec<PathBuf>> {
+    let home = || -> R<PathBuf> {
+        Ok(directories::BaseDirs::new()
+            .ok_or("cannot determine home directory; pass --path")?
+            .home_dir()
+            .to_path_buf())
+    };
+    let roots = match agent {
+        Agent::Codex => {
+            let base = match std::env::var_os("CODEX_HOME") {
+                Some(h) => PathBuf::from(h),
+                None => home()?.join(".codex"),
+            };
+            vec![base.join("sessions"), base.join("archived_sessions")]
+        }
+        Agent::Claude => vec![match std::env::var_os("CLAUDE_CONFIG_DIR") {
+            Some(h) => PathBuf::from(h).join("projects"),
+            None => home()?.join(".claude").join("projects"),
+        }],
+    };
+    let found: Vec<PathBuf> = roots.iter().filter(|p| p.is_dir()).cloned().collect();
+    if found.is_empty() {
+        return Err(format!(
+            "no log folder found (looked in {}); pass --path",
+            roots
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+        .into());
+    }
+    Ok(found)
+}
+
+fn open_db(cli_db: &Option<PathBuf>) -> R<(Store, PathBuf)> {
+    let path = match cli_db {
+        Some(p) => p.clone(),
+        None => default_db()?,
+    };
+    Ok((Store::open(&path)?, path))
+}
+
+fn run(cli: Cli) -> R<()> {
+    match cli.cmd {
+        Cmd::Demo { json } => demo(json),
+        Cmd::Scan {
+            agent,
+            path,
+            allow,
+            json,
+        } => {
+            let (mut store, _) = open_db(&cli.db)?;
+            let roots = match path {
+                Some(p) => vec![p],
+                None => default_roots(agent)?,
+            };
+            scan(&mut store, agent, &roots, allow, json)
+        }
+        Cmd::Sessions { agent, json } => {
+            let (store, _) = open_db(&cli.db)?;
+            sessions(&store, agent, json)
+        }
+        Cmd::Usage {
+            agent,
+            session,
+            since,
+            until,
+            cost,
+            prices,
+            json,
+        } => {
+            let (store, _) = open_db(&cli.db)?;
+            let f = Filter {
+                provider: agent.map(Agent::provider),
+                session_id: session,
+                since,
+                until,
+            };
+            let t = store.usage_totals(&f)?;
+            let cost = if cost || prices.is_some() {
+                let table = price_table(prices.as_deref())?;
+                Some(pricing::summarize(&table, &store.usage_rows(&f)?))
+            } else {
+                None
+            };
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &json!({ "data": "local", "usage": t, "cost": cost })
+                    )?
+                );
+            } else {
+                print_usage(&t);
+                if let Some(c) = &cost {
+                    print_cost(c);
+                }
+            }
+            Ok(())
+        }
+        Cmd::Flamegraph {
+            agent,
+            session,
+            format,
+            metric,
+            out,
+            demo,
+        } => flamegraph(
+            &cli.db,
+            FlameArgs {
+                agent,
+                session,
+                format,
+                metric,
+                out,
+                demo,
+            },
+        ),
+        Cmd::Timeline {
+            agent,
+            session,
+            idle_minutes,
+            json,
+            demo,
+        } => {
+            let store = if demo {
+                demo_store()?.0
+            } else {
+                open_db(&cli.db)?.0
+            };
+            let f = Filter {
+                provider: agent.map(Agent::provider),
+                session_id: session,
+                ..Default::default()
+            };
+            timeline_cmd(&store, &f, i64::from(idle_minutes) * 60_000, json, demo)
+        }
+        Cmd::Report {
+            agent,
+            session,
+            since,
+            until,
+            format,
+            out,
+            no_redact,
+            prices,
+            demo,
+        } => {
+            let store = if demo {
+                demo_store()?.0
+            } else {
+                open_db(&cli.db)?.0
+            };
+            let filter_desc = format!(
+                "agent={} session={} since={} until={}",
+                agent.map_or("all", |a| match a {
+                    Agent::Codex => "codex",
+                    Agent::Claude => "claude",
+                }),
+                if session.is_some() { "selected" } else { "all" },
+                since.as_deref().unwrap_or("-"),
+                until.as_deref().unwrap_or("-")
+            );
+            let f = Filter {
+                provider: agent.map(Agent::provider),
+                session_id: session,
+                since,
+                until,
+            };
+            let usages = store.usage_rows(&f)?;
+            if usages.is_empty() {
+                return Err("no usage matches this filter; nothing to report".into());
+            }
+            let table = price_table(prices.as_deref())?;
+            let cost = pricing::summarize(&table, &usages);
+            let timelines = session_timelines(
+                &store,
+                &Filter {
+                    since: None,
+                    until: None,
+                    ..f.clone()
+                },
+                5 * 60_000,
+            )?
+            .into_iter()
+            .map(|(p, s, t)| ((p, s), t))
+            .collect();
+            let d = store.import_diagnostics()?;
+            let r = agentdoctor_report::build(agentdoctor_report::Inputs {
+                generator: format!("{APP} {}", env!("CARGO_PKG_VERSION")),
+                demo,
+                redact: !no_redact,
+                filter: filter_desc,
+                usages: &usages,
+                timelines,
+                cost: Some(cost),
+                import_health: json!({
+                    "records_read_all_sources": d.records,
+                    "corrupt_lines": d.corrupt_lines,
+                    "oversized_lines": d.oversized_lines,
+                    "repeated_emissions_skipped": d.duplicate_records,
+                    "unknown_record_kinds": d.unknown_types.values().sum::<u64>(),
+                }),
+            });
+            if !r.reconciliation.conserved {
+                return Err("internal error: attribution not conserved; report not written".into());
+            }
+            let body = match format {
+                ReportFormat::Html => agentdoctor_report::render_html(&r),
+                ReportFormat::Json => serde_json::to_string_pretty(&r)?,
+            };
+            match out {
+                Some(p) => {
+                    std::fs::write(&p, body)?;
+                    eprintln!("wrote {}", p.display());
+                }
+                None => print!("{body}"),
+            }
+            Ok(())
+        }
+        Cmd::Diagnose {
+            agent,
+            session,
+            min_confidence,
+            rule,
+            mark,
+            explain,
+            blind,
+            sample,
+            seed,
+            labels_report,
+            compare_db,
+            json,
+            demo,
+        } => {
+            // Keep demo files alive for the whole command (needed by --explain).
+            let (store, _demo_dir) = if demo {
+                let (s, _, d) = demo_store_keep()?;
+                (s, Some(d))
+            } else {
+                (open_db(&cli.db)?.0, None)
+            };
+            let f = Filter {
+                provider: agent.map(Agent::provider),
+                session_id: session,
+                ..Default::default()
+            };
+            let min = match min_confidence {
+                ConfArg::Low => Level::Low,
+                ConfArg::Medium => Level::Medium,
+                ConfArg::High => Level::High,
+            };
+            if labels_report {
+                return labels_report_cmd(&store, &f, compare_db.as_deref(), json);
+            }
+            if let Some(id) = explain {
+                return explain_cmd(&store, &f, &id, blind, json);
+            }
+            diagnose_cmd(
+                &store,
+                &f,
+                &DiagOpts {
+                    min,
+                    rule: rule.as_deref(),
+                    mark: mark.as_deref(),
+                    sample: sample.map(|n| (n, seed)),
+                    blind,
+                    json,
+                    demo,
+                },
+            )
+        }
+        Cmd::Graph {
+            agent,
+            session,
+            format,
+            out,
+            demo,
+        } => {
+            let store = if demo {
+                demo_store()?.0
+            } else {
+                open_db(&cli.db)?.0
+            };
+            let f = Filter {
+                provider: agent.map(Agent::provider),
+                session_id: session.clone(),
+                ..Default::default()
+            };
+            graph_cmd(&store, &f, session.is_some(), format, out.as_deref(), demo)
+        }
+        Cmd::Dashboard { port, demo, prices } => {
+            // Demo files must outlive the server so explain can read them.
+            let (store, _demo_dir) = if demo {
+                let (s, _, d) = demo_store_keep()?;
+                (s, Some(d))
+            } else {
+                (open_db(&cli.db)?.0, None)
+            };
+            let table = price_table(prices.as_deref())?;
+            if !agentdoctor_server::ui_embedded() {
+                eprintln!(
+                    "note: this binary was built without the Web Studio; only the API is available."
+                );
+            }
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?;
+            rt.block_on(agentdoctor_server::serve(
+                store,
+                port,
+                demo,
+                table,
+                env!("CARGO_PKG_VERSION"),
+                |addr, token| {
+                    println!(
+                        "{APP} Web Studio ({}) on http://{addr}/#token={token}",
+                        if demo { "DEMO data" } else { "your local data" }
+                    );
+                    println!("Listening on loopback only. The token changes every start. Press Ctrl-C to stop.");
+                },
+            ))?;
+            Ok(())
+        }
+        Cmd::Doctor { json } => {
+            let (store, path) = open_db(&cli.db)?;
+            doctor(&store, &path, json)
+        }
+    }
+}
+
+fn scan(store: &mut Store, agent: Agent, roots: &[PathBuf], allow: bool, json: bool) -> R<()> {
+    let provider = agent.provider();
+    let mut canon = Vec::with_capacity(roots.len());
+    for root in roots {
+        if !root.is_dir() {
+            return Err(format!("log folder not found: {}", root.display()).into());
+        }
+        canon.push(root.canonicalize()?);
+    }
+    // Check every folder before reading any of them.
+    let missing: Vec<&PathBuf> = canon
+        .iter()
+        .filter(|r| !store.is_authorized(provider, r).unwrap_or(false))
+        .collect();
+    if !missing.is_empty() && !allow {
+        return Err(format!(
+            "{APP} has not been allowed to read:\n{}\n\
+             It reads *.jsonl and *.jsonl.zst files there read-only and stores token counts and event \
+             metadata only (no prompts, tool arguments or output).\n\
+             Re-run with --allow to grant access.",
+            missing.iter().map(|r| format!("  {}", r.display())).collect::<Vec<_>>().join("\n")
+        )
+        .into());
+    }
+    for r in &missing {
+        store.authorize_root(provider, r)?;
+    }
+    let mut files = Vec::new();
+    for r in &canon {
+        files.extend(discover(r)?);
+    }
+    let root_list = canon
+        .iter()
+        .map(|r| r.display().to_string())
+        .collect::<Vec<_>>()
+        .join("; ");
+    let mut total = ImportReport {
+        provider: provider.as_str(),
+        path: root_list.clone(),
+        ..Default::default()
+    };
+    let mut failures = Vec::new();
+    for f in &files {
+        match store.ingest_file(provider, f) {
+            Ok(rep) => total.merge(&rep),
+            Err(e) => {
+                failures.push(json!({ "file": f.display().to_string(), "error": e.to_string() }))
+            }
+        }
+    }
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "files": files.len(),
+                "report": total,
+                "failures": failures,
+            }))?
+        );
+    } else {
+        println!("Scanned {} files under {}", files.len(), root_list);
+        println!(
+            "  new requests: {}   duplicates skipped: {}   stream updates: {}   new events: {}",
+            total.usage_inserted,
+            total.usage_duplicates,
+            total.usage_updated,
+            total.events_inserted
+        );
+        let d = &total.diagnostics;
+        println!(
+            "  records: {}   corrupt lines: {}   oversized: {}   repeated emissions: {}   unknown kinds: {}",
+            d.records,
+            d.corrupt_lines,
+            d.oversized_lines,
+            d.duplicate_records,
+            d.unknown_types.values().sum::<u64>()
+        );
+        if !failures.is_empty() {
+            eprintln!("  {} files failed (use --json for details)", failures.len());
+        }
+    }
+    Ok(())
+}
+
+fn sessions(store: &Store, agent: Option<Agent>, json: bool) -> R<()> {
+    let list = store.sessions(&Filter {
+        provider: agent.map(Agent::provider),
+        session_id: None,
+        ..Default::default()
+    })?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({ "data": "local", "sessions": list }))?
+        );
+        return Ok(());
+    }
+    if list.is_empty() {
+        println!("No sessions imported yet. Try `{APP} demo` or `{APP} scan --agent codex`.");
+        return Ok(());
+    }
+    println!(
+        "{:<12} {:<38} {:<20} {:>8} {:>16}  models",
+        "agent", "session", "first event (UTC)", "requests", "total tokens"
+    );
+    for s in list {
+        println!(
+            "{:<12} {:<38} {:<20} {:>8} {:>16}  {}",
+            s.provider,
+            s.session_id,
+            s.first_timestamp_utc
+                .as_deref()
+                .map_or("Unknown", |t| &t[..t.len().min(19)]),
+            s.usage.requests,
+            tally(s.usage.total),
+            s.models.join(",")
+        );
+    }
+    Ok(())
+}
+
+fn doctor(store: &Store, db: &Path, json: bool) -> R<()> {
+    let diag = store.import_diagnostics()?;
+    let roots = store.authorized_roots()?;
+    let caps = agentdoctor_server::service::capabilities();
+    let report = json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "air_schema": agentdoctor_air::SCHEMA_VERSION,
+        "adapters": {
+            "codex": agentdoctor_adapters::codex::VERSION,
+            "claude_code": agentdoctor_adapters::claude::VERSION,
+        },
+        "capabilities": caps,
+        "database": db.display().to_string(),
+        "db_schema_version": store.schema_version()?,
+        "sources": store.source_count()?,
+        "authorized_roots": roots.iter().map(|(p, r)| json!({"provider": p, "path": r})).collect::<Vec<_>>(),
+        "import_diagnostics": diag,
+        "network": "none (no telemetry, no outbound requests)",
+    });
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!(
+            "{APP} {}  (AIR {})",
+            env!("CARGO_PKG_VERSION"),
+            agentdoctor_air::SCHEMA_VERSION
+        );
+        println!(
+            "database: {} (schema v{})",
+            db.display(),
+            store.schema_version()?
+        );
+        println!("sources imported: {}", store.source_count()?);
+        if roots.is_empty() {
+            println!("authorized folders: none");
+        }
+        for (p, r) in &roots {
+            println!("authorized: {p} {r}");
+        }
+        println!(
+            "data health: {} records, {} corrupt, {} oversized, {} unknown kinds",
+            diag.records,
+            diag.corrupt_lines,
+            diag.oversized_lines,
+            diag.unknown_types.values().sum::<u64>()
+        );
+        println!("network: none (no telemetry, no outbound requests)");
+    }
+    Ok(())
+}
+
+// ---- demo ----
+
+const DEMO_FILES: &[(Provider, &str, &str)] = &[
+    (
+        Provider::Codex,
+        "codex_normal.jsonl",
+        include_str!("../../../fixtures/synthetic/codex/normal.jsonl"),
+    ),
+    (
+        Provider::Codex,
+        "codex_edge.jsonl",
+        include_str!("../../../fixtures/synthetic/codex/edge.jsonl"),
+    ),
+    (
+        Provider::ClaudeCode,
+        "claude_normal.jsonl",
+        include_str!("../../../fixtures/synthetic/claude/normal.jsonl"),
+    ),
+    (
+        Provider::ClaudeCode,
+        "claude_edge.jsonl",
+        include_str!("../../../fixtures/synthetic/claude/edge.jsonl"),
+    ),
+    // Three labeled benchmark scenarios, so `diagnose --demo` has findings to show.
+    (
+        Provider::ClaudeCode,
+        "claude_waste.jsonl",
+        include_str!("../../../fixtures/synthetic/claude/waste.jsonl"),
+    ),
+];
+
+/// Builds an in-memory store from the bundled synthetic fixtures, using the
+/// same import engine as real scans. Never touches the user's database.
+fn demo_store() -> R<(Store, ImportReport)> {
+    let (store, rep, _dir) = demo_store_keep()?;
+    Ok((store, rep))
+}
+
+/// Temporary demo folder, removed when dropped.
+struct DemoDir(PathBuf);
+
+impl Drop for DemoDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Like `demo_store`, but keeps the synthetic files until the guard is
+/// dropped, so `--explain` can show the demo log lines.
+fn demo_store_keep() -> R<(Store, ImportReport, DemoDir)> {
+    let dir = DemoDir(std::env::temp_dir().join(format!("{APP}-demo-{}", std::process::id())));
+    std::fs::create_dir_all(&dir.0)?;
+    let mut store = Store::open_in_memory()?;
+    let mut rep = ImportReport::default();
+    for (provider, name, body) in DEMO_FILES {
+        let p = dir.0.join(name);
+        std::fs::write(&p, body)?;
+        rep.merge(&store.ingest_file(*provider, &p)?);
+    }
+    Ok((store, rep, dir))
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum GraphFormat {
+    Text,
+    Json,
+    Dot,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ConfArg {
+    Low,
+    Medium,
+    High,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ReportFormat {
+    Html,
+    Json,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum FlameFormat {
+    Svg,
+    Text,
+    Json,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum MetricArg {
+    Total,
+    Input,
+    InputUncached,
+    CacheRead,
+    CacheWrite,
+    Output,
+}
+
+impl MetricArg {
+    fn metric(self) -> Metric {
+        match self {
+            MetricArg::Total => Metric::Total,
+            MetricArg::Input => Metric::InputTotal,
+            MetricArg::InputUncached => Metric::InputUncached,
+            MetricArg::CacheRead => Metric::CacheRead,
+            MetricArg::CacheWrite => Metric::CacheWrite,
+            MetricArg::Output => Metric::Output,
+        }
+    }
+}
+
+struct FlameArgs {
+    agent: Option<Agent>,
+    session: Option<String>,
+    format: FlameFormat,
+    metric: MetricArg,
+    out: Option<PathBuf>,
+    demo: bool,
+}
+
+fn flamegraph(cli_db: &Option<PathBuf>, a: FlameArgs) -> R<()> {
+    let (store, label) = if a.demo {
+        (demo_store()?.0, "DEMO")
+    } else {
+        (open_db(cli_db)?.0, "local")
+    };
+    let filter = Filter {
+        provider: a.agent.map(Agent::provider),
+        session_id: a.session.clone(),
+        ..Default::default()
+    };
+    let usages = store.usage_rows(&filter)?;
+    if usages.is_empty() && a.session.is_some() {
+        return Err(format!(
+            "no usage found for session {}",
+            a.session.unwrap_or_default()
+        )
+        .into());
+    }
+    let metric = a.metric.metric();
+    let root = match &a.session {
+        Some(s) => format!("session {s}"),
+        None => "all sessions".to_owned(),
+    };
+    let tree = build_tree(&usages, metric, &root);
+    let rec = reconcile(&tree, &usages, metric);
+    if !rec.conserved {
+        // Never print a chart whose numbers do not add up.
+        return Err(format!("internal error: attribution not conserved: {rec:?}").into());
+    }
+    let body = match a.format {
+        FlameFormat::Svg => {
+            let banner = a.demo.then_some("DEMO — synthetic data, not your usage");
+            flamegraph::render_svg(&tree, metric, &rec, banner)
+        }
+        FlameFormat::Text => {
+            let mut t = String::new();
+            if a.demo {
+                t.push_str("=== DEMO (synthetic data, not your usage) ===\n");
+            }
+            t.push_str(&flamegraph::render_text(&tree, metric, &rec));
+            t
+        }
+        FlameFormat::Json => serde_json::to_string_pretty(&json!({
+            "data": label,
+            "metric": metric,
+            "reconciliation": rec,
+            "tree": tree,
+        }))?,
+    };
+    match a.out {
+        Some(p) => {
+            std::fs::write(&p, body)?;
+            eprintln!("wrote {}", p.display());
+        }
+        None => print!("{body}"),
+    }
+    Ok(())
+}
+
+fn demo(json: bool) -> R<()> {
+    let (store, rep) = demo_store()?;
+    {
+        let all = Filter::default();
+        let totals = store.usage_totals(&all)?;
+        let sessions = store.sessions(&all)?;
+        let flags = store.flag_counts(&all)?;
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "data": "DEMO",
+                    "notice": "Synthetic fixtures only. Not your usage.",
+                    "usage": totals,
+                    "sessions": sessions,
+                    "quality_flags": flags,
+                    "import": rep,
+                }))?
+            );
+        } else {
+            println!("=== DEMO (synthetic data, not your usage) ===\n");
+            print_usage(&totals);
+            println!();
+            for s in &sessions {
+                println!(
+                    "  {:<12} {:<18} requests {:>2}  total {}",
+                    s.provider,
+                    s.session_id,
+                    s.usage.requests,
+                    tally(s.usage.total)
+                );
+            }
+            println!(
+                "\nDeduplicated: {} repeated emissions, {} duplicate lines, {} stream updates.",
+                rep.diagnostics.duplicate_records, rep.usage_duplicates, rep.usage_updated
+            );
+            println!(
+                "Data health: {} corrupt lines, {} unknown record kinds, quality flags: {:?}",
+                rep.diagnostics.corrupt_lines,
+                rep.diagnostics.unknown_types.values().sum::<u64>(),
+                flags
+            );
+            println!(
+                "\nTry: `{APP} flamegraph --demo --format text` to see where the tokens went."
+            );
+            println!(
+                "Next: `{APP} scan --agent codex` to analyse your own logs (read-only, asks first)."
+            );
+        }
+    }
+    Ok(())
+}
+
+fn timeline_cmd(store: &Store, f: &Filter, idle_ms: i64, json: bool, demo: bool) -> R<()> {
+    let list = session_timelines(store, f, idle_ms)?;
+    if list.is_empty() && f.session_id.is_some() {
+        return Err("no events found for that session".into());
+    }
+    if json {
+        let sessions: Vec<_> = list
+            .iter()
+            .map(|(p, s, t)| json!({ "provider": p, "session_id": s, "timeline": t }))
+            .collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "data": if demo { "DEMO" } else { "local" },
+                "sessions": sessions,
+            }))?
+        );
+        return Ok(());
+    }
+    if demo {
+        println!("=== DEMO (synthetic data, not your usage) ===");
+    }
+    for (p, s, t) in &list {
+        println!("\n{p} {s}");
+        println!(
+            "  span {}   events {} ({} without a usable timestamp)",
+            t.span_ms.map_or("Unknown".to_owned(), fmt_ms),
+            t.events,
+            t.untimed_events
+        );
+        println!(
+            "  tools: {} calls, {} paired, {} without result, {} orphan results, {} errors",
+            t.tool_calls, t.paired_tools, t.unpaired_calls, t.orphan_results, t.tool_errors
+        );
+        println!(
+            "  tool wall time {} (parallel merged)   tool work time {} (sum)   max concurrency {}",
+            fmt_ms(t.tool_wall_ms),
+            fmt_ms(t.tool_work_ms),
+            t.max_concurrency
+        );
+        if t.negative_spans > 0 {
+            println!(
+                "  {} results logged before their call (excluded)",
+                t.negative_spans
+            );
+        }
+        for g in &t.idle_gaps {
+            println!(
+                "  idle gap {} ({} → {})",
+                fmt_ms(g.end_ms - g.start_ms),
+                fmt_utc(g.start_ms),
+                fmt_utc(g.end_ms)
+            );
+        }
+    }
+    Ok(())
+}
+
+fn fmt_ms(ms: i64) -> String {
+    if ms < 60_000 {
+        return format!("{:.1}s", ms as f64 / 1000.0);
+    }
+    let s = ms / 1000;
+    let (h, m, s) = (s / 3600, (s % 3600) / 60, s % 60);
+    if h > 0 {
+        format!("{h}h {m:02}m {s:02}s")
+    } else {
+        format!("{m}m {s:02}s")
+    }
+}
+
+/// UTC wall-clock text for a Unix-ms instant (inverse of the civil-day algorithm).
+fn fmt_utc(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let days = secs.div_euclid(86_400);
+    let sod = secs.rem_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}Z",
+        sod / 3600,
+        (sod % 3600) / 60,
+        sod % 60
+    )
+}
+
+struct DiagOpts<'a> {
+    min: Level,
+    rule: Option<&'a str>,
+    mark: Option<&'a str>,
+    sample: Option<(usize, u64)>,
+    blind: bool,
+    json: bool,
+    demo: bool,
+}
+
+fn diagnose_cmd(store: &Store, f: &Filter, o: &DiagOpts) -> R<()> {
+    let DiagOpts {
+        min,
+        rule,
+        mark,
+        sample,
+        blind,
+        json,
+        demo,
+    } = *o;
+    let (mut findings, bytes) = run_diagnosis(store, f)?;
+    if let Some(m) = mark {
+        let (id, label) = m
+            .split_once('=')
+            .ok_or("--mark expects FINDING_ID=accept|reject|ignore")?;
+        if !matches!(label, "accept" | "reject" | "ignore") {
+            return Err("label must be accept, reject or ignore".into());
+        }
+        let found = findings
+            .iter()
+            .find(|x| x.finding_id == id)
+            .ok_or_else(|| format!("no finding with id {id} in this selection"))?;
+        store.set_feedback(id, label, found.rule_id)?;
+        eprintln!("marked {id} as {label} (stored locally only)");
+    }
+    findings.retain(|x| rule.is_none_or(|r| x.rule_id.eq_ignore_ascii_case(r)));
+    let before = findings.len();
+    findings.retain(|x| x.confidence_level >= min);
+    let hidden = before - findings.len();
+    let feedback = store.feedback()?;
+    if let Some((n, seed)) = sample {
+        let unlabeled: Vec<Finding> = findings
+            .into_iter()
+            .filter(|x| !feedback.contains_key(&x.finding_id))
+            .collect();
+        findings = stratified_sample(unlabeled, n, seed);
+    }
+    let summary = diagnose::summarize(&findings, &bytes);
+    if json {
+        let list: Vec<_> = findings
+            .iter()
+            .map(|x| {
+                let mut v = serde_json::to_value(x).unwrap_or_default();
+                v["feedback"] = feedback
+                    .get(&x.finding_id)
+                    .map_or(serde_json::Value::Null, |l| json!(l));
+                if blind && let Some(o) = v.as_object_mut() {
+                    for k in ["confidence_level", "confidence_basis", "severity"] {
+                        o.remove(k);
+                    }
+                }
+                v
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "data": if demo { "DEMO" } else { "local" },
+                "rule_version": diagnose::RULE_VERSION,
+                "summary": summary,
+                "hidden_below_min_confidence": hidden,
+                "findings": list,
+            }))?
+        );
+        return Ok(());
+    }
+    if demo {
+        println!("=== DEMO (synthetic data, not your usage) ===");
+    }
+    let hidden_note = || {
+        if hidden > 0 {
+            println!(
+                "{hidden} lower-confidence candidates hidden; show them with --min-confidence low."
+            );
+        }
+    };
+    if findings.is_empty() {
+        println!(
+            "No findings at this confidence level. That means no rule matched, not that nothing was wasted."
+        );
+        hidden_note();
+        return Ok(());
+    }
+    for x in &findings {
+        let lvl = |l: Level| format!("{l:?}").to_lowercase();
+        let grade = if blind {
+            "confidence hidden".to_owned()
+        } else {
+            format!(
+                "{} confidence · {} severity",
+                lvl(x.confidence_level),
+                lvl(x.severity)
+            )
+        };
+        println!(
+            "\n[{grade}] {} {}  session {}  ({} → {})",
+            x.rule_id,
+            x.rule_name,
+            x.session_id,
+            x.time_window.0.as_deref().unwrap_or("?"),
+            x.time_window.1.as_deref().unwrap_or("?")
+        );
+        for e in &x.evidence {
+            println!("    + {e}");
+        }
+        for c in &x.counterevidence {
+            println!("    - {c}");
+        }
+        if !blind {
+            println!("    basis: {}", x.confidence_basis);
+        }
+        if let Some(t) = x.impact.estimated_context_tokens {
+            println!(
+                "    estimated context added by the repeats: ~{} tokens (estimate, not a saving)",
+                group(t)
+            );
+        }
+        println!(
+            "    id {}  {}",
+            x.finding_id,
+            feedback
+                .get(&x.finding_id)
+                .map_or("(unlabeled)".to_owned(), |l| format!("label: {l}"))
+        );
+    }
+    println!(
+        "\n{} findings {:?}; estimated context from redundant results (union, no double counting): ~{} tokens",
+        summary.findings,
+        summary.by_rule,
+        group(summary.estimated_context_tokens_union)
+    );
+    hidden_note();
+    println!("Label a finding locally with --mark ID=accept|reject|ignore.");
+    Ok(())
+}
+
+fn graph_cmd(
+    store: &Store,
+    f: &Filter,
+    one: bool,
+    format: GraphFormat,
+    out: Option<&Path>,
+    demo: bool,
+) -> R<()> {
+    let groups = session_events(store, f)?;
+    if one && groups.is_empty() {
+        return Err("no events found for that session".into());
+    }
+    if !one && !matches!(format, GraphFormat::Text) {
+        return Err("--format json/dot needs --session (one graph at a time)".into());
+    }
+    let body = if one {
+        let (_, events) = groups.iter().next().expect("checked non-empty");
+        let g = agentdoctor_analysis::graph::build(events);
+        match format {
+            GraphFormat::Json => {
+                let mut v = g.to_json();
+                v["data"] = json!(if demo { "DEMO" } else { "local" });
+                serde_json::to_string_pretty(&v)?
+            }
+            GraphFormat::Dot => g.to_dot(),
+            GraphFormat::Text => {
+                let s = &g.summary;
+                let mut t = String::new();
+                if demo {
+                    t.push_str("=== DEMO (synthetic data, not your usage) ===\n");
+                }
+                t.push_str(&format!(
+                    "nodes: {:?}\nedges (kind/provenance): {:?}\n",
+                    s.nodes, s.edges
+                ));
+                t.push_str(&format!(
+                    "observed states: {} distinct over {} observations (after edits/writes and command results)\n",
+                    s.distinct_states, s.observations
+                ));
+                if s.cycles.is_empty() {
+                    t.push_str("state cycles: none (the session never returned to an earlier observed state)\n");
+                }
+                for c in &s.cycles {
+                    t.push_str(&format!(
+                        "state cycle: {} states revisited over {} observations, {} → {}{}\n  evidence events: {}\n",
+                        c.states,
+                        c.visits,
+                        c.first_time.as_deref().unwrap_or("?"),
+                        c.last_time.as_deref().unwrap_or("?"),
+                        if c.involves_failure { " (involves failing results)" } else { "" },
+                        c.evidence.join(", ")
+                    ));
+                }
+                for l in &s.limitations {
+                    t.push_str(&format!("limitation: {l}\n"));
+                }
+                t
+            }
+        }
+    } else {
+        let mut rows: Vec<(String, String, usize, usize, usize, usize)> = groups
+            .iter()
+            .map(|((p, sid), evs)| {
+                let g = agentdoctor_analysis::graph::build(evs);
+                let calls = g.summary.nodes.get("tool_call").copied().unwrap_or(0);
+                let deps = g
+                    .summary
+                    .edges
+                    .get("inferreddependency/inferred")
+                    .copied()
+                    .unwrap_or(0);
+                (
+                    p.as_str().to_owned(),
+                    sid.clone(),
+                    calls,
+                    deps,
+                    g.summary.distinct_states,
+                    g.summary.cycles.len(),
+                )
+            })
+            .collect();
+        rows.sort_by(|a, b| b.5.cmp(&a.5).then(b.2.cmp(&a.2)));
+        let mut t = String::new();
+        if demo {
+            t.push_str("=== DEMO (synthetic data, not your usage) ===\n");
+        }
+        t.push_str(&format!(
+            "{:<12} {:<40} {:>10} {:>12} {:>8} {:>8}\n",
+            "agent", "session", "tool calls", "dependencies", "states", "cycles"
+        ));
+        for (p, s, calls, deps, states, cycles) in &rows {
+            t.push_str(&format!(
+                "{p:<12} {s:<40} {calls:>10} {deps:>12} {states:>8} {cycles:>8}\n"
+            ));
+        }
+        t.push_str("\nShow one: agentdoctor graph --session ID [--format text|json|dot]\n");
+        t
+    };
+    match out {
+        Some(p) => {
+            std::fs::write(p, body)?;
+            eprintln!("wrote {}", p.display());
+        }
+        None => print!("{body}"),
+    }
+    Ok(())
+}
+
+// ---- labelling support ----
+
+/// Deterministic stratified sample: round-robin over (rule, confidence)
+/// strata, each stratum ordered by a seeded hash of the finding ID.
+fn stratified_sample(findings: Vec<Finding>, n: usize, seed: u64) -> Vec<Finding> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let key = |id: &str| {
+        // DefaultHasher::new() uses fixed keys, so this is reproducible.
+        let mut h = DefaultHasher::new();
+        seed.hash(&mut h);
+        id.hash(&mut h);
+        h.finish()
+    };
+    let mut strata: std::collections::BTreeMap<(String, Level), Vec<Finding>> = Default::default();
+    for x in findings {
+        strata
+            .entry((x.rule_id.to_owned(), x.confidence_level))
+            .or_default()
+            .push(x);
+    }
+    for v in strata.values_mut() {
+        v.sort_by_key(|x| std::cmp::Reverse(key(&x.finding_id)));
+    }
+    let mut out = Vec::new();
+    while out.len() < n && strata.values().any(|v| !v.is_empty()) {
+        for v in strata.values_mut() {
+            if out.len() < n
+                && let Some(x) = v.pop()
+            {
+                out.push(x);
+            }
+        }
+    }
+    out
+}
+
+fn explain_cmd(store: &Store, f: &Filter, id: &str, blind: bool, json: bool) -> R<()> {
+    let ex = agentdoctor_server::service::explain(store, f, id)?;
+    let x = &ex.finding;
+    if json {
+        let mut v = serde_json::to_value(&ex)?;
+        if blind && let Some(o) = v["finding"].as_object_mut() {
+            for k in ["confidence_level", "confidence_basis", "severity"] {
+                o.remove(k);
+            }
+        }
+        println!("{}", serde_json::to_string_pretty(&v)?);
+        return Ok(());
+    }
+    println!(
+        "Finding {} — {} {} — session {}",
+        x.finding_id, x.rule_id, x.rule_name, x.session_id
+    );
+    if !blind {
+        println!(
+            "confidence {:?} · severity {:?} · basis: {}",
+            x.confidence_level, x.severity, x.confidence_basis
+        );
+    }
+    for e in &x.evidence {
+        println!("  + {e}");
+    }
+    for c in &x.counterevidence {
+        println!("  - {c}");
+    }
+    println!(
+        "\nOriginal log lines (read now from {}; shown here only, not stored):",
+        ex.source_file.as_deref().unwrap_or("unavailable source")
+    );
+    let half = agentdoctor_server::service::EXPLAIN_MAX_ROWS / 2;
+    for (i, r) in ex.events.iter().enumerate() {
+        if ex.omitted_middle_events > 0 && i == half {
+            println!(
+                "  … {} events in the middle not shown …",
+                ex.omitted_middle_events
+            );
+        }
+        println!(
+            "  {} {:<12} {:<9} {}",
+            r["time"].as_str().unwrap_or("?"),
+            r["type"].as_str().unwrap_or("?"),
+            format!("[{}]", r["role"].as_str().unwrap_or("?")),
+            r["shown"].as_str().unwrap_or("")
+        );
+    }
+    println!(
+        "  [first] = first occurrence (assumed needed) · [counted] = counted as redundant · [context] = other events in between"
+    );
+    println!(
+        "\nLabel it: agentdoctor diagnose --mark {}=accept|reject|ignore   (see docs/research/labeling-rubric.md)",
+        x.finding_id
+    );
+    Ok(())
+}
+
+/// Wilson 95% interval for k successes out of n.
+fn wilson(k: u64, n: u64) -> Option<(f64, f64)> {
+    if n == 0 {
+        return None;
+    }
+    let (z, n_f, p) = (1.96f64, n as f64, k as f64 / n as f64);
+    let denom = 1.0 + z * z / n_f;
+    let centre = (p + z * z / (2.0 * n_f)) / denom;
+    let half = z * ((p * (1.0 - p) / n_f) + z * z / (4.0 * n_f * n_f)).sqrt() / denom;
+    Some(((centre - half).max(0.0), (centre + half).min(1.0)))
+}
+
+/// Cohen's kappa over paired labels.
+fn cohen_kappa(pairs: &[(String, String)]) -> Option<f64> {
+    if pairs.is_empty() {
+        return None;
+    }
+    let n = pairs.len() as f64;
+    let cats = ["accept", "reject", "ignore"];
+    let po = pairs.iter().filter(|(a, b)| a == b).count() as f64 / n;
+    let pe: f64 = cats
+        .iter()
+        .map(|c| {
+            let a = pairs.iter().filter(|(x, _)| x == c).count() as f64 / n;
+            let b = pairs.iter().filter(|(_, y)| y == c).count() as f64 / n;
+            a * b
+        })
+        .sum();
+    if (1.0 - pe).abs() < f64::EPSILON {
+        return None; // both annotators used a single identical category
+    }
+    Some((po - pe) / (1.0 - pe))
+}
+
+fn labels_report_cmd(store: &Store, f: &Filter, compare: Option<&Path>, json: bool) -> R<()> {
+    let (findings, _) = run_diagnosis(store, f)?;
+    let labels = store.feedback()?;
+    #[derive(Default, serde::Serialize)]
+    struct Cell {
+        findings: u64,
+        labelled: u64,
+        accept: u64,
+        reject: u64,
+        ignore: u64,
+        precision: Option<f64>,
+        ci95: Option<(f64, f64)>,
+        exploratory: bool,
+    }
+    let mut cells: std::collections::BTreeMap<String, Cell> = Default::default();
+    for x in &findings {
+        let c = cells
+            .entry(format!(
+                "{} {}",
+                x.rule_id,
+                format!("{:?}", x.confidence_level).to_lowercase()
+            ))
+            .or_default();
+        c.findings += 1;
+        match labels.get(&x.finding_id).map(String::as_str) {
+            Some("accept") => {
+                c.labelled += 1;
+                c.accept += 1
+            }
+            Some("reject") => {
+                c.labelled += 1;
+                c.reject += 1
+            }
+            Some("ignore") => {
+                c.labelled += 1;
+                c.ignore += 1
+            }
+            _ => {}
+        }
+    }
+    for c in cells.values_mut() {
+        let judged = c.accept + c.reject;
+        c.precision = (judged > 0).then(|| c.accept as f64 / judged as f64);
+        c.ci95 = wilson(c.accept, judged);
+        c.exploratory = judged < 10;
+    }
+    let agreement = match compare {
+        Some(p) => {
+            let other = Store::open(p)?.feedback()?;
+            let pairs: Vec<(String, String)> = findings
+                .iter()
+                .filter_map(|x| {
+                    Some((
+                        labels.get(&x.finding_id)?.clone(),
+                        other.get(&x.finding_id)?.clone(),
+                    ))
+                })
+                .collect();
+            let agree = pairs.iter().filter(|(a, b)| a == b).count();
+            Some(
+                json!({ "paired_findings": pairs.len(), "raw_agreement": if pairs.is_empty() { None } else { Some(agree as f64 / pairs.len() as f64) }, "cohen_kappa": cohen_kappa(&pairs) }),
+            )
+        }
+        None => None,
+    };
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "rule_version": diagnose::RULE_VERSION,
+                "precision_definition": "accept / (accept + reject); ignore = could not judge, excluded",
+                "cells": cells,
+                "agreement": agreement,
+                "note": "Precision only. Recall needs labelled sessions with no findings (missed waste); see the rubric.",
+            }))?
+        );
+        return Ok(());
+    }
+    println!(
+        "Labelled precision by rule × confidence (accept / (accept + reject); 'ignore' excluded)\n"
+    );
+    println!(
+        "{:<14} {:>8} {:>8} {:>7} {:>7} {:>7} {:>10}  95% interval",
+        "stratum", "findings", "labelled", "accept", "reject", "ignore", "precision"
+    );
+    for (k, c) in &cells {
+        println!(
+            "{:<14} {:>8} {:>8} {:>7} {:>7} {:>7} {:>10}  {}{}",
+            k,
+            c.findings,
+            c.labelled,
+            c.accept,
+            c.reject,
+            c.ignore,
+            c.precision.map_or("n/a".into(), |p| format!("{p:.2}")),
+            c.ci95
+                .map_or("n/a".into(), |(a, b)| format!("[{a:.2}, {b:.2}]")),
+            if c.exploratory && c.labelled > 0 {
+                "  (fewer than 10 judged: exploratory)"
+            } else {
+                ""
+            }
+        );
+    }
+    if let Some(a) = agreement {
+        println!("\nSecond annotator: {a}");
+    }
+    println!(
+        "\nThis measures precision only. Recall needs a separate pass over sessions without findings (see the rubric)."
+    );
+    Ok(())
+}
+
+fn parse_day(s: &str) -> Result<String, String> {
+    match agentdoctor_air::parse_rfc3339_ms(&format!("{s}T00:00:00Z")) {
+        Some(_) if s.len() == 10 => Ok(s.to_owned()),
+        _ => Err(format!("expected a date like 2026-11-27, got {s:?}")),
+    }
+}
+
+fn print_cost(c: &CostSummary) {
+    println!("\nEstimated cost (API-equivalent list prices, not subscription spend)");
+    println!(
+        "  {}  ({} priced requests, {} N/A)",
+        c.display(),
+        c.priced_requests,
+        c.unpriced_requests
+    );
+    for (m, mc) in &c.by_model {
+        println!("    {m:<24} ${}  ({} requests)", mc.usd, mc.requests);
+    }
+    for (r, n) in &c.unpriced_reasons {
+        println!("    N/A: {r} ×{n}");
+    }
+    if c.geo_not_reported > 0 {
+        println!(
+            "    {} requests had no region reported and were priced at the base rate",
+            c.geo_not_reported
+        );
+    }
+    if c.unpriced_reasons.contains_key("no_price_for_model") {
+        println!("    Add prices for other models with --prices FILE (see pricing/README.md).");
+    }
+}
+
+// ---- formatting ----
+
+fn group(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn tally(t: Tally) -> String {
+    match (t.known, t.unknown_count) {
+        (k, 0) => group(k),
+        (0, u) => format!("Unknown ({u})"),
+        (k, u) => format!("{} + {u} unknown", group(k)),
+    }
+}
+
+fn print_usage(t: &UsageTotals) {
+    println!("Requests                {}", t.requests);
+    println!("Input (uncached)        {}", tally(t.input_uncached));
+    println!("Input (cache read)      {}", tally(t.input_cache_read));
+    println!("Input (cache write)     {}", tally(t.input_cache_write));
+    println!("Output                  {}", tally(t.output_total));
+    println!("  of which reasoning    {}", tally(t.reasoning_subset));
+    println!("Total input             {}", tally(t.input_total));
+    println!("Total                   {}", tally(t.total));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wilson_and_kappa() {
+        // Known values: 8/10 → [0.49, 0.94] (Wilson 95%).
+        let (lo, hi) = wilson(8, 10).unwrap();
+        assert!(
+            (lo - 0.490).abs() < 0.005 && (hi - 0.943).abs() < 0.005,
+            "{lo} {hi}"
+        );
+        assert_eq!(wilson(0, 0), None);
+        let (lo, hi) = wilson(0, 5).unwrap();
+        assert!(lo == 0.0 && hi > 0.4);
+        let s = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        assert_eq!(
+            cohen_kappa(&[s("accept", "accept"), s("reject", "reject")]),
+            Some(1.0)
+        );
+        // Agreement no better than chance → 0.
+        let k = cohen_kappa(&[
+            s("accept", "accept"),
+            s("accept", "reject"),
+            s("reject", "accept"),
+            s("reject", "reject"),
+        ])
+        .unwrap();
+        assert!(k.abs() < 1e-9);
+        assert_eq!(cohen_kappa(&[]), None);
+    }
+
+    #[test]
+    fn utc_formatting_round_trips() {
+        for s in [
+            "1970-01-01T00:00:00Z",
+            "2024-02-29T23:59:59Z",
+            "2026-11-27T08:05:09Z",
+            "1999-12-31T00:00:00Z",
+        ] {
+            let ms = agentdoctor_air::parse_rfc3339_ms(s).unwrap();
+            assert_eq!(fmt_utc(ms), s.replace('T', " "));
+        }
+        assert_eq!(fmt_ms(4_000), "4.0s");
+        assert_eq!(fmt_ms(594_000), "9m 54s");
+        assert_eq!(fmt_ms(3_723_000), "1h 02m 03s");
+    }
+
+    #[test]
+    fn grouping() {
+        assert_eq!(group(0), "0");
+        assert_eq!(group(999), "999");
+        assert_eq!(group(1000), "1,000");
+        assert_eq!(group(15885), "15,885");
+        assert_eq!(group(1234567), "1,234,567");
+    }
+
+    #[test]
+    fn tally_shows_unknown_explicitly() {
+        assert_eq!(
+            tally(Tally {
+                known: 5,
+                unknown_count: 0
+            }),
+            "5"
+        );
+        assert_eq!(
+            tally(Tally {
+                known: 0,
+                unknown_count: 2
+            }),
+            "Unknown (2)"
+        );
+        assert_eq!(
+            tally(Tally {
+                known: 110,
+                unknown_count: 1
+            }),
+            "110 + 1 unknown"
+        );
+    }
+}

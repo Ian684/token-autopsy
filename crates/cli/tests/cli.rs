@@ -1,0 +1,626 @@
+//! End-to-end CLI tests against the real binary and a temporary database.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn bin() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_agentdoctor"))
+}
+
+fn tmpdir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("agentdoctor-cli-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic")
+}
+
+fn run(args: &[&str]) -> Output {
+    bin().args(args).output().unwrap()
+}
+
+fn stdout_json(o: &Output) -> serde_json::Value {
+    assert!(
+        o.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    serde_json::from_slice(&o.stdout).unwrap()
+}
+
+#[test]
+fn bad_arguments_exit_2() {
+    assert_eq!(run(&["no-such-command"]).status.code(), Some(2));
+    assert_eq!(run(&["scan", "--agent", "nope"]).status.code(), Some(2));
+}
+
+#[test]
+fn demo_json_is_labeled_and_matches_golden_totals() {
+    let v = stdout_json(&run(&["demo", "--json"]));
+    assert_eq!(v["data"], "DEMO");
+    assert_eq!(v["usage"]["requests"], 9 + 19);
+    assert_eq!(v["usage"]["total"]["known"], 3850 + 110 + 15885 + 19 * 2060);
+    assert_eq!(v["usage"]["total"]["unknown_count"], 2);
+}
+
+#[test]
+fn scan_requires_permission_then_is_idempotent() {
+    let dir = tmpdir("scan");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    for f in ["normal.jsonl", "edge.jsonl"] {
+        std::fs::copy(fixtures().join("claude").join(f), logs.join(f)).unwrap();
+    }
+    let logs_s = logs.to_str().unwrap();
+
+    let denied = run(&["--db", db_s, "scan", "--agent", "claude", "--path", logs_s]);
+    assert_eq!(denied.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("--allow"));
+
+    let first = stdout_json(&run(&[
+        "--db", db_s, "scan", "--agent", "claude", "--path", logs_s, "--allow", "--json",
+    ]));
+    assert_eq!(first["files"], 2);
+    assert_eq!(first["report"]["usage_inserted"], 4);
+
+    // Already authorized: no --allow needed, nothing new is counted.
+    let again = stdout_json(&run(&[
+        "--db", db_s, "scan", "--agent", "claude", "--path", logs_s, "--json",
+    ]));
+    assert_eq!(again["report"]["usage_inserted"], 0);
+
+    let usage = stdout_json(&run(&[
+        "--db", db_s, "usage", "--agent", "claude", "--json",
+    ]));
+    assert_eq!(usage["usage"]["total"]["known"], 15885);
+    assert_eq!(usage["usage"]["total"]["unknown_count"], 1);
+
+    // CLI sessions and usage agree per session.
+    let sessions = stdout_json(&run(&["--db", db_s, "sessions", "--json"]));
+    let s = sessions["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["session_id"] == "syn-claude-0001")
+        .unwrap();
+    let per = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "usage",
+        "--session",
+        "syn-claude-0001",
+        "--json",
+    ]));
+    assert_eq!(s["usage"], per["usage"]);
+
+    let doctor = stdout_json(&run(&["--db", db_s, "doctor", "--json"]));
+    assert_eq!(doctor["sources"], 2);
+    assert_eq!(doctor["import_diagnostics"]["corrupt_lines"], 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn flamegraph_demo_is_conserved_in_every_format() {
+    let j = stdout_json(&run(&["flamegraph", "--demo", "--format", "json"]));
+    assert_eq!(j["data"], "DEMO");
+    assert_eq!(j["reconciliation"]["conserved"], true);
+    assert_eq!(
+        j["reconciliation"]["tree_known"],
+        3850 + 110 + 15885 + 19 * 2060
+    );
+    assert_eq!(j["reconciliation"]["tree_unknown_requests"], 2);
+    // codex_edge (110 known) and claude_edge (unknown) have no turn boundary.
+    assert_eq!(j["reconciliation"]["unattributed_known"], 110);
+
+    let svg = run(&["flamegraph", "--demo"]);
+    assert!(svg.status.success());
+    let svg = String::from_utf8(svg.stdout).unwrap();
+    assert!(svg.starts_with("<svg") && svg.contains("DEMO"));
+    assert!(!svg.to_lowercase().contains("<script"));
+    assert!(svg.contains("Conservation check: passed"));
+
+    let text = run(&[
+        "flamegraph",
+        "--demo",
+        "--format",
+        "text",
+        "--metric",
+        "output",
+    ]);
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(text.contains("conserved                yes"));
+    assert!(text.contains("subagent agent-1"));
+}
+
+#[test]
+fn flamegraph_session_drilldown_matches_usage() {
+    let dir = tmpdir("flame");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::copy(fixtures().join("claude/normal.jsonl"), logs.join("n.jsonl")).unwrap();
+    let logs_s = logs.to_str().unwrap();
+    stdout_json(&run(&[
+        "--db", db_s, "scan", "--agent", "claude", "--path", logs_s, "--allow", "--json",
+    ]));
+    for (metric, field) in [
+        ("total", "total"),
+        ("cache-read", "input_cache_read"),
+        ("output", "output_total"),
+    ] {
+        let f = stdout_json(&run(&[
+            "--db",
+            db_s,
+            "flamegraph",
+            "--session",
+            "syn-claude-0001",
+            "--format",
+            "json",
+            "--metric",
+            metric,
+        ]));
+        let u = stdout_json(&run(&[
+            "--db",
+            db_s,
+            "usage",
+            "--session",
+            "syn-claude-0001",
+            "--json",
+        ]));
+        assert_eq!(
+            f["reconciliation"]["tree_known"], u["usage"][field]["known"],
+            "{metric}"
+        );
+        assert_eq!(f["data"], "local");
+    }
+    let out = dir.join("f.svg");
+    let o = run(&[
+        "--db",
+        db_s,
+        "flamegraph",
+        "--session",
+        "syn-claude-0001",
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    assert!(o.status.success());
+    assert!(std::fs::read_to_string(&out).unwrap().contains("15,885"));
+    let missing = run(&["--db", db_s, "flamegraph", "--session", "nope"]);
+    assert_eq!(missing.status.code(), Some(1));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn report_is_redacted_offline_and_consistent_with_usage() {
+    let dir = tmpdir("report");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    for f in ["normal.jsonl", "edge.jsonl"] {
+        std::fs::copy(fixtures().join("claude").join(f), logs.join(f)).unwrap();
+    }
+    stdout_json(&run(&[
+        "--db",
+        db_s,
+        "scan",
+        "--agent",
+        "claude",
+        "--path",
+        logs.to_str().unwrap(),
+        "--allow",
+        "--json",
+    ]));
+    let out = dir.join("r.html");
+    let o = run(&["--db", db_s, "report", "--out", out.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let html = std::fs::read_to_string(&out).unwrap();
+    // Needles must be specific: generic words like "logs" also occur in the
+    // report's own limitation text.
+    let real_dir = logs.to_str().unwrap().to_owned();
+    for leak in [
+        "syn-claude-0001",
+        "syn-claude-0002",
+        "msg_A",
+        "agent-1\"",
+        "prompt:u1",
+        "normal.jsonl",
+        real_dir.as_str(),
+        &real_dir.replace('\\', "\\\\"),
+    ] {
+        assert!(!html.contains(leak), "report leaks {leak}");
+    }
+    assert!(!html.to_lowercase().contains("<script"));
+    assert!(!html.contains("https://"), "no external resources");
+    assert!(html.contains("Conservation check: <b>passed</b>"));
+
+    let j = stdout_json(&run(&["--db", db_s, "report", "--format", "json"]));
+    let u = stdout_json(&run(&["--db", db_s, "usage", "--json"]));
+    assert_eq!(j["usage"], u["usage"], "report and usage command agree");
+    assert_eq!(j["redacted"], true);
+    // Synthetic model names have no price: N/A, never a guessed number.
+    assert_eq!(j["cost"]["priced_requests"], 0);
+    assert_eq!(j["cost"]["coverage"], "none");
+    assert!(
+        !html.contains("$0.000000"),
+        "unpriced cost must not render as $0"
+    );
+    assert_eq!(j["cost"]["unpriced_reasons"]["no_price_for_model"], 4);
+
+    let raw = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "report",
+        "--format",
+        "json",
+        "--no-redact",
+    ]));
+    assert!(raw.to_string().contains("syn-claude-0001"));
+    let empty = run(&["--db", db_s, "report", "--since", "2030-01-01"]);
+    assert_eq!(empty.status.code(), Some(1));
+    assert_eq!(
+        run(&["--db", db_s, "report", "--since", "2026-13-01"])
+            .status
+            .code(),
+        Some(2)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn usage_cost_with_user_price_table_and_date_filter() {
+    let dir = tmpdir("cost");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::copy(fixtures().join("claude/normal.jsonl"), logs.join("n.jsonl")).unwrap();
+    stdout_json(&run(&[
+        "--db",
+        db_s,
+        "scan",
+        "--agent",
+        "claude",
+        "--path",
+        logs.to_str().unwrap(),
+        "--allow",
+        "--json",
+    ]));
+    let prices = dir.join("p.json");
+    std::fs::write(
+        &prices,
+        r#"{"schema":"agentdoctor-prices/1","currency":"USD","unit":"per_million_tokens","source":"test","verified_on":"2026-11-27",
+            "models":[{"model":"claude-synthetic","input":"1","output":"2","cache_read":"0.1","cache_write_5m":"1.25","cache_write_1h":"2"},
+                      {"model":"claude-synthetic-small","input":"1","output":"2","cache_read":"0.1","cache_write_5m":"1.25","cache_write_1h":"2"}],
+            "geo_multipliers":{},"priced_speeds":[]}"#,
+    )
+    .unwrap();
+    let j = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "usage",
+        "--json",
+        "--prices",
+        prices.to_str().unwrap(),
+    ]));
+    // msg_A: 10×1 + 5000×0.1 + 2000×1.25 + 400×2 = 3810
+    // msg_B: 20×1 + 7000×0.1 +  300×1.25 +  90×2 = 1275
+    // msg_C (no cache_creation split, write 0): 5×1 + 1000×0.1 + 60×2 = 225   → 5310 µUSD
+    assert_eq!(j["cost"]["usd"], "0.005310");
+    assert_eq!(j["cost"]["priced_requests"], 3);
+    let none = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "usage",
+        "--json",
+        "--until",
+        "2026-11-02",
+    ]));
+    assert_eq!(none["usage"]["requests"], 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn diagnose_demo_finds_labeled_waste_and_marks_are_local() {
+    let j = stdout_json(&run(&["diagnose", "--demo", "--json"]));
+    assert_eq!(j["data"], "DEMO");
+    let mut rules: Vec<String> = j["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["confidence_level"] == "high")
+        .map(|f| {
+            format!(
+                "{}:{}",
+                f["session_id"].as_str().unwrap(),
+                f["rule_id"].as_str().unwrap()
+            )
+        })
+        .collect();
+    rules.sort();
+    assert_eq!(
+        rules,
+        vec![
+            "mix_oscillation_and_repeat_read:R01",
+            "mix_oscillation_and_repeat_read:R04",
+            "mix_storm_then_loop:R03",
+            "mix_storm_then_loop:R06",
+            "r02_pos_test_3x:R02",
+        ]
+    );
+    // Every finding has evidence and an explicit confidence basis.
+    for f in j["findings"].as_array().unwrap() {
+        assert!(!f["evidence"].as_array().unwrap().is_empty());
+        assert!(!f["confidence_basis"].as_str().unwrap().is_empty());
+        assert_eq!(f["impact"]["estimated"], true);
+    }
+    // Labels are stored in the local database only.
+    let dir = tmpdir("mark");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::copy(fixtures().join("claude/waste.jsonl"), logs.join("w.jsonl")).unwrap();
+    stdout_json(&run(&[
+        "--db",
+        db_s,
+        "scan",
+        "--agent",
+        "claude",
+        "--path",
+        logs.to_str().unwrap(),
+        "--allow",
+        "--json",
+    ]));
+    let d = stdout_json(&run(&["--db", db_s, "diagnose", "--json", "--rule", "R02"]));
+    let id = d["findings"][0]["finding_id"].as_str().unwrap().to_owned();
+    let m = run(&[
+        "--db",
+        db_s,
+        "diagnose",
+        "--json",
+        "--mark",
+        &format!("{id}=reject"),
+    ]);
+    assert!(m.status.success());
+    let d = stdout_json(&run(&["--db", db_s, "diagnose", "--json", "--rule", "R02"]));
+    assert_eq!(d["findings"][0]["feedback"], "reject");
+    assert_eq!(
+        run(&["--db", db_s, "diagnose", "--mark", "nope=accept"])
+            .status
+            .code(),
+        Some(1)
+    );
+    assert_eq!(
+        run(&["--db", db_s, "diagnose", "--mark", &format!("{id}=maybe")])
+            .status
+            .code(),
+        Some(1)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn labelling_workflow_explain_sample_report_and_agreement() {
+    let dir = tmpdir("labelling");
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::copy(fixtures().join("claude/waste.jsonl"), logs.join("w.jsonl")).unwrap();
+    let logs_s = logs.to_str().unwrap().to_owned();
+    let (a, b) = (dir.join("a.db"), dir.join("b.db"));
+    let (a_s, b_s) = (
+        a.to_str().unwrap().to_owned(),
+        b.to_str().unwrap().to_owned(),
+    );
+    for db in [&a_s, &b_s] {
+        stdout_json(&run(&[
+            "--db", db, "scan", "--agent", "claude", "--path", &logs_s, "--allow", "--json",
+        ]));
+    }
+
+    // Same seed → same sample, in both databases (IDs do not depend on the salt).
+    let s1 = stdout_json(&run(&[
+        "--db",
+        &a_s,
+        "diagnose",
+        "--json",
+        "--min-confidence",
+        "low",
+        "--sample",
+        "3",
+        "--seed",
+        "7",
+        "--blind",
+    ]));
+    let s2 = stdout_json(&run(&[
+        "--db",
+        &b_s,
+        "diagnose",
+        "--json",
+        "--min-confidence",
+        "low",
+        "--sample",
+        "3",
+        "--seed",
+        "7",
+        "--blind",
+    ]));
+    let ids = |v: &serde_json::Value| -> Vec<String> {
+        v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["finding_id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(ids(&s1), ids(&s2));
+    assert_eq!(ids(&s1).len(), 3);
+    assert!(
+        s1["findings"][0].get("confidence_level").is_none(),
+        "blind hides confidence"
+    );
+    // Stratified: three different (rule, confidence) strata.
+    let all = stdout_json(&run(&[
+        "--db",
+        &a_s,
+        "diagnose",
+        "--json",
+        "--min-confidence",
+        "low",
+    ]));
+    let rule_of = |id: &str| -> String {
+        all["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["finding_id"] == id)
+            .unwrap()["rule_id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let mut rules: Vec<String> = ids(&s1).iter().map(|i| rule_of(i)).collect();
+    rules.dedup();
+    assert_eq!(rules.len(), 3);
+
+    // --explain shows original lines (read live) including events in between.
+    let id = ids(&s1)[0].clone();
+    let e = stdout_json(&run(&[
+        "--db",
+        &a_s,
+        "diagnose",
+        "--json",
+        "--explain",
+        &id,
+        "--blind",
+    ]));
+    let roles: Vec<&str> = e["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["role"].as_str().unwrap())
+        .collect();
+    assert!(roles.contains(&"first") && roles.contains(&"counted"));
+    assert!(
+        e["events"][0]["shown"]
+            .as_str()
+            .unwrap()
+            .starts_with("call ")
+    );
+    assert!(e["finding"].get("confidence_basis").is_none());
+    // The shown content is never written to the database.
+    let raw = std::fs::read(&a).unwrap();
+    assert!(!String::from_utf8_lossy(&raw).contains("Cannot find module"));
+
+    // Labels → precision; second annotator → agreement.
+    for (i, id) in ids(&s1).iter().enumerate() {
+        run(&["--db", &a_s, "diagnose", "--mark", &format!("{id}=accept")]);
+        let other = if i == 0 { "reject" } else { "accept" };
+        run(&["--db", &b_s, "diagnose", "--mark", &format!("{id}={other}")]);
+    }
+    let r = stdout_json(&run(&[
+        "--db",
+        &a_s,
+        "diagnose",
+        "--json",
+        "--labels-report",
+        "--compare-db",
+        &b_s,
+    ]));
+    let judged: u64 = r["cells"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|c| c["accept"].as_u64().unwrap() + c["reject"].as_u64().unwrap())
+        .sum();
+    assert_eq!(judged, 3);
+    assert_eq!(r["agreement"]["paired_findings"], 3);
+    let agree = r["agreement"]["raw_agreement"].as_f64().unwrap();
+    assert!((agree - 2.0 / 3.0).abs() < 1e-9);
+    // A sample of unlabeled findings no longer returns the labelled ones.
+    let s3 = stdout_json(&run(&[
+        "--db",
+        &a_s,
+        "diagnose",
+        "--json",
+        "--min-confidence",
+        "low",
+        "--sample",
+        "3",
+        "--seed",
+        "7",
+    ]));
+    assert!(ids(&s3).iter().all(|i| !ids(&s1).contains(i)));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn graph_command_formats_and_cycles() {
+    let j = stdout_json(&run(&[
+        "graph",
+        "--demo",
+        "--session",
+        "mix_oscillation_and_repeat_read",
+        "--format",
+        "json",
+    ]));
+    assert_eq!(j["data"], "DEMO");
+    assert_eq!(
+        j["summary"]["cycles"].as_array().unwrap().len(),
+        1,
+        "the ON/OFF toggle is a state cycle"
+    );
+    assert!(
+        j["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| !e["evidence"].as_array().unwrap().is_empty())
+    );
+    let dot = run(&[
+        "graph",
+        "--demo",
+        "--session",
+        "mix_storm_then_loop",
+        "--format",
+        "dot",
+    ]);
+    assert!(dot.status.success());
+    let dot = String::from_utf8(dot.stdout).unwrap();
+    assert!(dot.starts_with("digraph behavior {") && dot.contains("error\\n"));
+    assert!(
+        !dot.contains("npm test") && !dot.contains("pkg.json"),
+        "no raw content in DOT"
+    );
+    let summary = run(&["graph", "--demo"]);
+    let text = String::from_utf8(summary.stdout).unwrap();
+    assert!(text.contains("mix_oscillation_and_repeat_read") && text.contains("cycles"));
+    assert_eq!(
+        run(&["graph", "--demo", "--format", "dot"]).status.code(),
+        Some(1),
+        "dot needs --session"
+    );
+}
+
+#[test]
+fn missing_folder_fails_with_1() {
+    let dir = tmpdir("missing");
+    let db = dir.join("t.db");
+    let o = run(&[
+        "--db",
+        db.to_str().unwrap(),
+        "scan",
+        "--agent",
+        "codex",
+        "--path",
+        dir.join("nope").to_str().unwrap(),
+    ]);
+    assert_eq!(o.status.code(), Some(1));
+    std::fs::remove_dir_all(dir).unwrap();
+}

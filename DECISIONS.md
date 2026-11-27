@@ -1,0 +1,89 @@
+﻿# DECISIONS (ADR log)
+
+Format: ID · date · status · decision · reasoning · contribution to the four goals (Innovation / Depth / Token efficiency / Stars: high/med/low).
+
+## ADR-0001 · 2026-11-27 · Accepted
+**Repo location:** `E:\Codex\agentdoctor` (the user's default is a named subfolder under E:\Codex). Git was initialized locally. Nothing is committed or pushed without authorization.
+Goals: I low · D low · T med (one place to work) · S low.
+
+## ADR-0002 · 2026-11-27 · Accepted (user approved install)
+**Toolchain:** Rust stable via rustup, pinned in `rust-toolchain.toml`. Web: Node LTS + pnpm with a lockfile.
+Why: §4 asks for Rust stable plus React/Vite, and §10 asks for a locked package manager. pnpm gives a strict lockfile and fast CI.
+Goals: I low · D high · T med · S med (single binary).
+
+## ADR-0003 · 2026-11-27 · Accepted
+**SQLite crate:** `rusqlite` (bundled feature), not `sqlx`.
+Why: the store is synchronous and embedded. The bundled build avoids a system libsqlite on all three OSes and has no compile-time DB requirement. The rare async callers (axum) can use `spawn_blocking`.
+Goals: I low · D med · T med (simpler build) · S med (works out of the box on every OS).
+
+## ADR-0004 · 2026-11-27 · Accepted
+**Fixtures before real logs:** every adapter is first built against synthetic fixtures. The field semantics of those fixtures are marked `ASSUMED` until they are checked against an authorized real sample (B-002). Fixtures never contain real prompts, paths or secrets.
+Goals: I med · D high (correctness) · T high (no burned quota) · S med (safe public demo).
+
+## ADR-0005 · 2026-11-27 · Accepted
+**Unknown ≠ 0:** in Rust, usage fields are `Option<u64>`. Totals report a known subtotal plus an `unknown_count`. They never default to 0 (§5.3).
+Goals: I high · D high · T low · S med (trust).
+
+## ADR-0006 · 2026-11-27 · Accepted
+**Usage sources and request keys.**
+- Codex: `event_msg/token_count.last_token_usage` is the per-request delta. The request key is `session_id` + a SHA-256 fingerprint of `total_token_usage`. A repeated unchanged cumulative total is a duplicate emission. `token_usage_record` (newer versions, has `response_id`) is not used yet; it is the candidate for exact request IDs in a later version.
+- Claude Code: the key is `message.id` + `requestId`. A duplicate key with a larger `output_tokens` replaces the stored row and is flagged `dedup_updated`. The key is global (not per session), so resumed or copied history is counted once.
+- Event IDs are a digest of the line content plus the block index, so copied files map to the same events.
+Why: verified against real-sample relations (docs/adapters/observed-formats-2026-11.md). Content-derived keys make re-import, copies and rotation idempotent without trusting paths.
+Goals: I med · D high · T high · S high (numbers people can trust).
+
+## ADR-0007 · 2026-11-27 · Accepted
+**Unterminated final line:** consumed only when it parses as a complete JSON value at EOF (an object cannot be a strict prefix of another valid object). Otherwise it waits for the next import.
+Goals: I low · D high · T med · S med.
+
+## ADR-0016 · 2026-11-27 · Accepted
+**Web Studio stack and security.**
+- **Server:** axum 0.8 + tokio, bound to loopback only. A per-start random token travels in the URL fragment and is sent as a bearer header; it is kept in `sessionStorage` per tab and removed from the address bar. Host and Origin are checked, there is no CORS, and the CSP is strict. Store access goes through `spawn_blocking` behind a mutex.
+- **Mode:** the server runs in exactly one mode (DEMO or local), and every response carries `data`, so the two never mix.
+- **Shared logic:** CLI and API share `agentdoctor_server::service`, so their numbers cannot diverge. A test checks that the API's totals equal the golden values.
+- **Frontend:** React 19 + TypeScript 7 + Vite 8, using pnpm with a frozen lockfile. There is no UI or chart library: charts are hand-drawn SVG/HTML with table alternatives, and there are no external fonts or CDN.
+- **Embedding:** `crates/server/build.rs` embeds `apps/web/dist` when present. Without it the binary still builds and serves a notice, so pure-Rust builds keep working.
+- **State:** filters live in the URL query string; the language and theme preferences live in `localStorage` (wrapped in try/catch).
+Goals: I med · D med · T med · S high (60-second first look, offline, trustworthy).
+
+## ADR-0015 · 2026-11-27 · Accepted
+**Behaviour graph and state cycles.** petgraph `DiGraph`. File versions advance only on a reported-successful edit/write, so no versions are invented for shell edits. Content state is an edit stack where an exact reverse pops it; cycles are SCCs of the observation-transition graph. Kosaraju was chosen over Tarjan because petgraph's Tarjan recursed and overflowed the stack on a 20,000-state chain. Writer lookup uses a hash map to keep the build linear. The graph is a separate view; it does not change rule results yet (P4-11 would need its own ablation).
+Goals: I high · D high · T low · S med.
+
+## ADR-0013 · 2026-11-27 · Accepted
+**Salted fingerprints for diagnostics.** To detect waste without storing content, adapters hash normalized tool targets, results, errors and edits with a random per-database salt (`settings.fingerprint_salt`, migration 5). Fingerprints are comparable only within one database, and a dictionary attack on common paths or commands needs the salt (§8: no unsalted path hashes). The salt lives in the local DB and is never exported. Reports carry no fingerprints. The coarse `error_class` and `tool_class` labels are stored in clear text. The `regex` crate (linear-time) is used for normalization, so there is no ReDoS risk.
+Trade-off: fingerprints are computed at import, so rows imported before this version have none. Rules then abstain or lower confidence; a rescan into a fresh DB fills them in.
+Goals: I high · D high · T med · S high.
+
+## ADR-0014 · 2026-11-27 · Accepted
+**Rules R01–R06 v0.1 and evaluation protocol.** Thresholds are AGENTS.md §6.3's starting values, unchanged. The synthetic scenario labels were fixed before the first run. Real-data runs are allowed to fix *coverage* bugs (tool-name mapping) but not to tune thresholds while real findings are unlabelled. The CLI shows medium and high findings by default, because low-confidence ones are candidates (§6.3: "低信心可篩選，不能默認當確定浪費").
+Evidence: benchmarks/results/E2-E5-synthetic.md.
+Goals: I high · D high · T med · S med.
+
+## ADR-0011 · 2026-11-27 · Accepted
+**Cost estimates.** Price tables are versioned JSON (`agentdoctor-prices/1`) with a source and a verified date. Prices are decimal strings parsed to integer micro-USD per MTok, and costs are summed exactly in femto-USD (`u128`). A request is priced only when the model, every token part, the 5-minute/1-hour cache-write split, a listed speed and a listed region are all known. Otherwise it is N/A with a reason. No region reported → base rate, and the count is shown. Only verified first-party Claude prices are built in. Other providers are N/A until the user supplies a table. Outputs say "API-equivalent list price, not subscription spend". When nothing is priced, the UI shows "N/A", never "$0".
+Evidence: hand-computed tests; closed-day Claude cost equal to ccusage per model.
+Gap: price changes over time are not modeled.
+Goals: I med · D high · T med · S high.
+
+## ADR-0012 · 2026-11-27 · Accepted
+**Reports are redacted by default.** Session, turn and subagent IDs and request keys become report-local pseudonyms (`session-1`, `turn 1.2`, `agent-1`). Source references and per-tool spans are dropped. `--no-redact` shows the real IDs. The HTML is self-contained: no script, no external resources, CSP `default-src 'none'`, all text escaped.
+Goals: I low · D med · T low · S high (safe to share).
+
+## ADR-0010 · 2026-11-27 · Accepted (revises ADR-0006 for Codex)
+**Codex usage sources.**
+1. `token_usage_record` (has `response_id`) is the primary source, keyed globally as `codex:resp:<response_id>`.
+2. A `token_count` whose `last_token_usage` equals the values of the immediately preceding record is the same request. It updates cumulative bookkeeping only and is not counted.
+3. A `token_count` without a preceding record (older logs) is keyed by the cumulative fingerprint, as in ADR-0006.
+4. Log files ending in `.jsonl.zst` are read with a streaming pure-Rust decoder (`ruzstd`), and Codex default roots include `archived_sessions`.
+Evidence: E1 cross-check (benchmarks/results/E1-ccusage-2026-11-27.md). 17 record-only requests explained the whole remaining difference on the plain-file days. In 4,241 cases the record was immediately followed by its `token_count` with identical values.
+Limitation: a request that appears as a record in one file and only as a fingerprint-keyed count in another (a copy across Codex versions) would be counted twice. Not observed; to be watched through the store's duplicate statistics.
+Goals: I med · D high · T med · S high (numbers that match the best-known tool, with reasons).
+
+## ADR-0009 · 2026-11-27 · Accepted
+**Attribution tree, no weighting yet.** Requests are attributed to exactly one turn from observed boundaries: Codex `task_started`, or the order of Claude main-thread prompts. Unknown turns go to an explicit `(unattributed)` frame instead of a guess. The line limit was raised from 8 to 32 MiB because the largest real lines (~10.6 MiB) are compaction / tool-result records whose events were being lost; none carried usage. Usage `turn_id` was added in DB migration 2. Rows from v1 keep NULL and show as unattributed.
+Goals: I high (profiler that refuses to invent numbers) · D high (conservation property tests) · T med · S high (the README demo image).
+
+## ADR-0008 · 2026-11-27 · Accepted
+**Scan authorization** is recorded per (provider, canonical folder) in `authorized_roots`. The first scan needs `--allow`, and later scans of the same folder do not.
+Goals: I low · D med · T low · S high (trust, a privacy-first UX).

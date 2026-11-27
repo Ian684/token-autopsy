@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentdoctor.invalid/schemas/air-v1.usage.schema.json",
+  "title": "AIR v1 Usage",
+  "description": "Token usage of one model request in mutually exclusive parts. null means UNKNOWN, never zero. reasoning_subset is a subset of output_total and must not be added to totals. input_total = input_uncached + input_cache_read + input_cache_write only when all three are non-null.",
+  "type": "object",
+  "required": ["request_key", "provider", "session_id", "input_uncached", "input_cache_read", "input_cache_write", "output_total", "reasoning_subset", "raw_total", "source_mode", "source_ref"],
+  "$defs": {
+    "count": { "type": ["integer", "null"], "minimum": 0 }
+  },
+  "properties": {
+    "request_key": { "type": "string", "minLength": 1 },
+    "provider": { "type": "string" },
+    "session_id": { "type": "string", "minLength": 1 },
+    "agent_id": { "type": "string" },
+    "timestamp_utc": { "type": "string" },
+    "model": { "type": "string" },
+    "input_uncached": { "$ref": "#/$defs/count" },
+    "input_cache_read": { "$ref": "#/$defs/count" },
+    "input_cache_write": { "$ref": "#/$defs/count" },
+    "output_total": { "$ref": "#/$defs/count" },
+    "reasoning_subset": { "$ref": "#/$defs/count" },
+    "raw_total": { "$ref": "#/$defs/count" },
+    "source_mode": { "enum": ["delta", "cumulative", "snapshot"] },
+    "source_ref": {
+      "type": "object",
+      "required": ["source_id"],
+      "properties": { "source_id": { "type": "string" } }
+    },
+    "quality_flags": { "type": "array", "items": { "type": "string" } }
+  }
+}

@@ -1,0 +1,486 @@
+//! Salted, de-identified fingerprints of tool targets, results and errors
+//! (AGENTS.md §6.2, §8).
+//!
+//! Only the salted digest is stored, never the text. The salt is random
+//! per database, so fingerprints can be compared only inside one local
+//! database and cannot be matched against a dictionary of known paths or
+//! commands. Normalization keeps what changes meaning (arguments, exit
+//! codes, error codes, file names) and drops what does not (whitespace,
+//! timings, absolute directories).
+
+use std::sync::OnceLock;
+
+use regex::Regex;
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+
+/// `sha256(salt ‖ 0 ‖ kind ‖ 0 ‖ part ‖ 0 …)`, first 16 bytes as hex.
+pub fn fp(salt: &str, kind: &str, parts: &[&str]) -> String {
+    let mut h = Sha256::new();
+    h.update(salt.as_bytes());
+    h.update([0]);
+    h.update(kind.as_bytes());
+    for p in parts {
+        h.update([0]);
+        h.update(p.as_bytes());
+    }
+    h.finalize()
+        .iter()
+        .take(16)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Separators unified, duplicate slashes collapsed, Windows drive paths
+/// lower-cased (they are case-insensitive).
+pub fn norm_path(p: &str) -> String {
+    let mut s = p.trim().replace('\\', "/");
+    while s.contains("//") {
+        s = s.replace("//", "/");
+    }
+    let b = s.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        s = s.to_lowercase();
+    }
+    s.trim_end_matches('/').to_owned()
+}
+
+pub fn norm_ws(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Coarse tool class used by the rules.
+pub fn tool_class(name: &str) -> &'static str {
+    match name {
+        "Read" | "NotebookRead" | "read_file" => "read",
+        "Grep" | "Glob" | "LS" | "WebSearch" | "ToolSearch" | "grep" | "search" => "search",
+        "Bash" | "PowerShell" | "exec" | "js" | "shell" | "local_shell" | "exec_command"
+        | "shell_command" => "exec",
+        "Edit" | "MultiEdit" | "NotebookEdit" | "apply_patch" => "edit",
+        "Write" => "write",
+        "BashOutput" | "Monitor" | "TaskOutput" | "wait" | "sleep" | "write_stdin" => "poll",
+        "TodoWrite" | "update_plan" => "plan",
+        n if n.starts_with("mcp__ccd_turn__") => "plan",
+        _ => "other",
+    }
+}
+
+fn s<'a>(v: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter().find_map(|k| v.get(*k).and_then(Value::as_str))
+}
+
+/// Fingerprint payload for one tool call. `input` is the provider's tool
+/// input (an object, or a string for free-form tools).
+pub fn call_payload(
+    salt: &str,
+    name: &str,
+    input: &Value,
+    cwd_fp: Option<&str>,
+) -> Map<String, Value> {
+    let class = tool_class(name);
+    let cwd = cwd_fp.unwrap_or("");
+    let mut m = Map::new();
+    m.insert(
+        "tool_name".into(),
+        Value::String(name.chars().take(64).collect()),
+    );
+    m.insert("tool_class".into(), Value::String(class.into()));
+    let path = s(input, &["file_path", "notebook_path", "path"]).map(norm_path);
+    if let Some(p) = &path {
+        m.insert("path_fp".into(), Value::String(fp(salt, "path", &[p])));
+    }
+    let canonical = || match input {
+        Value::String(t) => norm_ws(t),
+        other => other.to_string(), // serde_json maps are key-sorted
+    };
+    let target = match class {
+        "read" => {
+            let off = input
+                .get("offset")
+                .map(Value::to_string)
+                .unwrap_or_default();
+            let lim = input.get("limit").map(Value::to_string).unwrap_or_default();
+            fp(salt, "read", &[path.as_deref().unwrap_or(""), &off, &lim])
+        }
+        "exec" => {
+            let cmd = match input {
+                Value::String(t) => norm_ws(t),
+                _ => s(input, &["command", "cmd", "code", "script"])
+                    .map(norm_ws)
+                    .unwrap_or_else(canonical),
+            };
+            fp(salt, "cmd", &[&cmd, cwd])
+        }
+        "edit" => {
+            let p = path.as_deref().unwrap_or("");
+            let pairs: Vec<(String, String)> = match input.get("edits").and_then(Value::as_array) {
+                Some(edits) => edits
+                    .iter()
+                    .map(|e| {
+                        (
+                            s(e, &["old_string"]).unwrap_or("").to_owned(),
+                            s(e, &["new_string"]).unwrap_or("").to_owned(),
+                        )
+                    })
+                    .collect(),
+                None => match (s(input, &["old_string"]), s(input, &["new_string"])) {
+                    (Some(o), Some(n)) => vec![(o.to_owned(), n.to_owned())],
+                    _ => vec![],
+                },
+            };
+            if !pairs.is_empty() {
+                let fwd: Vec<&str> = pairs
+                    .iter()
+                    .flat_map(|(o, n)| [o.as_str(), n.as_str()])
+                    .collect();
+                let rev: Vec<&str> = pairs
+                    .iter()
+                    .rev()
+                    .flat_map(|(o, n)| [n.as_str(), o.as_str()])
+                    .collect();
+                let mut f = vec![p];
+                f.extend(fwd);
+                let mut r = vec![p];
+                r.extend(rev);
+                m.insert("edit_fp".into(), Value::String(fp(salt, "edit", &f)));
+                m.insert(
+                    "reverse_edit_fp".into(),
+                    Value::String(fp(salt, "edit", &r)),
+                );
+            }
+            fp(salt, "edit_call", &[p, &canonical()])
+        }
+        "write" => {
+            let p = path.as_deref().unwrap_or("");
+            if let Some(c) = s(input, &["content"]) {
+                m.insert(
+                    "content_fp".into(),
+                    Value::String(fp(salt, "content", &[p, c])),
+                );
+            }
+            fp(salt, "write", &[p])
+        }
+        other => fp(salt, other, &[name, &canonical(), cwd]),
+    };
+    m.insert("target_fp".into(), Value::String(target));
+    m
+}
+
+/// Fingerprint payload for one tool result.
+pub fn result_payload(
+    salt: &str,
+    text: &str,
+    reported_error: Option<bool>,
+    images: usize,
+) -> Map<String, Value> {
+    let exit = exit_code(text);
+    let failed = reported_error == Some(true) || exit.is_some_and(|c| c != 0);
+    let mut m = Map::new();
+    m.insert("is_error".into(), Value::Bool(failed));
+    if let Some(c) = exit {
+        m.insert("exit_code".into(), Value::from(c));
+    }
+    let exit_s = exit.map(|c| c.to_string()).unwrap_or_default();
+    let img = images.to_string();
+    m.insert(
+        "result_fp".into(),
+        Value::String(fp(
+            salt,
+            "result",
+            &[&normalize_output(text), &exit_s, &img],
+        )),
+    );
+    m.insert("result_bytes".into(), Value::from(text.len()));
+    if failed && let Some((sig, class)) = error_signature(text) {
+        m.insert("error_sig".into(), Value::String(fp(salt, "err", &[&sig])));
+        m.insert("error_class".into(), Value::String(class.into()));
+    }
+    m
+}
+
+/// Joins the text parts of a provider result (string or list of blocks).
+pub fn result_text(content: &Value) -> (String, usize) {
+    match content {
+        Value::String(t) => (t.clone(), 0),
+        Value::Array(blocks) => {
+            let mut text = String::new();
+            let mut images = 0;
+            for b in blocks {
+                match b.get("type").and_then(Value::as_str) {
+                    Some("image" | "input_image") => images += 1,
+                    _ => {
+                        if let Some(t) = b.get("text").and_then(Value::as_str) {
+                            if !text.is_empty() {
+                                text.push('\n');
+                            }
+                            text.push_str(t);
+                        }
+                    }
+                }
+            }
+            (text, images)
+        }
+        _ => (String::new(), 0),
+    }
+}
+
+fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(pat).expect("static regex"))
+}
+
+/// Removes volatile content (timings, timestamps, chunk ids) so that two
+/// identical runs get the same fingerprint.
+pub fn normalize_output(text: &str) -> String {
+    static VOLATILE_LINE: OnceLock<Regex> = OnceLock::new();
+    static TIMESTAMP: OnceLock<Regex> = OnceLock::new();
+    static DURATION: OnceLock<Regex> = OnceLock::new();
+    static JSON_TIMING: OnceLock<Regex> = OnceLock::new();
+    let vol = re(
+        &VOLATILE_LINE,
+        r"(?i)^\s*(wall time|chunk id|elapsed|took|duration|time:|original token count|process running with session id)",
+    );
+    let ts = re(
+        &TIMESTAMP,
+        r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?",
+    );
+    let dur = re(&DURATION, r"\b\d+(\.\d+)?\s?(ms|s|sec|secs|seconds)\b");
+    let jt = re(
+        &JSON_TIMING,
+        r#""(wall_time\w*|duration\w*|elapsed\w*|session_id|cell_id)"\s*:\s*("[^"]*"|-?[\d.]+)"#,
+    );
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        if vol.is_match(line) {
+            continue;
+        }
+        let l = ts.replace_all(line, "<ts>");
+        let l = dur.replace_all(&l, "<dur>");
+        let l = jt.replace_all(&l, "\"$1\":<v>");
+        out.push_str(l.trim_end());
+        out.push('\n');
+    }
+    out
+}
+
+/// Exit code if the output states one (`Exit code 1`, `"exit_code": 2`, …).
+pub fn exit_code(text: &str) -> Option<i64> {
+    static LINE: OnceLock<Regex> = OnceLock::new();
+    static JSON: OnceLock<Regex> = OnceLock::new();
+    let line = re(
+        &LINE,
+        r"(?im)^\s*(?:process )?exit(?:ed)?(?: with)? code:?\s*(-?\d+)",
+    );
+    let json = re(&JSON, r#""exit_?code"\s*:\s*(-?\d+)"#);
+    line.captures(text)
+        .or_else(|| json.captures(text))
+        .and_then(|c| c.get(1))
+        .and_then(|m| m.as_str().parse().ok())
+}
+
+/// Normalized error line and a coarse class. The normalized line is only
+/// ever hashed, never stored.
+pub fn error_signature(text: &str) -> Option<(String, &'static str)> {
+    static PY_EXC: OnceLock<Regex> = OnceLock::new();
+    static ERRLINE: OnceLock<Regex> = OnceLock::new();
+    static PATH: OnceLock<Regex> = OnceLock::new();
+    static HEX: OnceLock<Regex> = OnceLock::new();
+    static NUM: OnceLock<Regex> = OnceLock::new();
+    let py = re(
+        &PY_EXC,
+        r"^[A-Za-z_][\w.]*(Error|Exception|Exit|Interrupt)\b.*",
+    );
+    let errline = re(
+        &ERRLINE,
+        r"(?i)(error|exception|panicked|failed|failure|assert|cannot|not found|denied|refused|timed? ?out|fatal)",
+    );
+    let path = re(&PATH, r#"(?:[A-Za-z]:)?(?:[\w.\-~]*[/\\])+([\w.\-]+)"#);
+    let hex = re(&HEX, r"\b0x[0-9a-fA-F]+\b");
+    let num = re(&NUM, r"\b\d+\b");
+
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let pick = if text.contains("Traceback (most recent call last)") {
+        lines.iter().rev().find(|l| py.is_match(l)).copied()
+    } else {
+        None
+    }
+    .or_else(|| lines.iter().find(|l| errline.is_match(l)).copied())
+    .unwrap_or(lines[0]);
+
+    let class = classify(text);
+    let s = path.replace_all(pick, "$1");
+    let s = hex.replace_all(&s, "<hex>");
+    let s = num.replace_all(&s, "#");
+    let s: String = norm_ws(&s).chars().take(300).collect();
+    Some((s, class))
+}
+
+fn classify(text: &str) -> &'static str {
+    static R: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
+    let rules = R.get_or_init(|| {
+        [
+            (r"error\[E\d{4}\]|panicked at", "rust"),
+            (r"Traceback \(most recent call last\)", "python"),
+            (r"(?i)assert", "assertion"),
+            (
+                r"(?i)\bFAILED\b|test result: FAILED|\d+ failed",
+                "test_failure",
+            ),
+            (r"(?i)syntax ?error|unexpected token|parse error", "syntax"),
+            (
+                r"(?i)not found|no such file|cannot find|is not recognized",
+                "not_found",
+            ),
+            (
+                r"(?i)permission denied|access is denied|unauthorized",
+                "permission",
+            ),
+            (r"(?i)timed? ?out|timeout", "timeout"),
+        ]
+        .into_iter()
+        .map(|(p, c)| (Regex::new(p).expect("static regex"), c))
+        .collect()
+    });
+    rules
+        .iter()
+        .find(|(r, _)| r.is_match(text))
+        .map_or("other", |(_, c)| *c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn salted_fingerprints_differ_by_salt_and_kind() {
+        let a = fp("salt1", "path", &["src/main.rs"]);
+        assert_eq!(a, fp("salt1", "path", &["src/main.rs"]));
+        assert_ne!(a, fp("salt2", "path", &["src/main.rs"]));
+        assert_ne!(a, fp("salt1", "cmd", &["src/main.rs"]));
+        // Part boundaries matter: ("ab","c") ≠ ("a","bc").
+        assert_ne!(fp("s", "k", &["ab", "c"]), fp("s", "k", &["a", "bc"]));
+        assert_eq!(a.len(), 32);
+    }
+
+    #[test]
+    fn path_normalization() {
+        assert_eq!(norm_path(r"C:\Repo\Src\\Main.rs"), "c:/repo/src/main.rs");
+        assert_eq!(norm_path("/home/u/a//b/"), "/home/u/a/b");
+        assert_ne!(
+            norm_path("/home/U/a"),
+            norm_path("/home/u/a"),
+            "POSIX stays case-sensitive"
+        );
+    }
+
+    #[test]
+    fn volatile_output_is_ignored_but_content_is_not() {
+        let a =
+            "Wall time: 1.23 seconds\nok 3 passed in 0.52s\n{\"exit_code\":0,\"wall_time_ms\":812}";
+        let b =
+            "Wall time: 9.99 seconds\nok 3 passed in 1.07s\n{\"exit_code\":0,\"wall_time_ms\":95}";
+        let c =
+            "Wall time: 1.23 seconds\nok 2 passed in 0.52s\n{\"exit_code\":0,\"wall_time_ms\":812}";
+        assert_eq!(normalize_output(a), normalize_output(b));
+        assert_ne!(normalize_output(a), normalize_output(c));
+        assert_eq!(
+            normalize_output("at 2026-11-01T10:00:00Z done"),
+            normalize_output("at 2026-11-02T11:11:11+08:00 done")
+        );
+    }
+
+    #[test]
+    fn exit_codes() {
+        assert_eq!(exit_code("Exit code 1\nboom"), Some(1));
+        assert_eq!(exit_code("Process exited with code 127"), Some(127));
+        assert_eq!(exit_code(r#"{"exit_code": 0, "output": "x"}"#), Some(0));
+        assert_eq!(exit_code("all good"), None);
+    }
+
+    #[test]
+    fn error_signatures_keep_meaning_and_drop_noise() {
+        let a = error_signature(
+            "error[E0425]: cannot find value `x` in this scope\n --> src/main.rs:10:5",
+        )
+        .unwrap();
+        let b = error_signature(
+            "error[E0425]: cannot find value `x` in this scope\n --> src/main.rs:99:1",
+        )
+        .unwrap();
+        let c = error_signature("error[E0308]: mismatched types\n --> src/main.rs:10:5").unwrap();
+        assert_eq!(a, b, "line numbers do not change the signature");
+        assert_ne!(a.0, c.0, "different error codes stay different");
+        assert_eq!(a.1, "rust");
+        // Same exception type, different messages: not merged.
+        let p1 = error_signature("Traceback (most recent call last):\n  File \"/x/t.py\", line 3\nAssertionError: expected 2 got 3").unwrap();
+        let p2 = error_signature("Traceback (most recent call last):\n  File \"/x/t.py\", line 9\nAssertionError: list is empty").unwrap();
+        assert_ne!(p1.0, p2.0);
+        assert_eq!(p1.1, "python");
+        // Directories are dropped, file names kept.
+        let d1 = error_signature("Error: cannot open /home/alice/proj/config.toml").unwrap();
+        let d2 = error_signature(r"Error: cannot open C:\Users\bob\proj\config.toml").unwrap();
+        assert_eq!(d1.0, d2.0);
+        assert!(!d1.0.contains("alice"));
+    }
+
+    #[test]
+    fn edit_reverse_fingerprint_detects_undo() {
+        let a = call_payload(
+            "s",
+            "Edit",
+            &serde_json::json!({"file_path":"a.rs","old_string":"x","new_string":"y"}),
+            None,
+        );
+        let b = call_payload(
+            "s",
+            "Edit",
+            &serde_json::json!({"file_path":"a.rs","old_string":"y","new_string":"x"}),
+            None,
+        );
+        assert_eq!(a["reverse_edit_fp"], b["edit_fp"]);
+        assert_ne!(a["edit_fp"], b["edit_fp"]);
+        // No content leaks into the payload.
+        let p = serde_json::to_string(&a).unwrap();
+        assert!(!p.contains("a.rs"));
+    }
+
+    #[test]
+    fn command_fingerprint_depends_on_cwd_and_args() {
+        let c = |cmd: &str, cwd| {
+            call_payload("s", "Bash", &serde_json::json!({"command": cmd}), cwd)["target_fp"]
+                .clone()
+        };
+        assert_eq!(c("cargo  test", Some("w1")), c("cargo test", Some("w1")));
+        assert_ne!(c("cargo test", Some("w1")), c("cargo test", Some("w2")));
+        assert_ne!(
+            c("cargo test", Some("w1")),
+            c("cargo test --release", Some("w1"))
+        );
+    }
+
+    #[test]
+    fn result_payload_marks_failures() {
+        let ok = result_payload("s", "{\"exit_code\":0}", None, 0);
+        assert_eq!(ok["is_error"], false);
+        assert!(ok.get("error_sig").is_none());
+        let bad = result_payload("s", "Exit code 1\nerror[E0425]: cannot find value", None, 0);
+        assert_eq!(bad["is_error"], true);
+        assert_eq!(bad["error_class"], "rust");
+        assert!(bad.get("error_sig").is_some());
+    }
+
+    #[test]
+    fn classes() {
+        assert_eq!(tool_class("Read"), "read");
+        assert_eq!(tool_class("PowerShell"), "exec");
+        assert_eq!(tool_class("wait"), "poll");
+        assert_eq!(tool_class("mcp__ccd_turn__wrap_up"), "plan");
+        assert_eq!(tool_class("Something"), "other");
+    }
+}

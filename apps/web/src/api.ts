@@ -1,0 +1,219 @@
+// Typed client for the local /api/v1. The access token comes from the URL
+// fragment (#token=…), which browsers never send to the server; it is kept in
+// sessionStorage for this tab only and removed from the address bar.
+
+export type Tally = { known: number; unknown_count: number };
+export type UsageTotals = {
+  requests: number;
+  input_uncached: Tally;
+  input_cache_read: Tally;
+  input_cache_write: Tally;
+  output_total: Tally;
+  reasoning_subset: Tally;
+  input_total: Tally;
+  total: Tally;
+};
+export type ModelCost = { requests: number; usd: string };
+export type CostSummary = {
+  basis: string;
+  usd: string;
+  coverage: "none" | "partial" | "complete";
+  priced_requests: number;
+  unpriced_requests: number;
+  unpriced_reasons: Record<string, number>;
+  by_model: Record<string, ModelCost>;
+  geo_not_reported: number;
+  sources: string[];
+};
+export type DayUsage = { day: string; usage: UsageTotals };
+export type UsageResponse = { data: DataLabel; usage: UsageTotals; cost: CostSummary; daily: DayUsage[] };
+export type DataLabel = "DEMO" | "local";
+
+export type SessionSummary = {
+  provider: string;
+  session_id: string;
+  parent_session_id: string | null;
+  first_timestamp_utc: string | null;
+  last_timestamp_utc: string | null;
+  models: string[];
+  events: number;
+  usage: UsageTotals;
+};
+export type Page<T> = { data: DataLabel; total: number; items: T[]; next_cursor: string | null };
+
+export type Timeline = {
+  events: number;
+  untimed_events: number;
+  span_ms: number | null;
+  tool_calls: number;
+  paired_tools: number;
+  unpaired_calls: number;
+  orphan_results: number;
+  tool_wall_ms: number;
+  tool_work_ms: number;
+  max_concurrency: number;
+  tool_errors: number;
+  idle_gaps: { start_ms: number; end_ms: number }[];
+};
+export type SessionDetail = { data: DataLabel; session: SessionSummary; timeline: Timeline | null };
+export type EventItem = {
+  event_id: string;
+  type: string;
+  time: string | null;
+  tool_call_id: string | null;
+  tool_name: string | null;
+  tool_class: string | null;
+  is_error: boolean | null;
+  error_class: string | null;
+  exit_code: number | null;
+  model: string | null;
+};
+
+export type Frame = {
+  kind: "root" | "session" | "turn" | "unattributed" | "agent" | "request";
+  name: string;
+  self_value: number;
+  value: number;
+  unknown_requests: number;
+  requests: number;
+  first_timestamp_utc?: string;
+  children?: Frame[];
+};
+export type Reconciliation = {
+  tree_known: number;
+  direct_known: number;
+  tree_unknown_requests: number;
+  direct_unknown_requests: number;
+  requests: number;
+  unattributed_known: number;
+  conserved: boolean;
+};
+export type FlameResponse = { data: DataLabel; metric: string; metric_label: string; reconciliation: Reconciliation; tree: Frame };
+
+export type Level = "low" | "medium" | "high";
+export type Finding = {
+  finding_id: string;
+  rule_id: string;
+  rule_name: string;
+  session_id: string;
+  event_ids: string[];
+  evidence: string[];
+  counterevidence: string[];
+  time_window: [string | null, string | null];
+  severity: Level;
+  confidence_level: Level;
+  confidence_basis: string;
+  impact: { estimated_context_tokens: number | null; estimated: boolean; unknown: boolean; basis: string };
+  recommendation_id: string;
+  limitations: string[];
+  feedback: "accept" | "reject" | "ignore" | null;
+};
+export type FindingsResponse = {
+  data: DataLabel;
+  rule_version: string;
+  summary: { findings: number; by_rule: Record<string, number>; by_confidence: Record<string, number>; estimated_context_tokens_union: number };
+  items: Finding[];
+};
+export type ExplainRow = { event_id: string; time: string | null; type: string; role: "first" | "counted" | "context"; shown: string };
+export type ExplainResponse = { data: DataLabel; notice: string; source_file: string | null; events: ExplainRow[]; omitted_middle_events: number };
+export type GraphResponse = {
+  data: DataLabel;
+  summary: {
+    nodes: Record<string, number>;
+    edges: Record<string, number>;
+    observations: number;
+    distinct_states: number;
+    cycles: { states: number; visits: number; first_time: string | null; last_time: string | null; involves_failure: boolean }[];
+    limitations: string[];
+  };
+};
+export type Capabilities = {
+  data: DataLabel;
+  version: string;
+  air_schema: string;
+  adapters: Record<string, string>;
+  rule_version: string;
+  capabilities: Record<string, Record<string, string>>;
+  db_schema_version: number;
+  sources: number;
+  authorized_roots: { provider: string; path: string }[];
+  import_diagnostics: {
+    records: number;
+    empty_lines: number;
+    corrupt_lines: number;
+    oversized_lines: number;
+    duplicate_records: number;
+    unknown_types: Record<string, number>;
+  };
+  network: string;
+};
+
+const KEY = "agentdoctor.token";
+
+/** Reads #token=… once, keeps it for this tab, and clears it from the URL. */
+export function takeToken(): string | null {
+  const m = /(?:^#|&)token=([0-9a-f]{16,128})(?:&|$)/.exec(window.location.hash);
+  if (m && m[1]) {
+    try {
+      sessionStorage.setItem(KEY, m[1]);
+    } catch {
+      /* storage may be unavailable; the token still works for this load */
+    }
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+    return m[1];
+  }
+  try {
+    return sessionStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function client(token: string) {
+  async function call<T>(path: string, init?: RequestInit): Promise<T> {
+    const res = await fetch(`/api/v1${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, ...(init?.body ? { "Content-Type": "application/json" } : {}) },
+      credentials: "omit",
+      cache: "no-store",
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new ApiError(res.status, body?.error?.code ?? "http_error", body?.error?.message ?? res.statusText);
+    }
+    return body as T;
+  }
+  const qs = (p: Record<string, string | number | undefined | null>) => {
+    const s = new URLSearchParams();
+    for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== null && v !== "") s.set(k, String(v));
+    const out = s.toString();
+    return out ? `?${out}` : "";
+  };
+  return {
+    capabilities: () => call<Capabilities>("/capabilities"),
+    usage: (f: Filters) => call<UsageResponse>(`/usage${qs(f)}`),
+    sessions: (f: Filters & { q?: string; cursor?: string | null; limit?: number }) => call<Page<SessionSummary>>(`/sessions${qs(f)}`),
+    session: (id: string) => call<SessionDetail>(`/sessions/${encodeURIComponent(id)}`),
+    events: (id: string, cursor?: string | null) => call<Page<EventItem>>(`/sessions/${encodeURIComponent(id)}/events${qs({ cursor, limit: 500 })}`),
+    graph: (id: string) => call<GraphResponse>(`/sessions/${encodeURIComponent(id)}/graph`),
+    flamegraph: (f: Filters & { metric?: string }) => call<FlameResponse>(`/flamegraph${qs(f)}`),
+    findings: (f: Filters & { min_confidence?: string; rule?: string }) => call<FindingsResponse>(`/findings${qs(f)}`),
+    explain: (id: string) => call<ExplainResponse>(`/findings/${encodeURIComponent(id)}/explain`),
+    label: (id: string, label: string) =>
+      call<{ label: string }>(`/findings/${encodeURIComponent(id)}/feedback`, { method: "POST", body: JSON.stringify({ label }) }),
+    rescan: () => call<{ files: number; failures: number; report: { usage_inserted: number; events_inserted: number } }>("/scan", { method: "POST" }),
+  };
+}
+export type Client = ReturnType<typeof client>;
+
+export type Filters = { agent?: string; since?: string; until?: string; session?: string };

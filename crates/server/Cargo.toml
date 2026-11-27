@@ -1,0 +1,25 @@
+[package]
+name = "agentdoctor-server"
+description = "Loopback-only HTTP API and embedded Web Studio."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[dependencies]
+agentdoctor-air.workspace = true
+agentdoctor-adapters.workspace = true
+agentdoctor-store.workspace = true
+agentdoctor-analysis.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
+[lints]
+workspace = true

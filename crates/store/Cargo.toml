@@ -1,0 +1,23 @@
+[package]
+name = "agentdoctor-store"
+description = "SQLite store with incremental, idempotent import."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+agentdoctor-air.workspace = true
+agentdoctor-adapters.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
+ruzstd = "0.9"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true

@@ -1,0 +1,412 @@
+//! Golden accounting tests: fixture → adapter → SQLite → query must equal the
+//! hand-computed totals in fixtures/expected (AGENTS.md §5.3 acceptance).
+
+use std::path::{Path, PathBuf};
+
+use agentdoctor_air::Provider;
+use agentdoctor_store::{Filter, Store};
+use serde_json::Value;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn fixture(rel: &str) -> PathBuf {
+    root().join("fixtures/synthetic").join(rel)
+}
+
+fn expected(name: &str) -> Value {
+    let p = root()
+        .join("fixtures/expected")
+        .join(format!("{name}.json"));
+    serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+}
+
+fn tmpdir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("agentdoctor-test-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn check(store: &Store, provider: Provider, name: &str) {
+    let exp = expected(name);
+    let f = Filter {
+        provider: Some(provider),
+        session_id: None,
+        ..Default::default()
+    };
+    let totals = serde_json::to_value(store.usage_totals(&f).unwrap()).unwrap();
+    assert_eq!(totals, exp["totals"], "{name}: totals");
+    assert_eq!(
+        store.event_count(&f).unwrap(),
+        exp["events"].as_u64().unwrap(),
+        "{name}: events"
+    );
+    let flags = serde_json::to_value(store.flag_counts(&f).unwrap()).unwrap();
+    assert_eq!(flags, exp["flagged_requests"], "{name}: flags");
+    let sessions: Vec<String> = store
+        .sessions(&f)
+        .unwrap()
+        .into_iter()
+        .map(|s| s.session_id)
+        .collect();
+    let exp_sessions: Vec<String> = serde_json::from_value(exp["sessions"].clone()).unwrap();
+    assert_eq!(sessions, exp_sessions, "{name}: sessions");
+}
+
+fn cases() -> [(Provider, &'static str, &'static str); 5] {
+    [
+        (Provider::Codex, "codex/normal.jsonl", "codex_normal"),
+        (Provider::Codex, "codex/edge.jsonl", "codex_edge"),
+        (Provider::Codex, "codex/records.jsonl", "codex_records"),
+        (Provider::ClaudeCode, "claude/normal.jsonl", "claude_normal"),
+        (Provider::ClaudeCode, "claude/edge.jsonl", "claude_edge"),
+    ]
+}
+
+#[test]
+fn golden_totals_match_hand_computed() {
+    for (provider, rel, name) in cases() {
+        let mut store = Store::open_in_memory().unwrap();
+        let rep = store.ingest_file(provider, &fixture(rel)).unwrap();
+        let exp = expected(name);
+        let diag = serde_json::to_value(&rep.diagnostics).unwrap();
+        assert_eq!(diag, exp["diagnostics"], "{name}: diagnostics");
+        if let Some(s) = exp.get("store") {
+            assert_eq!(
+                rep.usage_inserted,
+                s["inserted"].as_u64().unwrap(),
+                "{name}: inserted"
+            );
+            assert_eq!(
+                rep.usage_duplicates,
+                s["duplicates"].as_u64().unwrap(),
+                "{name}: duplicates"
+            );
+            assert_eq!(
+                rep.usage_updated,
+                s["updated"].as_u64().unwrap(),
+                "{name}: updated"
+            );
+        }
+        check(&store, provider, name);
+    }
+}
+
+#[test]
+fn reimport_adds_nothing() {
+    for (provider, rel, name) in cases() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.ingest_file(provider, &fixture(rel)).unwrap();
+        let second = store.ingest_file(provider, &fixture(rel)).unwrap();
+        assert_eq!(second.usage_inserted, 0, "{name}");
+        assert_eq!(second.events_inserted, 0, "{name}");
+        check(&store, provider, name);
+    }
+}
+
+#[test]
+fn per_session_and_global_sums_agree() {
+    let mut store = Store::open_in_memory().unwrap();
+    for (provider, rel, _) in cases() {
+        store.ingest_file(provider, &fixture(rel)).unwrap();
+    }
+    let global = store.usage_totals(&Filter::default()).unwrap();
+    let mut sum = agentdoctor_air::UsageTotals::default();
+    for s in store.sessions(&Filter::default()).unwrap() {
+        sum.merge(&s.usage);
+    }
+    assert_eq!(global, sum);
+    assert_eq!(global.requests, 3 + 2 + 4 + 3 + 1);
+    assert_eq!(global.total.known, 3850 + 110 + 3990 + 15885);
+    assert_eq!(global.total.unknown_count, 2);
+}
+
+#[test]
+fn incremental_append_with_split_line_equals_full_import() {
+    for (provider, rel, name) in cases() {
+        let dir = tmpdir(&format!("incr-{name}"));
+        let target = dir.join("log.jsonl");
+        let full = std::fs::read(fixture(rel)).unwrap();
+        let mut store = Store::open_in_memory().unwrap();
+        // Write in 3 uneven pieces that cut lines in the middle.
+        let cuts = [full.len() / 3 + 7, 2 * full.len() / 3 + 3, full.len()];
+        let mut start = 0;
+        for cut in cuts {
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&target)
+                .unwrap();
+            std::io::Write::write_all(&mut f, &full[start..cut]).unwrap();
+            drop(f);
+            store.ingest_file(provider, &target).unwrap();
+            start = cut;
+        }
+        check(&store, provider, name);
+        assert_eq!(
+            serde_json::to_value(store.import_diagnostics().unwrap()).unwrap(),
+            expected(name)["diagnostics"],
+            "{name}: cumulative diagnostics"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn copied_file_is_not_double_counted() {
+    let dir = tmpdir("copy");
+    let mut store = Store::open_in_memory().unwrap();
+    for (provider, rel, _) in cases() {
+        let copy = dir.join(rel.replace('/', "_"));
+        std::fs::copy(fixture(rel), &copy).unwrap();
+        store.ingest_file(provider, &fixture(rel)).unwrap();
+        store.ingest_file(provider, &copy).unwrap();
+    }
+    for (provider, _, name) in cases() {
+        // Each provider has two fixtures, so check the per-session totals.
+        let exp = expected(name);
+        let sid = exp["sessions"][0].as_str().unwrap().to_owned();
+        let t = store
+            .usage_totals(&Filter {
+                provider: Some(provider),
+                session_id: Some(sid),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(serde_json::to_value(t).unwrap(), exp["totals"], "{name}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn truncated_or_replaced_file_resets_cursor_without_double_count() {
+    let dir = tmpdir("trunc");
+    let target = dir.join("log.jsonl");
+    std::fs::copy(fixture("codex/normal.jsonl"), &target).unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    store.ingest_file(Provider::Codex, &target).unwrap();
+    // Rotation: the same path now holds a different, shorter log.
+    std::fs::copy(fixture("codex/edge.jsonl"), &target).unwrap();
+    let rep = store.ingest_file(Provider::Codex, &target).unwrap();
+    assert!(rep.source_reset);
+    let t = store.usage_totals(&Filter::default()).unwrap();
+    assert_eq!(t.requests, 3 + 2);
+    // And back again: nothing new is counted.
+    std::fs::copy(fixture("codex/normal.jsonl"), &target).unwrap();
+    let rep = store.ingest_file(Provider::Codex, &target).unwrap();
+    assert!(rep.source_reset);
+    assert_eq!(rep.usage_inserted, 0);
+    assert_eq!(store.usage_totals(&Filter::default()).unwrap().requests, 5);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn oversized_line_is_skipped_and_following_lines_still_count() {
+    let dir = tmpdir("oversized");
+    let target = dir.join("log.jsonl");
+    let normal = std::fs::read(fixture("codex/normal.jsonl")).unwrap();
+    // Session meta first, then a line just over the limit, then the rest.
+    let split = normal.iter().position(|&b| b == b'\n').unwrap() + 1;
+    let mut data = normal[..split].to_vec();
+    data.extend_from_slice(b"{\"type\":\"compacted\",\"payload\":{\"message\":\"");
+    data.resize(data.len() + agentdoctor_adapters::MAX_LINE_BYTES, b'x');
+    data.extend_from_slice(b"\"}}\n");
+    data.extend_from_slice(&normal[split..]);
+    std::fs::write(&target, &data).unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    let rep = store.ingest_file(Provider::Codex, &target).unwrap();
+    assert_eq!(rep.diagnostics.oversized_lines, 1);
+    assert_eq!(rep.byte_offset, data.len() as u64);
+    let t = store.usage_totals(&Filter::default()).unwrap();
+    assert_eq!(
+        serde_json::to_value(t).unwrap(),
+        expected("codex_normal")["totals"]
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn file_database_persists_and_migrations_are_idempotent() {
+    let dir = tmpdir("db");
+    let db = dir.join("a.db");
+    {
+        let mut s = Store::open(&db).unwrap();
+        s.ingest_file(Provider::Codex, &fixture("codex/normal.jsonl"))
+            .unwrap();
+        assert_eq!(s.schema_version().unwrap(), 5);
+    }
+    let s = Store::open(&db).unwrap();
+    assert_eq!(s.schema_version().unwrap(), 5);
+    assert_eq!(
+        s.usage_totals(&Filter::default()).unwrap().total.known,
+        3850
+    );
+    drop(s);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn v1_database_upgrades_without_losing_rows() {
+    let dir = tmpdir("migrate");
+    let db = dir.join("old.db");
+    {
+        // Simulate a database written by schema v1 (no turn_id column).
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute_batch(
+            "CREATE TABLE migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
+             INSERT INTO migrations VALUES (1, 0);
+             CREATE TABLE authorized_roots(path TEXT NOT NULL, provider TEXT NOT NULL, granted_at INTEGER NOT NULL, PRIMARY KEY(provider, path));
+             CREATE TABLE sources(id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, provider TEXT NOT NULL, adapter_version TEXT NOT NULL, head_len INTEGER NOT NULL, head_digest TEXT NOT NULL, last_import_at INTEGER NOT NULL);
+             CREATE TABLE import_cursors(source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE, byte_offset INTEGER NOT NULL, state_json TEXT NOT NULL, diagnostics_json TEXT NOT NULL, resets INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE sessions(provider TEXT NOT NULL, id TEXT NOT NULL, parent_session_id TEXT, PRIMARY KEY(provider, id));
+             CREATE TABLE events(event_id TEXT PRIMARY KEY, provider TEXT NOT NULL, session_id TEXT NOT NULL, type TEXT NOT NULL, timestamp_utc TEXT, sequence INTEGER, turn_id TEXT, request_id TEXT, tool_call_id TEXT, source_id TEXT NOT NULL, record_offset INTEGER, provenance TEXT NOT NULL, payload_json TEXT NOT NULL, quality_flags_json TEXT NOT NULL);
+             CREATE TABLE usage(provider TEXT NOT NULL, request_key TEXT NOT NULL, session_id TEXT NOT NULL, agent_id TEXT, timestamp_utc TEXT, model TEXT, input_uncached INTEGER, input_cache_read INTEGER, input_cache_write INTEGER, output_total INTEGER, reasoning_subset INTEGER, raw_total INTEGER, source_mode TEXT NOT NULL, source_id TEXT NOT NULL, record_offset INTEGER, quality_flags_json TEXT NOT NULL, PRIMARY KEY(provider, request_key));
+             INSERT INTO usage VALUES ('codex','old-key','old-session',NULL,NULL,NULL,1,2,3,4,NULL,NULL,'delta','src',0,'[]');",
+        )
+        .unwrap();
+    }
+    let s = Store::open(&db).unwrap();
+    assert_eq!(s.schema_version().unwrap(), 5);
+    let rows = s.usage_rows(&Filter::default()).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].total(), Some(10));
+    assert_eq!(
+        rows[0].turn_id, None,
+        "old rows stay unattributed, never guessed"
+    );
+    drop(s);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn turns_are_attributed_from_observed_boundaries() {
+    let mut store = Store::open_in_memory().unwrap();
+    for (provider, rel, _) in cases() {
+        store.ingest_file(provider, &fixture(rel)).unwrap();
+    }
+    let rows = store.usage_rows(&Filter::default()).unwrap();
+    let turn_of = |key_part: &str| {
+        rows.iter()
+            .find(|u| u.request_key.contains(key_part))
+            .unwrap()
+            .turn_id
+            .clone()
+    };
+    // Claude: main-thread prompt u1 opens the turn; the sidechain stays inside it.
+    assert_eq!(turn_of("msg_A").as_deref(), Some("prompt:u1"));
+    assert_eq!(turn_of("msg_B").as_deref(), Some("prompt:u1"));
+    assert_eq!(turn_of("msg_C").as_deref(), Some("prompt:u1"));
+    // Claude edge has no prompt line: unknown, not guessed.
+    assert_eq!(turn_of("msg_D"), None);
+    // Codex: task_started turn_id t1 covers all three requests; edge has none.
+    for u in rows.iter().filter(|u| u.session_id == "syn-codex-0001") {
+        assert_eq!(u.turn_id.as_deref(), Some("t1"));
+    }
+    for u in rows.iter().filter(|u| u.session_id == "syn-codex-0002") {
+        assert_eq!(u.turn_id, None);
+    }
+}
+
+fn zst(bytes: &[u8]) -> Vec<u8> {
+    ruzstd::encoding::compress_to_vec(bytes, ruzstd::encoding::CompressionLevel::Fastest)
+}
+
+#[test]
+fn compressed_archives_match_plain_and_are_not_reread() {
+    for (provider, rel, name) in cases() {
+        let dir = tmpdir(&format!("zst-{name}"));
+        let plain = std::fs::read(fixture(rel)).unwrap();
+        // Single-frame archive.
+        let one = dir.join("one.jsonl.zst");
+        std::fs::write(&one, zst(&plain)).unwrap();
+        let mut store = Store::open_in_memory().unwrap();
+        store.ingest_file(provider, &one).unwrap();
+        check(&store, provider, name);
+        // Unchanged + complete: skipped without decompressing again.
+        let again = store.ingest_file(provider, &one).unwrap();
+        assert_eq!(again.bytes_read, 0, "{name}");
+        assert_eq!(again.usage_inserted, 0, "{name}");
+
+        // Multi-frame archive split mid-line, in a fresh store.
+        let cut = plain.len() / 2 + 3;
+        let mut multi = zst(&plain[..cut]);
+        multi.extend(zst(&plain[cut..]));
+        let two = dir.join("two.jsonl.zst");
+        std::fs::write(&two, multi).unwrap();
+        let mut store2 = Store::open_in_memory().unwrap();
+        store2.ingest_file(provider, &two).unwrap();
+        check(&store2, provider, name);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn replaced_archive_is_reimported_without_double_count() {
+    let dir = tmpdir("zst-replace");
+    let p = dir.join("a.jsonl.zst");
+    let normal = std::fs::read(fixture("codex/normal.jsonl")).unwrap();
+    let half = normal
+        .iter()
+        .take(normal.len() / 2)
+        .rposition(|&b| b == b'\n')
+        .unwrap()
+        + 1;
+    std::fs::write(&p, zst(&normal[..half])).unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    store.ingest_file(Provider::Codex, &p).unwrap();
+    // The archive is rewritten with the full session.
+    std::fs::write(&p, zst(&normal)).unwrap();
+    let rep = store.ingest_file(Provider::Codex, &p).unwrap();
+    assert!(rep.source_reset);
+    check(&store, Provider::Codex, "codex_normal");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn corrupt_archive_fails_cleanly() {
+    let dir = tmpdir("zst-corrupt");
+    let p = dir.join("bad.jsonl.zst");
+    std::fs::write(&p, b"this is not zstd").unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    assert!(store.ingest_file(Provider::Codex, &p).is_err());
+    assert_eq!(store.usage_totals(&Filter::default()).unwrap().requests, 0);
+    let listed = agentdoctor_store::discover(&dir).unwrap();
+    assert_eq!(listed.len(), 1, "discover lists .jsonl.zst");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn private_content_is_not_stored() {
+    let dir = tmpdir("privacy");
+    let db = dir.join("p.db");
+    {
+        let mut s = Store::open(&db).unwrap();
+        for (provider, rel, _) in cases() {
+            s.ingest_file(provider, &fixture(rel)).unwrap();
+        }
+    }
+    // Checkpoint the WAL so every byte is in the main file, then scan it.
+    {
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.pragma_update(None, "wal_checkpoint", "TRUNCATE").unwrap();
+    }
+    let bytes = std::fs::read(&db).unwrap();
+    let hay = String::from_utf8_lossy(&bytes);
+    // Positive control: stored metadata must be findable by this scan.
+    assert!(hay.contains("syn-codex-0001") && hay.contains("claude-synthetic"));
+    for needle in [
+        "SYNTHETIC PROMPT",
+        "SYNTHETIC OUTPUT",
+        "SYNTHETIC FILE",
+        "/synthetic/a.rs",
+        "\"cmd\"",
+    ] {
+        assert!(
+            !hay.contains(needle),
+            "database contains private content: {needle}"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

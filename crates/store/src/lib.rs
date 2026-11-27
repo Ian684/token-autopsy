@@ -1,0 +1,975 @@
+//! SQLite store. Imports are incremental and idempotent: each chunk's
+//! events, usage and cursor are committed in one transaction, so a crash or
+//! re-run never double-counts (AGENTS.md §5.1). Source logs are only read,
+//! never modified, and their raw content is not copied into the database.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+
+use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use agentdoctor_adapters::{
+    AdapterState, Diagnostics, MAX_LINE_BYTES, Output, adapter_for, hex_digest, parse_chunk,
+};
+use agentdoctor_air::{Provider, SourceMode, SourceRef, Usage, UsageTotals};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde::Serialize;
+
+const CHUNK_BYTES: usize = 4 * 1024 * 1024;
+const HEAD_BYTES: u64 = 1024;
+const MAX_DISCOVERY_DEPTH: usize = 8;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("database error: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("refusing to follow symlink: {0}")]
+    Symlink(String),
+    #[error("no adapter for provider {0}")]
+    NoAdapter(&'static str),
+}
+
+pub type Result<T> = std::result::Result<T, StoreError>;
+
+const MIGRATIONS: &[(i64, &str)] = &[
+    (
+        1,
+        r#"
+CREATE TABLE authorized_roots(
+  path TEXT NOT NULL, provider TEXT NOT NULL, granted_at INTEGER NOT NULL,
+  PRIMARY KEY(provider, path));
+CREATE TABLE sources(
+  id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,
+  adapter_version TEXT NOT NULL, head_len INTEGER NOT NULL, head_digest TEXT NOT NULL,
+  last_import_at INTEGER NOT NULL);
+CREATE TABLE import_cursors(
+  source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+  byte_offset INTEGER NOT NULL, state_json TEXT NOT NULL, diagnostics_json TEXT NOT NULL,
+  resets INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE sessions(
+  provider TEXT NOT NULL, id TEXT NOT NULL, parent_session_id TEXT,
+  PRIMARY KEY(provider, id));
+CREATE TABLE events(
+  event_id TEXT PRIMARY KEY, provider TEXT NOT NULL, session_id TEXT NOT NULL,
+  type TEXT NOT NULL, timestamp_utc TEXT, sequence INTEGER, turn_id TEXT, request_id TEXT,
+  tool_call_id TEXT, source_id TEXT NOT NULL, record_offset INTEGER, provenance TEXT NOT NULL,
+  payload_json TEXT NOT NULL, quality_flags_json TEXT NOT NULL);
+CREATE INDEX events_session ON events(provider, session_id, timestamp_utc);
+CREATE TABLE usage(
+  provider TEXT NOT NULL, request_key TEXT NOT NULL, session_id TEXT NOT NULL,
+  agent_id TEXT, timestamp_utc TEXT, model TEXT,
+  input_uncached INTEGER, input_cache_read INTEGER, input_cache_write INTEGER,
+  output_total INTEGER, reasoning_subset INTEGER, raw_total INTEGER,
+  source_mode TEXT NOT NULL, source_id TEXT NOT NULL, record_offset INTEGER,
+  quality_flags_json TEXT NOT NULL,
+  PRIMARY KEY(provider, request_key));
+CREATE INDEX usage_session ON usage(provider, session_id);
+"#,
+    ),
+    (
+        2,
+        // Turn attribution for the profiler. Rows imported before v2 keep
+        // NULL and show up as "unattributed", never guessed.
+        "ALTER TABLE usage ADD COLUMN turn_id TEXT;",
+    ),
+    (
+        3,
+        // Compressed (.jsonl.zst) archives: skip re-decompression once fully imported.
+        "ALTER TABLE import_cursors ADD COLUMN complete INTEGER NOT NULL DEFAULT 0;",
+    ),
+    (
+        4,
+        // Pricing inputs. Rows from earlier versions keep NULL (= unknown) and
+        // are priced as N/A until re-imported.
+        "ALTER TABLE usage ADD COLUMN cache_write_1h INTEGER;
+         ALTER TABLE usage ADD COLUMN speed TEXT;
+         ALTER TABLE usage ADD COLUMN inference_geo TEXT;",
+    ),
+    (
+        5,
+        // Fingerprint salt and local annotations of findings.
+        "CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         CREATE TABLE user_feedback(
+           finding_id TEXT PRIMARY KEY, label TEXT NOT NULL CHECK(label IN ('accept','reject','ignore')),
+           rule_id TEXT, updated_at INTEGER NOT NULL);",
+    ),
+];
+
+/// 256-bit salt from the OS-seeded hasher keys (no extra dependency).
+fn random_salt() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    (0..4)
+        .map(|i| {
+            let mut h = RandomState::new().build_hasher();
+            h.write_u128(nanos);
+            h.write_u32(std::process::id());
+            h.write_u8(i);
+            format!("{:016x}", h.finish())
+        })
+        .collect()
+}
+
+pub struct Store {
+    conn: Connection,
+    salt: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ImportReport {
+    pub path: String,
+    pub provider: &'static str,
+    pub bytes_read: u64,
+    pub byte_offset: u64,
+    pub source_reset: bool,
+    pub usage_inserted: u64,
+    pub usage_duplicates: u64,
+    pub usage_updated: u64,
+    pub events_inserted: u64,
+    pub diagnostics: Diagnostics,
+}
+
+impl ImportReport {
+    pub fn merge(&mut self, o: &ImportReport) {
+        self.bytes_read += o.bytes_read;
+        self.source_reset |= o.source_reset;
+        self.usage_inserted += o.usage_inserted;
+        self.usage_duplicates += o.usage_duplicates;
+        self.usage_updated += o.usage_updated;
+        self.events_inserted += o.events_inserted;
+        self.diagnostics.merge(&o.diagnostics);
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Filter {
+    pub provider: Option<Provider>,
+    pub session_id: Option<String>,
+    /// Inclusive UTC date bounds `YYYY-MM-DD`, applied to usage rows. Rows
+    /// without a timestamp are excluded when a bound is set.
+    pub since: Option<String>,
+    pub until: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionSummary {
+    pub provider: &'static str,
+    pub session_id: String,
+    pub parent_session_id: Option<String>,
+    pub first_timestamp_utc: Option<String>,
+    pub last_timestamp_utc: Option<String>,
+    pub models: Vec<String>,
+    pub events: u64,
+    pub usage: UsageTotals,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EventRow {
+    pub event_id: String,
+    pub provider: Provider,
+    pub session_id: String,
+    pub event_type: String,
+    pub timestamp_utc: Option<String>,
+    pub sequence: Option<u64>,
+    pub tool_call_id: Option<String>,
+    pub request_id: Option<String>,
+    pub tool_name: Option<String>,
+    pub is_error: Option<bool>,
+    /// Metadata payload (tool class, salted fingerprints); never content.
+    pub payload: serde_json::Value,
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn to_i(v: Option<u64>) -> Option<i64> {
+    v.map(|x| i64::try_from(x).unwrap_or(i64::MAX))
+}
+
+fn to_u(v: Option<i64>) -> Option<u64> {
+    v.and_then(|x| u64::try_from(x).ok())
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        Self::init(conn)
+    }
+
+    pub fn open_in_memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self> {
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let mut s = Store {
+            conn,
+            salt: String::new(),
+        };
+        s.migrate()?;
+        s.conn.execute(
+            "INSERT OR IGNORE INTO settings(key, value) VALUES ('fingerprint_salt', ?1)",
+            [random_salt()],
+        )?;
+        s.salt = s.conn.query_row(
+            "SELECT value FROM settings WHERE key = 'fingerprint_salt'",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(s)
+    }
+
+    // ---- local annotations ----
+
+    pub fn set_feedback(&self, finding_id: &str, label: &str, rule_id: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO user_feedback(finding_id, label, rule_id, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(finding_id) DO UPDATE SET label = excluded.label, updated_at = excluded.updated_at",
+            params![finding_id, label, rule_id, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn feedback(&self) -> Result<BTreeMap<String, String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT finding_id, label FROM user_feedback")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Applies pending migrations, each in its own transaction. A failure
+    /// rolls back that migration and never resets existing data.
+    fn migrate(&mut self) -> Result<()> {
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);",
+        )?;
+        for (version, sql) in MIGRATIONS {
+            let done: bool = self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM migrations WHERE version = ?1)",
+                [version],
+                |r| r.get(0),
+            )?;
+            if done {
+                continue;
+            }
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(sql)?;
+            tx.execute(
+                "INSERT INTO migrations(version, applied_at) VALUES (?1, ?2)",
+                params![version, now()],
+            )?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    pub fn schema_version(&self) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM migrations",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    // ---- authorization ----
+
+    pub fn authorize_root(&self, provider: Provider, root: &Path) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO authorized_roots(path, provider, granted_at) VALUES (?1, ?2, ?3)",
+            params![root.to_string_lossy(), provider.as_str(), now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn is_authorized(&self, provider: Provider, root: &Path) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM authorized_roots WHERE provider = ?1 AND path = ?2)",
+            params![provider.as_str(), root.to_string_lossy()],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn authorized_roots(&self) -> Result<Vec<(String, String)>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT provider, path FROM authorized_roots ORDER BY provider, path")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    // ---- import ----
+
+    /// Imports new bytes of one log file. Safe to call repeatedly.
+    pub fn ingest_file(&mut self, provider: Provider, path: &Path) -> Result<ImportReport> {
+        let meta = std::fs::symlink_metadata(path)?;
+        if meta.file_type().is_symlink() {
+            return Err(StoreError::Symlink(path.display().to_string()));
+        }
+        let adapter = adapter_for(provider).ok_or(StoreError::NoAdapter(provider.as_str()))?;
+        let path_str = path.to_string_lossy().to_string();
+        let source_id = hex_digest(path_str.as_bytes());
+        let size = meta.len();
+        let compressed = is_zst(path);
+        let mut file = File::open(path)?;
+
+        let cursor: Option<(i64, String, String, i64, String, bool)> = self
+            .conn
+            .query_row(
+                "SELECT c.byte_offset, c.state_json, c.diagnostics_json, s.head_len, s.head_digest, c.complete
+                 FROM import_cursors c JOIN sources s ON s.id = c.source_id WHERE s.id = ?1",
+                [&source_id],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get::<_, i64>(5)? != 0,
+                    ))
+                },
+            )
+            .optional()?;
+
+        let mut report = ImportReport {
+            path: path_str.clone(),
+            provider: provider.as_str(),
+            ..Default::default()
+        };
+        // Compressed archives are immutable: their identity is the digest of
+        // the whole file, and offsets count decompressed bytes.
+        let head_len = if compressed {
+            size
+        } else {
+            size.min(HEAD_BYTES)
+        };
+        let head_digest = read_head(&mut file, head_len)?;
+        let (mut offset, mut state, mut diag_total) = match &cursor {
+            Some((off, st, dg, old_len, old_digest, complete)) => {
+                let off = *off as u64;
+                let old_len = *old_len as u64;
+                let same_head = if compressed {
+                    old_len == size && *old_digest == head_digest
+                } else {
+                    size >= old_len && read_head(&mut file, old_len)? == *old_digest
+                };
+                if compressed && same_head && *complete {
+                    report.byte_offset = off;
+                    return Ok(report); // unchanged archive, already fully imported
+                }
+                if (!compressed && size < off) || !same_head {
+                    // Truncated or replaced file: restart. Usage keys are
+                    // content-derived, so already-counted requests are not added twice.
+                    report.source_reset = true;
+                    (0, AdapterState::default(), Diagnostics::default())
+                } else {
+                    (off, serde_json::from_str(st)?, serde_json::from_str(dg)?)
+                }
+            }
+            None => (0, AdapterState::default(), Diagnostics::default()),
+        };
+        state.salt = self.salt.clone();
+
+        {
+            let tx = self.conn.transaction()?;
+            tx.execute(
+                "INSERT INTO sources(id, path, provider, adapter_version, head_len, head_digest, last_import_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(id) DO UPDATE SET adapter_version = excluded.adapter_version,
+                   head_len = excluded.head_len, head_digest = excluded.head_digest,
+                   last_import_at = excluded.last_import_at",
+                params![
+                    source_id,
+                    path_str,
+                    provider.as_str(),
+                    adapter.version(),
+                    head_len as i64,
+                    head_digest,
+                    now()
+                ],
+            )?;
+            if report.source_reset {
+                tx.execute(
+                    "UPDATE import_cursors SET byte_offset = 0, complete = 0, resets = resets + 1
+                     WHERE source_id = ?1",
+                    [&source_id],
+                )?;
+            }
+            tx.commit()?;
+        }
+
+        let mut reader: Box<dyn Read> = if compressed {
+            file.seek(SeekFrom::Start(0))?;
+            let mut z = ZstReader::new(BufReader::new(file))?;
+            // Skip what an interrupted earlier import already committed.
+            let skipped = std::io::copy(&mut (&mut z).take(offset), &mut std::io::sink())?;
+            if skipped < offset {
+                offset = skipped; // archive shorter than the cursor: restart point
+            }
+            Box::new(z)
+        } else {
+            file.seek(SeekFrom::Start(offset))?;
+            Box::new(file)
+        };
+        let mut carry: Vec<u8> = Vec::new();
+        let mut buf = vec![0u8; CHUNK_BYTES];
+        let mut skipping_oversized = false;
+        loop {
+            let n = reader.read(&mut buf)?;
+            let at_eof = n == 0;
+            if !at_eof {
+                report.bytes_read += n as u64;
+                let mut data = &buf[..n];
+                if skipping_oversized {
+                    match data.iter().position(|&b| b == b'\n') {
+                        Some(i) => {
+                            offset += (i + 1) as u64;
+                            data = &data[i + 1..];
+                            skipping_oversized = false;
+                        }
+                        None => {
+                            offset += n as u64;
+                            continue;
+                        }
+                    }
+                }
+                carry.extend_from_slice(data);
+            }
+            let mut out = Output::default();
+            let used = parse_chunk(
+                adapter.as_ref(),
+                &carry,
+                offset,
+                &source_id,
+                at_eof,
+                &mut state,
+                &mut out,
+            );
+            carry.drain(..used);
+            offset += used as u64;
+            if carry.len() > MAX_LINE_BYTES {
+                // A single line larger than the limit: drop it and skip to the next newline.
+                out.diagnostics.oversized_lines += 1;
+                offset += carry.len() as u64;
+                carry.clear();
+                skipping_oversized = true;
+            }
+            diag_total.merge(&out.diagnostics);
+            report.diagnostics.merge(&out.diagnostics);
+            let tx = self.conn.transaction()?;
+            commit_output(&tx, provider, &out, &mut report)?;
+            tx.execute(
+                "INSERT INTO import_cursors(source_id, byte_offset, state_json, diagnostics_json, complete)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(source_id) DO UPDATE SET byte_offset = excluded.byte_offset,
+                   state_json = excluded.state_json, diagnostics_json = excluded.diagnostics_json,
+                   complete = excluded.complete",
+                params![
+                    source_id,
+                    offset as i64,
+                    serde_json::to_string(&state)?,
+                    serde_json::to_string(&diag_total)?,
+                    // Only meaningful for immutable compressed archives.
+                    i64::from(at_eof && compressed)
+                ],
+            )?;
+            tx.commit()?;
+            if at_eof {
+                break;
+            }
+        }
+        report.byte_offset = offset;
+        Ok(report)
+    }
+
+    // ---- queries ----
+
+    pub fn usage_rows(&self, f: &Filter) -> Result<Vec<Usage>> {
+        let mut st = self.conn.prepare(
+            "SELECT provider, request_key, session_id, agent_id, timestamp_utc, model,
+                    input_uncached, input_cache_read, input_cache_write, output_total,
+                    reasoning_subset, raw_total, source_mode, source_id, record_offset, quality_flags_json,
+                    turn_id, cache_write_1h, speed, inference_geo
+             FROM usage
+             WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
+               AND (?3 IS NULL OR substr(timestamp_utc, 1, 10) >= ?3)
+               AND (?4 IS NULL OR substr(timestamp_utc, 1, 10) <= ?4)
+             ORDER BY timestamp_utc, request_key",
+        )?;
+        let rows = st.query_map(
+            params![
+                f.provider.map(|p| p.as_str()),
+                f.session_id,
+                f.since,
+                f.until
+            ],
+            |r| {
+                let flags: String = r.get(15)?;
+                let mode: String = r.get(12)?;
+                Ok(Usage {
+                    provider: Provider::parse(&r.get::<_, String>(0)?),
+                    request_key: r.get(1)?,
+                    session_id: r.get(2)?,
+                    agent_id: r.get(3)?,
+                    turn_id: r.get(16)?,
+                    timestamp_utc: r.get(4)?,
+                    model: r.get(5)?,
+                    input_uncached: to_u(r.get(6)?),
+                    input_cache_read: to_u(r.get(7)?),
+                    input_cache_write: to_u(r.get(8)?),
+                    output_total: to_u(r.get(9)?),
+                    reasoning_subset: to_u(r.get(10)?),
+                    raw_total: to_u(r.get(11)?),
+                    cache_write_1h: to_u(r.get(17)?),
+                    speed: r.get(18)?,
+                    inference_geo: r.get(19)?,
+                    source_mode: match mode.as_str() {
+                        "cumulative" => SourceMode::Cumulative,
+                        "snapshot" => SourceMode::Snapshot,
+                        _ => SourceMode::Delta,
+                    },
+                    source_ref: SourceRef {
+                        source_id: r.get(13)?,
+                        record_offset: to_u(r.get(14)?),
+                        record_id: None,
+                        digest: None,
+                    },
+                    quality_flags: serde_json::from_str(&flags).unwrap_or_default(),
+                })
+            },
+        )?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn usage_totals(&self, f: &Filter) -> Result<UsageTotals> {
+        let mut t = UsageTotals::default();
+        for u in self.usage_rows(f)? {
+            t.add(&u);
+        }
+        Ok(t)
+    }
+
+    pub fn flag_counts(&self, f: &Filter) -> Result<BTreeMap<String, u64>> {
+        let mut m = BTreeMap::new();
+        for u in self.usage_rows(f)? {
+            for fl in u.quality_flags {
+                *m.entry(fl).or_default() += 1;
+            }
+        }
+        Ok(m)
+    }
+
+    /// Event metadata in observed order (timestamp, then import sequence).
+    pub fn events(&self, f: &Filter) -> Result<Vec<EventRow>> {
+        let mut st = self.conn.prepare(
+            "SELECT provider, session_id, type, timestamp_utc, sequence, tool_call_id,
+                    json_extract(payload_json, '$.tool_name'), json_extract(payload_json, '$.is_error'),
+                    event_id, request_id, payload_json
+             FROM events
+             WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
+             ORDER BY provider, session_id, timestamp_utc, sequence, event_id",
+        )?;
+        let rows = st.query_map(params![f.provider.map(|p| p.as_str()), f.session_id], |r| {
+            let payload: String = r.get(10)?;
+            Ok(EventRow {
+                event_id: r.get(8)?,
+                provider: Provider::parse(&r.get::<_, String>(0)?),
+                session_id: r.get(1)?,
+                event_type: r.get(2)?,
+                timestamp_utc: r.get(3)?,
+                sequence: to_u(r.get(4)?),
+                tool_call_id: r.get(5)?,
+                request_id: r.get(9)?,
+                tool_name: r.get(6)?,
+                is_error: r.get::<_, Option<i64>>(7)?.map(|v| v != 0),
+                payload: serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn event_count(&self, f: &Filter) -> Result<u64> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM events WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)",
+            params![f.provider.map(|p| p.as_str()), f.session_id],
+            |r| r.get(0),
+        )?;
+        Ok(n as u64)
+    }
+
+    pub fn sessions(&self, f: &Filter) -> Result<Vec<SessionSummary>> {
+        let mut st = self.conn.prepare(
+            "SELECT s.provider, s.id, s.parent_session_id,
+                    (SELECT MIN(timestamp_utc) FROM events e WHERE e.provider = s.provider AND e.session_id = s.id),
+                    (SELECT MAX(timestamp_utc) FROM events e WHERE e.provider = s.provider AND e.session_id = s.id),
+                    (SELECT COUNT(*) FROM events e WHERE e.provider = s.provider AND e.session_id = s.id)
+             FROM sessions s
+             WHERE (?1 IS NULL OR s.provider = ?1) AND (?2 IS NULL OR s.id = ?2)
+             ORDER BY 4 DESC, s.id",
+        )?;
+        let base = st
+            .query_map(params![f.provider.map(|p| p.as_str()), f.session_id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, i64>(5)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut out = Vec::with_capacity(base.len());
+        for (prov, id, parent, first, last, events) in base {
+            let provider = Provider::parse(&prov);
+            let rows = self.usage_rows(&Filter {
+                provider: Some(provider),
+                session_id: Some(id.clone()),
+                ..Default::default()
+            })?;
+            let mut usage = UsageTotals::default();
+            let mut models: Vec<String> = Vec::new();
+            for u in &rows {
+                usage.add(u);
+                if let Some(m) = &u.model
+                    && !models.contains(m)
+                {
+                    models.push(m.clone());
+                }
+            }
+            out.push(SessionSummary {
+                provider: provider.as_str(),
+                session_id: id,
+                parent_session_id: parent,
+                first_timestamp_utc: first,
+                last_timestamp_utc: last,
+                models,
+                events: events as u64,
+                usage,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn import_diagnostics(&self) -> Result<Diagnostics> {
+        let mut st = self
+            .conn
+            .prepare("SELECT diagnostics_json FROM import_cursors")?;
+        let mut d = Diagnostics::default();
+        for row in st.query_map([], |r| r.get::<_, String>(0))? {
+            d.merge(&serde_json::from_str(&row?)?);
+        }
+        Ok(d)
+    }
+
+    /// Reads the original log line behind an event, **for display only**.
+    /// Nothing read here is stored. Returns `None` if the source file is
+    /// gone, changed, or the offset no longer points at a record.
+    pub fn read_event_record(&self, event_id: &str) -> Result<Option<(String, String)>> {
+        let row: Option<(String, Option<i64>, i64, String)> = self
+            .conn
+            .query_row(
+                "SELECT s.path, e.record_offset, s.head_len, s.head_digest
+                 FROM events e JOIN sources s ON s.id = e.source_id WHERE e.event_id = ?1",
+                [event_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        let Some((path, Some(offset), head_len, head_digest)) = row else {
+            return Ok(None);
+        };
+        let p = Path::new(&path);
+        let Ok(meta) = std::fs::symlink_metadata(p) else {
+            return Ok(None);
+        };
+        if meta.file_type().is_symlink() {
+            return Ok(None);
+        }
+        let mut file = File::open(p)?;
+        if meta.len() < head_len as u64 || read_head(&mut file, head_len as u64)? != head_digest {
+            return Ok(None); // file replaced since import: offsets are meaningless
+        }
+        let mut reader: Box<dyn Read> = if is_zst(p) {
+            file.seek(SeekFrom::Start(0))?;
+            let mut z = ZstReader::new(BufReader::new(file))?;
+            std::io::copy(&mut (&mut z).take(offset as u64), &mut std::io::sink())?;
+            Box::new(z)
+        } else {
+            file.seek(SeekFrom::Start(offset as u64))?;
+            Box::new(file)
+        };
+        let mut line = Vec::new();
+        let mut buf = [0u8; 64 * 1024];
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            match buf[..n].iter().position(|&b| b == b'\n') {
+                Some(i) => {
+                    line.extend_from_slice(&buf[..i]);
+                    break;
+                }
+                None => line.extend_from_slice(&buf[..n]),
+            }
+            if line.len() > MAX_LINE_BYTES {
+                return Ok(None);
+            }
+        }
+        Ok(Some((path, String::from_utf8_lossy(&line).into_owned())))
+    }
+
+    pub fn source_count(&self) -> Result<u64> {
+        let n: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM sources", [], |r| r.get(0))?;
+        Ok(n as u64)
+    }
+}
+
+/// Digest of the first `len` bytes, streamed (len can be a whole archive).
+/// Same output as `hex_digest` over those bytes.
+fn read_head(file: &mut File, len: u64) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    file.seek(SeekFrom::Start(0))?;
+    let mut h = Sha256::new();
+    let mut limited = (&mut *file).take(len);
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut got = 0u64;
+    loop {
+        let n = limited.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        got += n as u64;
+    }
+    if got < len {
+        return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into());
+    }
+    Ok(h.finalize()
+        .iter()
+        .take(16)
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+fn is_zst(p: &Path) -> bool {
+    p.to_string_lossy().ends_with(".jsonl.zst")
+}
+
+fn is_log_file(p: &Path) -> bool {
+    p.extension().is_some_and(|x| x == "jsonl") || is_zst(p)
+}
+
+/// Streaming zstd decoder that also handles archives made of several frames.
+struct ZstReader {
+    dec: Option<StreamingDecoder<BufReader<File>, FrameDecoder>>,
+}
+
+fn zst_err(e: impl std::fmt::Display) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, format!("zstd: {e}"))
+}
+
+impl ZstReader {
+    fn new(inner: BufReader<File>) -> std::io::Result<Self> {
+        Ok(ZstReader {
+            dec: Some(StreamingDecoder::new(inner).map_err(zst_err)?),
+        })
+    }
+}
+
+impl Read for ZstReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            let Some(dec) = self.dec.as_mut() else {
+                return Ok(0);
+            };
+            let n = dec.read(buf)?;
+            if n > 0 || buf.is_empty() {
+                return Ok(n);
+            }
+            // Frame finished: continue with the next frame, if any.
+            let mut inner = self
+                .dec
+                .take()
+                .map(StreamingDecoder::into_inner)
+                .unwrap_or_else(|| unreachable!());
+            if inner.fill_buf()?.is_empty() {
+                return Ok(0);
+            }
+            self.dec = Some(StreamingDecoder::new(inner).map_err(zst_err)?);
+        }
+    }
+}
+
+fn commit_output(
+    tx: &Transaction,
+    provider: Provider,
+    out: &Output,
+    rep: &mut ImportReport,
+) -> Result<()> {
+    for s in &out.sessions {
+        tx.execute(
+            "INSERT INTO sessions(provider, id, parent_session_id) VALUES (?1, ?2, ?3)
+             ON CONFLICT(provider, id) DO UPDATE SET
+               parent_session_id = COALESCE(sessions.parent_session_id, excluded.parent_session_id)",
+            params![provider.as_str(), s.session_id, s.parent_session_id],
+        )?;
+    }
+    for e in &out.events {
+        // Records that appear before any session id still need a session row.
+        tx.execute(
+            "INSERT OR IGNORE INTO sessions(provider, id) VALUES (?1, ?2)",
+            params![provider.as_str(), e.session_id],
+        )?;
+        let n = tx.execute(
+            "INSERT OR IGNORE INTO events(event_id, provider, session_id, type, timestamp_utc, sequence,
+               turn_id, request_id, tool_call_id, source_id, record_offset, provenance, payload_json, quality_flags_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            params![
+                e.event_id,
+                provider.as_str(),
+                e.session_id,
+                e.event_type.as_str(),
+                e.timestamp_utc,
+                to_i(e.sequence),
+                e.turn_id,
+                e.request_id,
+                e.tool_call_id,
+                e.source_ref.source_id,
+                to_i(e.source_ref.record_offset),
+                serde_json::to_value(e.provenance)?.as_str().unwrap_or("unknown"),
+                e.payload.to_string(),
+                serde_json::to_string(&e.quality_flags)?,
+            ],
+        )?;
+        rep.events_inserted += n as u64;
+    }
+    for u in &out.usages {
+        let existing: Option<(Option<i64>, String)> = tx
+            .query_row(
+                "SELECT output_total, quality_flags_json FROM usage WHERE provider = ?1 AND request_key = ?2",
+                params![provider.as_str(), u.request_key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let mut flags = u.quality_flags.clone();
+        match existing {
+            None => rep.usage_inserted += 1,
+            Some((old_out, old_flags)) => {
+                // Same request seen again. Keep the later stream snapshot
+                // (larger output) if it grew; otherwise it is a duplicate.
+                if to_i(u.output_total) > old_out {
+                    let old: Vec<String> = serde_json::from_str(&old_flags).unwrap_or_default();
+                    for f in old.into_iter().chain(["dedup_updated".to_owned()]) {
+                        if !flags.contains(&f) {
+                            flags.push(f);
+                        }
+                    }
+                    rep.usage_updated += 1;
+                } else {
+                    rep.usage_duplicates += 1;
+                    continue;
+                }
+            }
+        }
+        tx.execute(
+            "INSERT INTO usage(provider, request_key, session_id, agent_id, timestamp_utc, model,
+               input_uncached, input_cache_read, input_cache_write, output_total, reasoning_subset, raw_total,
+               source_mode, source_id, record_offset, quality_flags_json, turn_id,
+               cache_write_1h, speed, inference_geo)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+             ON CONFLICT(provider, request_key) DO UPDATE SET
+               agent_id = excluded.agent_id,
+               -- a request starts at its earliest observed line (stream updates come later)
+               timestamp_utc = CASE WHEN usage.timestamp_utc IS NULL
+                                      OR excluded.timestamp_utc < usage.timestamp_utc
+                                    THEN excluded.timestamp_utc ELSE usage.timestamp_utc END,
+               model = excluded.model,
+               input_uncached = excluded.input_uncached, input_cache_read = excluded.input_cache_read,
+               input_cache_write = excluded.input_cache_write, output_total = excluded.output_total,
+               reasoning_subset = excluded.reasoning_subset, raw_total = excluded.raw_total,
+               source_id = excluded.source_id, record_offset = excluded.record_offset,
+               quality_flags_json = excluded.quality_flags_json,
+               turn_id = COALESCE(excluded.turn_id, usage.turn_id),
+               cache_write_1h = excluded.cache_write_1h, speed = excluded.speed,
+               inference_geo = excluded.inference_geo",
+            params![
+                provider.as_str(),
+                u.request_key,
+                u.session_id,
+                u.agent_id,
+                u.timestamp_utc,
+                u.model,
+                to_i(u.input_uncached),
+                to_i(u.input_cache_read),
+                to_i(u.input_cache_write),
+                to_i(u.output_total),
+                to_i(u.reasoning_subset),
+                to_i(u.raw_total),
+                serde_json::to_value(u.source_mode)?.as_str().unwrap_or("delta"),
+                u.source_ref.source_id,
+                to_i(u.source_ref.record_offset),
+                serde_json::to_string(&flags)?,
+                u.turn_id,
+                to_i(u.cache_write_1h),
+                u.speed,
+                u.inference_geo,
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// Lists `*.jsonl` files under `root`, never following symlinks and never
+/// descending deeper than a fixed depth.
+pub fn discover(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(e) => e,
+            Err(e) if depth > 0 => {
+                let _ = e; // unreadable subdirectory: skip
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        };
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() {
+                continue;
+            }
+            let p = entry.path();
+            if ft.is_dir() && depth < MAX_DISCOVERY_DEPTH {
+                stack.push((p, depth + 1));
+            } else if ft.is_file() && is_log_file(&p) {
+                out.push(p);
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}

@@ -1,0 +1,16 @@
+[package]
+name = "agentdoctor-report"
+description = "Offline, redacted-by-default reports (HTML/JSON)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+agentdoctor-air.workspace = true
+agentdoctor-analysis.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

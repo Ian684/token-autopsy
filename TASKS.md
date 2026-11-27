@@ -1,0 +1,96 @@
+# TASKS
+
+Status: TODO / IN_PROGRESS / BLOCKED / VERIFIED / DEFERRED. VERIFIED requires reproducible evidence (command + result).
+I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
+
+## Phase 0 — Discovery
+
+| ID | Task | I/D/T/S | Acceptance | Status | Evidence / gap |
+|---|---|---|---|---|---|
+| P0-01 | Environment check | L/L/M/L | Versions in STATUS | VERIFIED | STATUS.md |
+| P0-02 | Install toolchain | L/H/M/M | `cargo`, `pnpm` work | VERIFIED | rustc 1.100.0, pnpm 12.23.0 (user approved) |
+| P0-03 | Tracking docs | L/L/H/L | STATUS/TASKS/DECISIONS/ROADMAP exist | VERIFIED | repo root |
+| P0-04 | Name collision check | L/L/L/H | docs/release/NAMING.md | TODO | Name is a single const `APP` in crates/cli |
+| P0-05 | Related work + feature matrix (try ccusage etc.) | H/M/L/H | docs/research/RELATED_WORK.md | IN_PROGRESS | ccusage 20.1.2 tried on real data; agentprof, agent-usage-analyzer and AgentPProf not yet checked |
+| P0-06 | Adapter capability notes | M/H/M/M | observed/partial/unavailable per capability | VERIFIED | docs/adapters/observed-formats-2026-11.md; `agentdoctor doctor --json` → capabilities |
+| P0-07 | Threat model | L/H/L/M | SECURITY.md | IN_PROGRESS | Draft table; no report channel yet |
+| P0-08 | Synthetic fixtures + hand-computed expected | M/H/H/M | fixtures/expected, README arithmetic | VERIFIED | `cargo test -p agentdoctor-store golden_totals_match_hand_computed` |
+
+## Phase 1 — Foundation
+
+| ID | Task | Acceptance | Status | Evidence / gap |
+|---|---|---|---|---|
+| P1-01 | Cargo workspace (air, adapters, store, cli) | `cargo build --workspace` | VERIFIED | Remaining crates (analysis, progress, …) are added when they get real code, not as empty shells |
+| P1-02 | AIR v1 types | round-trip, forward-compat, unknown enums | VERIFIED | `cargo test -p agentdoctor-air` (5 tests). **Gap:** JSON Schema file in `schemas/` not written yet |
+| P1-03 | SQLite store (WAL, migrations, cursor) | migrations idempotent, re-import adds nothing | VERIFIED | `file_database_persists_and_migrations_are_idempotent`, `reimport_adds_nothing` |
+| P1-04 | CLI demo/scan/sessions/usage/doctor, exit codes | CLI integration tests | VERIFIED | `cargo test -p agentdoctor --test cli` (4 tests) |
+| P1-05 | scripts/check + CI on 3 OSes | local pass; CI file present | IN_PROGRESS | check.ps1 exit 0 on Windows; CI has not run (not pushed) |
+| P1-06 | AIR JSON Schema + schema validation test | schemas validate all fixture events/usage; bad records rejected | VERIFIED | `schemas/air-v1.{event,usage}.schema.json`; `cargo test -p agentdoctor-adapters --test schema` (28 events, 11 usages, round trip) |
+| P1-07 | DB migration v1→v2 keeps rows | old v1 DB opens, upgrades, row preserved | VERIFIED | `v1_database_upgrades_without_losing_rows` |
+
+## Phase 2 — Ingestion
+
+| ID | Task | Acceptance | Status | Evidence / gap |
+|---|---|---|---|---|
+| P2-01 | Codex adapter (token_count, cumulative check, dedupe) | golden fixtures | VERIFIED | codex_normal / codex_edge golden |
+| P2-02 | Claude Code adapter (msg+request dedupe, stream update, sidechain) | golden fixtures | VERIFIED | claude_normal / claude_edge golden |
+| P2-03 | Incremental import (partial lines, rotation, copies) | split-write = full import; copies not double-counted | VERIFIED | `incremental_append_with_split_line_equals_full_import`, `copied_file_is_not_double_counted`, `truncated_or_replaced_file_resets_cursor_without_double_count` |
+| P2-04 | Privacy: no content in DB | DB byte scan finds no fixture content | VERIFIED | `private_content_is_not_stored` (with positive control) |
+| P2-05 | Oversized lines: make sure no usage is lost | real-data count of usage inside oversized lines = 0, or usage extracted | VERIFIED | Probe of the 4 real lines >8 MiB: Codex `compacted` ×2, Claude `user` ×2, none with usage. Limit raised to 32 MiB (ADR-0009); `oversized_line_is_skipped_and_following_lines_still_count` |
+| P2-06 | `watch` command (notify, pausable) | test: appended lines appear | TODO | |
+| P2-07 | E1 cross-check vs ccusage on the same data | written explanation of differences | VERIFIED | benchmarks/results/E1-ccusage-2026-11-27.md: Codex 47/47 days and Claude 14/14 closed days equal on every comparable field. Only remaining difference is Claude thinking (ccusage does not report it). User approved the download. |
+| P2-12 | Read `.jsonl.zst` compressed logs | golden totals equal for compressed, multi-frame, replaced and corrupt archives | VERIFIED | `compressed_archives_match_plain_and_are_not_reread`, `replaced_archive_is_reimported_without_double_count`, `corrupt_archive_fails_cleanly`; real data: 316 files, 0 failures, rescan 0.2 s |
+| P2-13 | Codex `archived_sessions` in default roots | default scan covers both folders | VERIFIED | E1 round 2 (manual run; no automated test because it depends on the home folder) |
+| P2-14 | Codex `token_usage_record` as primary source with pairing (ADR-0010) | fixture codex/records.jsonl hand-computed | VERIFIED | golden `codex_records`; E1 round 4 |
+| E1-02 | Scripted E1 cross-check (takes a log folder, prints differences only) | reproducible without private data in the repo | TODO | Currently a manual procedure in the E1 report |
+| P2-08 | Codex subagent / parent thread linkage | parent_session_id observed or inferred | TODO | `parent_thread_id` field seen 5× in real logs; location not yet confirmed |
+| P2-09 | Cost estimation (price table, decimal, effective date) | N/A when price is unknown | VERIFIED | Done as P3-07 (effective-date history still a gap) |
+| P2-11 | Request start time = earliest observed line (stream updates do not move it) | demo order A, B, subagent | VERIFIED | `flamegraph --demo --format text` order |
+| P2-10 | Remaining fixture scenarios: parallel requests, model switch mid-session, timezone offsets, Claude resume copies | golden | TODO | |
+
+## Phase 5 — P0 release (Web Studio)
+
+| ID | Task | Acceptance | Status | Evidence / gap |
+|---|---|---|---|---|
+| P5-01 | Local API `/api/v1` (health, capabilities, sessions + pagination, session detail, events, graph, usage + daily + cost, flamegraph, findings, explain, label, rescan) with typed errors | API tests; same numbers as CLI | VERIFIED | `cargo test -p agentdoctor-server` (6): golden totals, pagination, 404/400/405/409 |
+| P5-02 | Security: loopback, per-start token in fragment, Host/Origin, no CORS, CSP, no-store, GET side-effect free | tests for each | VERIFIED | SECURITY.md table; server tests |
+| P5-03 | Web Studio P0 pages: Overview, Sessions + replay + graph summary, Token Profiler (zoom, reconciliation), Waste Inspector (evidence, explain, labels), Data Health (capabilities, rescan) | every button works on demo data | VERIFIED (manual) | Browser check on 2026-11-27: navigation, zoom, label POST, explain, replay, rescan disabled in demo, no console errors, 375 px width without page scroll, en/zh-TW switch |
+| P5-04 | i18n en / zh-TW, light/dark, responsive, keyboard (focus rings, Enter on rows, ←/→ in replay), tables as chart alternatives, status not by colour alone | review | VERIFIED (manual) | |
+| P5-05 | UI embedded in binary; `agentdoctor dashboard [--demo] [--port]` | build without UI still works | VERIFIED | build.rs; NOT_BUILT notice |
+| P5-06 | Web checks in `scripts/check` + CI (frozen lockfile, typecheck, unit, build) | check.ps1 exit 0 | VERIFIED | 5 web unit tests |
+| P5-07 | Web lint (eslint) and automated E2E (Playwright) | in CI | TODO | Only manual browser verification so far |
+| P5-08 | Remaining P0 gates: install/uninstall docs, release binaries + checksums, demo GIF, three-OS CI run | §10 P0 gates | TODO | Needs push/release authorization; GIF needs recording |
+
+## Phase 4 — Diagnostics
+
+| ID | Task | Acceptance | Status | Evidence / gap |
+|---|---|---|---|---|
+| P4-01 | Salted fingerprints (target, result, error signature, edit/reverse, content) in both adapters | no content in DB; normalization keeps meaning and drops noise | VERIFIED | `fingerprint::tests` (10), `private_content_is_not_stored` still passes; ADR-0013 |
+| P4-02 | Rules R01–R06 with evidence, counter-evidence, confidence basis, severity, impact, limitations | schema per §6.3; abstain on missing data | VERIFIED | `diagnose.rs`; docs/algorithms/waste-rules.md |
+| P4-03 | `diagnose` CLI + local labels (`--mark`) + default hides low confidence | CLI test with demo findings and labels | VERIFIED | `diagnose_demo_finds_labeled_waste_and_marks_are_local` |
+| P4-04 | ≥40 synthetic scenarios with hard negatives, candidates, unknowns, holdout | labels fixed before first run | VERIFIED | 42 scenarios, `crates/bench/src/scenarios.rs` |
+| P4-05 | E2 detection vs naive baseline | precision ≥0.90 / recall ≥0.75 (high conf, holdout) | VERIFIED (synthetic only) | 1.00 / 1.00 vs naive 0.26 / 1.00; `cargo test -p agentdoctor-bench`; same-author caveat |
+| P4-06 | E5 ablation | each state check measured | VERIFIED (synthetic only) | benchmarks/results/E2-E5-synthetic.md |
+| P4-07a | Labelling rubric + tooling (`--explain` live log lines, blind stratified `--sample`, `--labels-report` with Wilson 95%, `--compare-db` Cohen's kappa) | workflow test end to end; shown content never stored | VERIFIED | docs/research/labeling-rubric.md (+ zh-TW); `labelling_workflow_explain_sample_report_and_agreement`, `wilson_and_kappa` |
+| P4-07b | Real-data precision (labelled sample, ≥10 judged per reported stratum) | `--labels-report` output committed without content | BLOCKED | Waiting for the user to label (rubric §3) |
+| P4-07c | Recall pass (sample sessions with no findings) | tooling + rubric section | TODO | Rubric §5 describes it; no tooling yet |
+| P4-07d | Second annotator | kappa reported | BLOCKED | Needs a second person |
+| P4-08 | Behaviour graph (petgraph nodes/edges with evidence IDs, state-cycle SCC candidates) | §6.2 graph + `graph` CLI (text/json/dot); invariants on all scenarios; linear-time build | VERIFIED | `cargo test -p agentdoctor-bench --test graph` (4), `graph_command_formats_and_cycles`; docs/algorithms/behavior-graph.md. Fixed a stack overflow by switching Tarjan → Kosaraju. Real run: 259 sessions in 0.3 s, 30 unlabelled cycles |
+| P4-11 | Use graph cycles as evidence inside findings (e.g. raise R04 confidence when a state cycle confirms it) | ablation shows a gain | TODO | |
+| P4-09 | E3 attribution study (session-only vs request/task/graph) | report | TODO | |
+| P4-10 | Codex edits made via exec scripts invisible to R01/R04 | documented capability gap | TODO | `doctor` capabilities should say so |
+
+## Phase 3 — Profiler
+
+| ID | Task | Acceptance | Status | Evidence / gap |
+|---|---|---|---|---|
+| P3-01 | Attribution tree session→turn→subagent→request | conservation at every node; root = direct sum; unknown kept apart | VERIFIED | `cargo test -p agentdoctor-analysis` (property test, 200 seeds × 6 metrics); docs/algorithms/attribution.md |
+| P3-02 | Turn attribution from observed boundaries | fixtures: Claude prompt u1, Codex t1, edges unattributed | VERIFIED | `turns_are_attributed_from_observed_boundaries` |
+| P3-03 | Flame graph SVG (no script, escaped, accessible) + text + json | hostile names escaped; DEMO banner; reconciliation passes | VERIFIED | `svg_escapes_hostile_names_and_has_no_script`, `flamegraph_demo_is_conserved_in_every_format`; visual check in the browser (docs/images/demo-flamegraph.svg) |
+| P3-04 | CLI drill-down: flamegraph per session = usage per session | equal for total / cache-read / output | VERIFIED | `flamegraph_session_drilldown_matches_usage` |
+| P3-05 | Task level above session (task→session) | needs task definition (Codex task_started vs user-defined task) | TODO | Spec lists task→turn→request; the current root is all sessions in the filter |
+| P3-06 | Timeline + wall time (interval union for parallel tools) | union ≤ sum and ≤ span, tested; RFC 3339 incl. offsets | VERIFIED | `timeline::tests` (500-case property test), `rfc3339_parsing` (cross-checked with Python), `agentdoctor timeline --demo` |
+| P3-07 | Cost estimate (versioned price table, exact decimal, N/A when unknown) | hand-computed prices; unknowns never priced; never shown as $0 | VERIFIED | `pricing::tests`, `usage_cost_with_user_price_table_and_date_filter`. Real data: closed-day Claude cost equal to ccusage 20.1.2 to the micro-dollar, per model (amount not recorded). Codex: N/A (no verified OpenAI prices; user can supply `--prices`). Gap: price history (effective dates) not modeled. |
+| P3-08 | `report --format html|json` (offline, redacted by default) | no real IDs/paths in export; no script; CSP; same totals as `usage` | VERIFIED | `report::tests`, `report_is_redacted_offline_and_consistent_with_usage`; visual check in browser (docs/images/demo-report.html) |
+| P3-09 | `--since/--until` UTC day filters | filter applied to usage, cost, report | VERIFIED | CLI tests; exit 2 on invalid date |
+| P3-10 | 5-minute/1-hour cache-write split, speed, region in AIR Usage (migration 4) | split validated against total; mismatch → unknown | VERIFIED | Real data: 5,321 of 5,374 Claude requests have 1-hour writes, so the split matters for cost |

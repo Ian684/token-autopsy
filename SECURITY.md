@@ -1,0 +1,25 @@
+# Security
+
+## Supported versions
+Pre-alpha. No version is supported yet.
+
+## Reporting
+There is no public channel yet. One will be set up before the first release (TASK P0-07).
+
+## Threat model (draft, 2026-11-27)
+
+| Asset | Threat | Current control | Status |
+|---|---|---|---|
+| User's logs (prompts, code, secrets) | Copied into the DB or exports | Adapters keep metadata only; `private_content_is_not_stored` test scans DB bytes | Implemented |
+| Files outside the log folders | Symlink / path traversal during scan | `discover` never follows symlinks, has a depth limit, and only reads `*.jsonl`; `ingest_file` refuses symlinks | Implemented, needs adversarial tests |
+| Host memory | JSON bomb / huge lines | 8 MiB line cap, oversized lines skipped and counted; streamed 4 MiB chunks | Implemented; nesting-depth limit relies on serde_json's default (128) |
+| Analyst trust | Malicious log text acting as instructions | Logs are parsed as data only; nothing is executed or evaluated | Implemented |
+| Accounting integrity | Double counting from duplicates, copies, restarts | Content-derived request keys; cursor and data committed in one transaction | Implemented and tested |
+| Hostile log keys | Unbounded diagnostic maps | Unknown-type keys truncated to 64 chars | Implemented |
+| Local DB | SQL injection | Parameterised queries only | Implemented |
+| Web Studio / API | Other local users or web pages reading data | Binds 127.0.0.1 only; a random 256-bit token per start, passed in the URL **fragment** (never sent to servers or logs) and required as `Authorization: Bearer`; the token is not accepted in the query string | Implemented; `token_is_required_and_checked` |
+| Web Studio / API | DNS rebinding, cross-site requests (CSRF) | Host must be the loopback address and port; a foreign `Origin` → 403; no CORS headers ever; writes need the bearer token, which no cross-site page can attach | Implemented; `host_and_origin_checks_block_rebinding_and_cross_site`, form-POST test |
+| Web Studio | XSS | React escapes text; no `dangerouslySetInnerHTML`; CSP `default-src 'none'; script-src 'self'`; no inline scripts; no external resources; `frame-ancestors 'none'` | Implemented; `security_headers_on_everything` |
+| Web Studio | Sensitive content on screen | Only "Show original log lines" reads content, live from the user's own files and never stored; API responses are `no-store` | Implemented |
+| Web Studio | Side effects via GET | GET never writes; the only writes are POST label and POST rescan of already-authorized folders (refused in demo) | Implemented; tests |
+| Future exports | Secret leakage, CSV formula injection | Planned: aggregate by default, preview, redaction | Not started |

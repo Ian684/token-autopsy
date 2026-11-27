@@ -1,0 +1,136 @@
+import { useMemo, useState } from "react";
+import type { FlameResponse, Frame } from "../api";
+import { Status, filtersOf, navigate, useApp, useAsync, useLoc } from "../app";
+import { fmtInt, layoutIcicle, pct } from "../format";
+
+const METRICS = ["total", "input", "input_uncached", "cache_read", "cache_write", "output"] as const;
+const KIND_WORD: Record<Frame["kind"], string> = { root: "all", session: "session", turn: "turn", unattributed: "unattributed", agent: "subagent", request: "request" };
+
+export function Profiler() {
+  const { api, t } = useApp();
+  const loc = useLoc();
+  const f = { ...filtersOf(loc), session: loc.params.get("session") ?? undefined };
+  const metric = loc.params.get("metric") ?? "total";
+  const a = useAsync(() => api.flamegraph({ ...f, metric }), [f.agent, f.since, f.until, f.session, metric]);
+  return (
+    <>
+      <h1>{t("nav_profiler")}</h1>
+      <div className="toolbar">
+        <label className="small">
+          {t("metric")}{" "}
+          <select value={metric} onChange={(e) => navigate("/profiler", { metric: e.target.value, session: f.session ?? null })}>
+            {METRICS.map((m) => <option key={m} value={m}>{t(`m_${m}` as const)}</option>)}
+          </select>
+        </label>
+        {f.session && (
+          <button className="btn" onClick={() => navigate("/profiler", { metric, session: null })}>
+            ✕ <span className="mono">{f.session}</span>
+          </button>
+        )}
+      </div>
+      <Status a={a}>{(d) => <Flame d={d} />}</Status>
+    </>
+  );
+}
+
+function Flame({ d }: { d: FlameResponse }) {
+  const { t, locale } = useApp();
+  const [path, setPath] = useState<number[]>([]);
+  const [hover, setHover] = useState<Frame | null>(null);
+  // Zoom root follows the path of child indexes from the tree root.
+  const zoom = useMemo(() => {
+    let n: Frame = d.tree;
+    const trail: Frame[] = [n];
+    for (const i of path) {
+      const c = n.children?.[i];
+      if (!c) break;
+      n = c;
+      trail.push(n);
+    }
+    return { node: n, trail };
+  }, [d.tree, path]);
+  const placed = useMemo(() => layoutIcicle(zoom.node, 0.002), [zoom.node]);
+  const depth = Math.max(1, ...placed.map((p) => p.depth + 1));
+  const total = d.tree.value;
+  const rec = d.reconciliation;
+  const label = (f: Frame) => `${KIND_WORD[f.kind]}: ${f.name} (${fmtInt(f.value, locale)})`;
+  const zoomInto = (target: Frame) => {
+    // Find the index path from the current zoom node to target.
+    const find = (n: Frame, acc: number[]): number[] | null => {
+      if (n === target) return acc;
+      for (const [i, c] of (n.children ?? []).entries()) {
+        const r = find(c, [...acc, i]);
+        if (r) return r;
+      }
+      return null;
+    };
+    const rel = find(zoom.node, []);
+    if (rel && target.children?.length) setPath([...path, ...rel]);
+  };
+  if (total === 0 && rec.tree_unknown_requests === 0) return <p className="muted">{t("noData")}</p>;
+  return (
+    <>
+      <section className="card">
+        <nav className="crumbs" aria-label="Zoom path">
+          {zoom.trail.map((f, i) => (
+            <span key={i}>
+              {i > 0 && "› "}
+              <button onClick={() => setPath(path.slice(0, i))} aria-current={i === zoom.trail.length - 1 ? "location" : undefined}>
+                {KIND_WORD[f.kind]} {f.name}
+              </button>
+            </span>
+          ))}
+        </nav>
+        <p className="muted small">{t("zoom_hint")} {d.metric_label}.</p>
+        <div className="icicle" style={{ height: depth * 24 }} role="group" aria-label={d.metric_label}>
+          {placed.map((p, i) => (
+            <button
+              key={i}
+              className={`${p.node.kind === "unattributed" ? "unattributed" : ""}`}
+              style={{ left: `${p.x * 100}%`, width: `calc(${p.w * 100}% - 1px)`, top: p.depth * 24, background: `var(--f-${p.node.kind})` }}
+              title={`${label(p.node)} · ${pct(p.node.value, total)} · ${t("self")} ${fmtInt(p.node.self_value, locale)} · ${t("col_requests")} ${p.node.requests} · ${t("rec_unknown")} ${p.node.unknown_requests}`}
+              onClick={() => zoomInto(p.node)}
+              onMouseEnter={() => setHover(p.node)}
+              onFocus={() => setHover(p.node)}
+            >
+              {p.w > 0.04 ? label(p.node) : ""}
+            </button>
+          ))}
+        </div>
+        <p className="small" aria-live="polite">
+          {hover ? `${label(hover)} · ${pct(hover.value, total)} · ${t("col_requests")} ${hover.requests} · ${t("rec_unknown")} ${hover.unknown_requests}` : " "}
+        </p>
+      </section>
+      <div className="split" style={{ gridTemplateColumns: "1fr 1fr" }}>
+        <section className="card">
+          <h2>{t("reconciliation")}</h2>
+          <table>
+            <tbody>
+              <tr><td>{t("rec_tree")}</td><td className="n">{fmtInt(rec.tree_known, locale)}</td></tr>
+              <tr><td>{t("rec_direct")}</td><td className="n">{fmtInt(rec.direct_known, locale)}</td></tr>
+              <tr><td>{t("rec_unknown")}</td><td className="n">{rec.tree_unknown_requests} / {rec.direct_unknown_requests}</td></tr>
+              <tr><td>{t("rec_unattributed")}</td><td className="n">{fmtInt(rec.unattributed_known, locale)}</td></tr>
+              <tr><td>{t("rec_conserved")}</td><td className="n">{rec.conserved ? `✓ ${t("yes")}` : `✗ ${t("no")}`}</td></tr>
+            </tbody>
+          </table>
+        </section>
+        <section className="card scroll">
+          <h2>{zoom.node.name}</h2>
+          <table>
+            <thead><tr><th>{t("frame")}</th><th className="n">{t("inclusive")}</th><th className="n">{t("share")}</th><th className="n">{t("rec_unknown")}</th></tr></thead>
+            <tbody>
+              {(zoom.node.children ?? []).map((c, i) => (
+                <tr key={i} className={c.children?.length ? "click" : undefined} onClick={() => c.children?.length && setPath([...path, i])}>
+                  <td><span className="small muted">{KIND_WORD[c.kind]}</span> {c.name}</td>
+                  <td className="n">{fmtInt(c.value, locale)}</td>
+                  <td className="n">{pct(c.value, total)}</td>
+                  <td className="n">{c.unknown_requests}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      </div>
+    </>
+  );
+}

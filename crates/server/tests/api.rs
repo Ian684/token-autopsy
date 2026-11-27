@@ -1,0 +1,300 @@
+//! API security and consistency tests (in-process, no network).
+
+use std::path::Path;
+
+use agentdoctor_air::Provider;
+use agentdoctor_analysis::pricing::PriceTable;
+use agentdoctor_server::{AppState, router};
+use agentdoctor_store::Store;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use serde_json::Value;
+use tower::ServiceExt;
+
+const TOKEN: &str = "test-token-0123456789";
+const PORT: u16 = 47123;
+
+fn app(demo: bool) -> axum::Router {
+    let mut store = Store::open_in_memory().unwrap();
+    let fx = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic");
+    for (p, f) in [
+        (Provider::Codex, "codex/normal.jsonl"),
+        (Provider::ClaudeCode, "claude/normal.jsonl"),
+        (Provider::ClaudeCode, "claude/waste.jsonl"),
+    ] {
+        store.ingest_file(p, &fx.join(f)).unwrap();
+    }
+    router(AppState::new(
+        store,
+        TOKEN.into(),
+        PORT,
+        demo,
+        PriceTable::builtin(),
+        "test",
+    ))
+}
+
+fn req(method: &str, uri: &str) -> axum::http::request::Builder {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::HOST, format!("127.0.0.1:{PORT}"))
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+}
+
+async fn send(app: &axum::Router, r: Request<Body>) -> (StatusCode, axum::http::HeaderMap, Value) {
+    let res = app.clone().oneshot(r).await.unwrap();
+    let status = res.status();
+    let headers = res.headers().clone();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let v = serde_json::from_slice(&bytes)
+        .unwrap_or(Value::String(String::from_utf8_lossy(&bytes).into()));
+    (status, headers, v)
+}
+
+async fn get_json(app: &axum::Router, uri: &str) -> Value {
+    let (s, _, v) = send(app, req("GET", uri).body(Body::empty()).unwrap()).await;
+    assert_eq!(s, StatusCode::OK, "{uri}: {v}");
+    v
+}
+
+#[tokio::test]
+async fn token_is_required_and_checked() {
+    let a = app(true);
+    let no_token = Request::get("/api/v1/health")
+        .header(header::HOST, format!("127.0.0.1:{PORT}"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(send(&a, no_token).await.0, StatusCode::UNAUTHORIZED);
+    let wrong = Request::get("/api/v1/health")
+        .header(header::HOST, format!("127.0.0.1:{PORT}"))
+        .header(header::AUTHORIZATION, "Bearer nope")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(send(&a, wrong).await.0, StatusCode::UNAUTHORIZED);
+    // Token in the query string is not accepted.
+    let in_query = Request::get(format!("/api/v1/health?token={TOKEN}"))
+        .header(header::HOST, format!("127.0.0.1:{PORT}"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(send(&a, in_query).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(get_json(&a, "/api/v1/health").await["data"], "DEMO");
+}
+
+#[tokio::test]
+async fn host_and_origin_checks_block_rebinding_and_cross_site() {
+    let a = app(true);
+    for host in [
+        "evil.example:47123",
+        "127.0.0.1:1",
+        "localhost",
+        "127.0.0.1.nip.io:47123",
+    ] {
+        let r = req("GET", "/api/v1/health")
+            .header(header::HOST, host)
+            .body(Body::empty())
+            .unwrap();
+        // The builder appends a second Host; build a clean request instead.
+        let mut r = r;
+        r.headers_mut().insert(header::HOST, host.parse().unwrap());
+        assert_eq!(send(&a, r).await.0, StatusCode::FORBIDDEN, "{host}");
+    }
+    let evil = req("GET", "/api/v1/health")
+        .header(header::ORIGIN, "https://evil.example")
+        .body(Body::empty())
+        .unwrap();
+    let (s, h, _) = send(&a, evil).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert!(h.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+    let same = req("GET", "/api/v1/health")
+        .header(header::ORIGIN, format!("http://localhost:{PORT}"))
+        .body(Body::empty())
+        .unwrap();
+    let (s, h, _) = send(&a, same).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(
+        h.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none(),
+        "never any CORS header"
+    );
+    // Static UI also requires a loopback Host (rebinding protection for the page itself).
+    let mut page = Request::get("/").body(Body::empty()).unwrap();
+    page.headers_mut()
+        .insert(header::HOST, "evil.example".parse().unwrap());
+    assert_eq!(send(&a, page).await.0, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn security_headers_on_everything() {
+    let a = app(true);
+    let (_, h, _) = send(
+        &a,
+        req("GET", "/api/v1/health").body(Body::empty()).unwrap(),
+    )
+    .await;
+    let csp = h
+        .get(header::CONTENT_SECURITY_POLICY)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(
+        csp.contains("default-src 'none'")
+            && csp.contains("script-src 'self'")
+            && csp.contains("frame-ancestors 'none'")
+    );
+    assert_eq!(h.get(header::X_CONTENT_TYPE_OPTIONS).unwrap(), "nosniff");
+    assert_eq!(h.get(header::CACHE_CONTROL).unwrap(), "no-store");
+    let page = Request::get("/")
+        .header(header::HOST, format!("localhost:{PORT}"))
+        .body(Body::empty())
+        .unwrap();
+    let (s, h, _) = send(&a, page).await;
+    assert_eq!(s, StatusCode::OK, "index or the not-built notice");
+    assert!(h.get(header::CONTENT_SECURITY_POLICY).is_some());
+    let (s, _, _) = send(&a, req("GET", "/api/v1/nope").body(Body::empty()).unwrap()).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn numbers_match_the_golden_totals() {
+    let a = app(false);
+    let u = get_json(&a, "/api/v1/usage?agent=claude&session=syn-claude-0001").await;
+    assert_eq!(u["data"], "local");
+    assert_eq!(u["usage"]["total"]["known"], 15885);
+    let c = get_json(&a, "/api/v1/usage?agent=codex").await;
+    assert_eq!(c["usage"]["total"]["known"], 3850);
+    assert_eq!(
+        c["cost"]["coverage"], "none",
+        "no verified prices for synthetic models"
+    );
+    let f = get_json(
+        &a,
+        "/api/v1/flamegraph?session=syn-claude-0001&metric=output",
+    )
+    .await;
+    assert_eq!(f["reconciliation"]["conserved"], true);
+    assert_eq!(f["reconciliation"]["tree_known"], 550);
+    let d = get_json(&a, "/api/v1/usage?since=2026-11-03&until=2026-11-03").await;
+    assert_eq!(d["daily"].as_array().unwrap().len(), 1);
+    let (s, _, _) = send(
+        &a,
+        req("GET", "/api/v1/usage?since=2026-13-40")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _, _) = send(
+        &a,
+        req("GET", "/api/v1/usage?agent=gemini")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn sessions_events_pagination_and_detail() {
+    let a = app(true);
+    let s = get_json(&a, "/api/v1/sessions?limit=2").await;
+    assert_eq!(s["items"].as_array().unwrap().len(), 2);
+    let total = s["total"].as_u64().unwrap();
+    assert!(total >= 4);
+    let next = s["next_cursor"].as_str().unwrap().to_owned();
+    let s2 = get_json(&a, &format!("/api/v1/sessions?limit=2&cursor={next}")).await;
+    assert_ne!(s["items"][0]["session_id"], s2["items"][0]["session_id"]);
+    let q = get_json(&a, "/api/v1/sessions?q=storm").await;
+    assert_eq!(q["total"], 1);
+    let d = get_json(&a, "/api/v1/sessions/syn-codex-0001").await;
+    assert_eq!(d["session"]["usage"]["total"]["known"], 3850);
+    assert_eq!(d["timeline"]["paired_tools"], 2);
+    let e = get_json(&a, "/api/v1/sessions/syn-codex-0001/events?limit=5").await;
+    assert_eq!(e["items"].as_array().unwrap().len(), 5);
+    assert!(
+        e["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| x.get("payload").is_none()),
+        "no raw payload"
+    );
+    let (st, _, _) = send(
+        &a,
+        req("GET", "/api/v1/sessions/nope")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let g = get_json(&a, "/api/v1/sessions/mix_oscillation_and_repeat_read/graph").await;
+    assert_eq!(g["summary"]["cycles"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn findings_labels_explain_and_scan() {
+    let a = app(true);
+    let f = get_json(&a, "/api/v1/findings?min_confidence=high").await;
+    let items = f["items"].as_array().unwrap();
+    assert_eq!(items.len(), 5);
+    let id = items[0]["finding_id"].as_str().unwrap().to_owned();
+    let body = |l: &str| Body::from(format!("{{\"label\":\"{l}\"}}"));
+    let post = |uri: &str, b: Body| {
+        req("POST", uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(b)
+            .unwrap()
+    };
+    let (s, _, v) = send(
+        &a,
+        post(&format!("/api/v1/findings/{id}/feedback"), body("accept")),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let f2 = get_json(&a, "/api/v1/findings?min_confidence=high").await;
+    assert!(
+        f2["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["finding_id"] == id && x["feedback"] == "accept")
+    );
+    assert_eq!(
+        send(
+            &a,
+            post(&format!("/api/v1/findings/{id}/feedback"), body("maybe"))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        send(&a, post("/api/v1/findings/0000/feedback", body("accept")))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    // A form-encoded cross-site POST is rejected (no JSON, no token anyway).
+    let form = Request::post(format!("/api/v1/findings/{id}/feedback"))
+        .header(header::HOST, format!("127.0.0.1:{PORT}"))
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("label=accept"))
+        .unwrap();
+    assert_eq!(send(&a, form).await.0, StatusCode::UNAUTHORIZED);
+    // GET on a write endpoint is not allowed.
+    assert_eq!(
+        send(&a, req("GET", "/api/v1/scan").body(Body::empty()).unwrap())
+            .await
+            .0,
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+    // Demo data cannot be rescanned.
+    assert_eq!(
+        send(&a, req("POST", "/api/v1/scan").body(Body::empty()).unwrap())
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let e = get_json(&a, &format!("/api/v1/findings/{id}/explain")).await;
+    assert!(!e["events"].as_array().unwrap().is_empty());
+}

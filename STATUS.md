@@ -1,0 +1,83 @@
+# STATUS
+
+_Last updated: 2026-11-27_
+
+## Current phase
+Phase 5 (P0 release) is IN_PROGRESS: the Web Studio and API are done; lint/E2E and release packaging remain. Phase 4 Diagnostics is also IN_PROGRESS. Rules R01–R06, fingerprints, `diagnose`, labelling tools, the synthetic E2/E5 and the behaviour graph are done. Remaining: E3 (P4-09), graph-backed evidence (P4-11), and real-data labels (P4-07b, BLOCKED on the user). Phase 3 has only the task level (P3-05) left. Open items from earlier phases: P0-04 naming, P0-05 related work, P2-06 watch, P2-07 ccusage cross-check.
+
+## Update 2026-11-27 (eighth round): Phase 5 Web Studio
+- `agentdoctor dashboard [--demo]`: loopback API (axum) plus an embedded React Web Studio with Overview, Sessions/replay, Token Profiler, Waste Inspector and Data Health; en / zh-TW, light/dark, responsive.
+- Security implemented and tested: token in the URL fragment, Host/Origin checks, no CORS, CSP, no-store.
+- CLI and API share one service module, so their numbers are identical (tested).
+- Verified by hand in the browser: every page, labelling, explain, replay, 375 px width, no console errors.
+- `scripts/check.ps1` → exit 0: web typecheck/test/build plus Rust fmt, clippy and 75 tests.
+- Not done: eslint, automated E2E, release packaging (needs authorization).
+
+## Update 2026-11-27 (seventh round): behaviour graph
+- `agentdoctor graph`: tool calls, requests, file versions, error clusters, user messages, compactions. Observed and inferred edges each carry evidence event IDs. State cycles come from iterative SCC.
+- Bug found by the large-session test: a recursive SCC overflowed the stack, fixed by switching to Kosaraju.
+- Real run: 259 sessions / 16,562 calls in 0.3 s; 30 cycles in 18 sessions (unlabelled).
+- `scripts/check.ps1` → exit 0; 69 tests.
+
+## Update 2026-11-27 (sixth round): labelling rubric and tools
+- Rubric: docs/research/labeling-rubric.md (+ zh-TW).
+- `diagnose --explain ID` shows the original log lines behind a finding, including events in between. They are read live and never stored.
+- `--sample N --seed S --blind` draws a reproducible stratified sample of unlabelled findings and hides confidence.
+- `--labels-report` reports precision per rule × confidence with a Wilson 95% interval; `--compare-db` adds a second annotator's Cohen's kappa.
+- `scripts/check.ps1` → exit 0; 64 tests.
+- BLOCKED: real labels (user), second annotator (another person).
+
+## Update 2026-11-27 (fifth round): Phase 4 diagnostics
+- Salted fingerprints in both adapters (DB migration 5: salt + local labels table).
+- Rules R01–R06 with evidence, counter-evidence and confidence basis; `agentdoctor diagnose` (labels via `--mark`). The demo now includes 3 labelled waste scenarios.
+- 42-scenario synthetic benchmark through the full pipeline. State-aware high-confidence P/R 1.00/1.00 vs naive 0.26/1.00; E5 ablation measured. **Same-author caveat:** no real-data accuracy yet.
+- Real smoke run: 13 high, 34 medium, 135 low findings. This led to the `shell_command` mapping fix and to hiding low confidence by default; thresholds unchanged.
+- `scripts/check.ps1` → exit 0; 62 tests.
+
+## Update 2026-11-27 (fourth round): Phase 3 timeline, cost, report
+- `timeline`: RFC 3339 parser (offsets, leap days; cross-checked with Python), tool spans paired by call ID, wall time as an interval union, idle gaps.
+- `usage --cost`: verified Claude price table, exact femto-USD sums, N/A rules, user price files. Closed-day Claude cost equals ccusage per model. 5-minute/1-hour cache-write split, speed and region added to AIR Usage (DB migration 4).
+- `report`: offline HTML/JSON, redacted by default, CSP and no script; same totals as `usage`.
+- `--since/--until` day filters.
+- `scripts/check.ps1` → exit 0; 51 tests.
+- Phase 3 remaining: task level above session (P3-05). Next phase: 4 (behavior graph, R01–R06).
+
+## Update 2026-11-27 (third round): E1 cross-check vs ccusage
+- With the user's approval, ccusage 20.1.2 was installed in an isolated scratch folder and run offline with telemetry disabled.
+- The comparison found three real gaps in agentdoctor, all fixed and tested: compressed `.jsonl.zst` logs (281 of 316 Codex files), the `archived_sessions` folder, and record-only Codex requests (`token_usage_record`, ADR-0010).
+- Final result: Codex 47/47 days and Claude 14/14 closed days are equal on every comparable field. Report: benchmarks/results/E1-ccusage-2026-11-27.md (no absolute user totals stored).
+- DB schema v3 (`import_cursors.complete`).
+
+## Update 2026-11-27 (second round)
+- P2-05: the 4 real lines over 8 MiB contain no usage (Codex `compacted` ×2, Claude `user` ×2). Line limit raised to 32 MiB.
+- P1-06: AIR JSON Schemas in `schemas/`, validated against all fixture output.
+- P3: `agentdoctor flamegraph`, with conservation enforced before printing. DB migration 2 (`usage.turn_id`), with a v1→v2 upgrade test.
+- `scripts/check.ps1` → exit 0; 34 tests (air 5, adapters 3+2, analysis 5, store 11, cli 2+6).
+
+## Last runnable version
+Workspace `0.0.1`, uncommitted (git initialized, no commits by policy).
+- `cargo build --release -p agentdoctor` → `target/release/agentdoctor.exe`
+- `agentdoctor demo` → synthetic analysis in ~130 ms (Windows, release build).
+
+## Verification (2026-11-27, Windows 11, rustc 1.100.0)
+| Command | Result |
+|---|---|
+| `scripts/check.ps1` (fmt --check, clippy -D warnings, test --workspace) | exit 0; 22 tests passed (air 5, adapters 3, store 8, cli 2+4) |
+| `agentdoctor demo` | totals equal the hand-computed fixtures/expected (19,845 known + 2 unknown) |
+| Robustness scan of the user's real logs into a throwaway DB (aggregates only, DB deleted) | Codex: 34 files / 328 MB / 1.3 s, 4241 requests, 0 failures, 0 corrupt, 0 unknown kinds, 40 repeated emissions removed, 2 oversized lines. Claude Code: 9 files / 177 MB / 0.8 s, 1998 requests, 3049 duplicate lines removed, 1 stream update, 0 failures, 2 oversized lines. Codex rescan 0.11 s, nothing added. |
+
+This is not a benchmark. The machine spec was not recorded, and the E8 gates need the reference machine.
+
+## Toolchain (installed 2026-11-27 with the user's approval)
+rustup + Rust stable 1.100.0 (MSVC), Node 26.13.1, npm 11.20.0, pnpm 12.23.0 (winget). MSVC linker from VS 18 Community.
+
+## Blockers / open
+- B-002 (resolved, partial): the user allowed schema-only reading of local logs. The semantics were derived from counts only (docs/adapters/observed-formats-2026-11.md). Real logs must still never enter fixtures.
+- B-003: name collision check and trademark not done. LICENSE = Apache-2.0 (user approved). The text was copied from serde's LICENSE-APACHE in the local cargo registry. It has the full terms but omits the appendix.
+- CI on macOS/Linux has not run (nothing pushed, by policy).
+
+## Next step
+1. P4-07b: the user labels a sample of real findings following docs/research/labeling-rubric.md, then `diagnose --labels-report`.
+2. P5-07 eslint + Playwright E2E; P5-08 release packaging (needs authorization to push/release).
+3. P4-09 E3 attribution study; P4-11 graph-backed evidence; then Phase 6 (progress / acceptance).
+3. Earlier note — Phase 4: behavior graph and rules R01–R06 with synthetic positive / negative / unknown cases.
