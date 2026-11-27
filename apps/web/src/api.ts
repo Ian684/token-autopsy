@@ -148,6 +148,78 @@ export type Capabilities = {
   network: string;
 };
 
+export type ProgressPoint = {
+  at: string | null;
+  check_id: string;
+  passed: boolean | null;
+  provenance: "observed" | "runner" | "manual";
+  lower: number;
+  upper: number;
+  regression: boolean;
+  evidence: string;
+};
+export type ProgressSeries = {
+  spec_id: string;
+  total_weight: number;
+  points: ProgressPoint[];
+  final_lower: number;
+  final_upper: number;
+  accepted_at: string | null;
+  regressions: number;
+  flaky_suspects: string[];
+};
+export type Stall = {
+  from: string | null;
+  to: string | null;
+  lower: number;
+  upper: number;
+  observations: number;
+  tokens: number;
+  requests: number;
+  confidence_level: "low" | "medium";
+  counterevidence: string[];
+};
+export type ProgressResponse = {
+  data: DataLabel;
+  spec_id: string;
+  definition: string;
+  note: string;
+  spec: { task_id: string; checks: { check_id: string; description: string; weight: number; required: boolean; observe: { command: string } | null }[] };
+  observed: null | {
+    session: string;
+    series: ProgressSeries;
+    tokens: { tokens_to_acceptance: number | null; requests_to_acceptance: number | null; tokens_total: number; unknown_requests_total: number };
+    stalls: Stall[];
+    checks_without_observe: string[];
+  };
+  runner: ProgressSeries;
+  manual: ProgressSeries;
+};
+export type PromptIssue = {
+  kind: string;
+  lines: number[];
+  excerpt: string[];
+  similarity: number | null;
+  confidence_level: "low" | "medium" | "high";
+  counterevidence: string[];
+  recommendation: string;
+};
+export type PromptAuditResponse = {
+  data: DataLabel;
+  audit: {
+    bytes: number;
+    lines: number;
+    words: number;
+    estimated_tokens: number;
+    sections: { heading: string; line: number; lines: number; estimated_tokens: number }[];
+    issues: PromptIssue[];
+    removable_lines: number[];
+    removable_estimated_tokens: number;
+    limitations: string[];
+  };
+  compacted_preview: string;
+};
+
 const KEY = "agentdoctor.token";
 
 /** Reads #token=… once, keeps it for this tab, and clears it from the URL. */
@@ -211,6 +283,9 @@ export function client(token: string) {
     explain: (id: string) => call<ExplainResponse>(`/findings/${encodeURIComponent(id)}/explain`),
     label: (id: string, label: string) =>
       call<{ label: string }>(`/findings/${encodeURIComponent(id)}/feedback`, { method: "POST", body: JSON.stringify({ label }) }),
+    specs: () => call<{ data: DataLabel; items: { spec_id: string; task_id: string; version: string }[] }>("/progress/specs"),
+    progress: (spec: string, session?: string | null) => call<ProgressResponse>(`/progress/${encodeURIComponent(spec)}${qs({ session })}`),
+    promptAudit: (text: string) => call<PromptAuditResponse>("/prompt/audit", { method: "POST", body: JSON.stringify({ text }) }),
     rescan: () => call<{ files: number; failures: number; report: { usage_inserted: number; events_inserted: number } }>("/scan", { method: "POST" }),
   };
 }

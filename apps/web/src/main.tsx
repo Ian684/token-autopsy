@@ -8,6 +8,8 @@ import { Sessions, SessionDetail } from "./pages/Sessions";
 import { Profiler } from "./pages/Profiler";
 import { Waste } from "./pages/Waste";
 import { Health } from "./pages/Health";
+import { Progress } from "./pages/Progress";
+import { Prompt } from "./pages/Prompt";
 import "./styles.css";
 
 type Theme = "auto" | "light" | "dark";
@@ -16,6 +18,8 @@ const PAGES = [
   ["/sessions", "nav_sessions"],
   ["/profiler", "nav_profiler"],
   ["/waste", "nav_waste"],
+  ["/progress", "nav_progress"],
+  ["/prompt", "nav_prompt"],
   ["/health", "nav_health"],
 ] as const;
 
@@ -32,6 +36,8 @@ function Shell(props: { lang: Lang; setLang: (l: Lang) => void; theme: Theme; se
       case "/profiler": return <Profiler />;
       case "/waste": return <Waste />;
       case "/health": return <Health />;
+      case "/progress": return <Progress />;
+      case "/prompt": return <Prompt />;
       default: return <Overview />;
     }
   })();

@@ -232,6 +232,45 @@ async fn sessions_events_pagination_and_detail() {
 }
 
 #[tokio::test]
+async fn progress_and_prompt_audit_endpoints() {
+    let a = app(true);
+    let specs = get_json(&a, "/api/v1/progress/specs").await;
+    assert_eq!(specs["items"].as_array().unwrap().len(), 0);
+    let (s, _, _) = send(
+        &a,
+        req("GET", "/api/v1/progress/nope@1")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let body = serde_json::json!({ "text": "# R\n- Always run the full test suite before you commit.\n- Always run the full test suite before you commit.\n" });
+    let (s, _, v) = send(
+        &a,
+        req("POST", "/api/v1/prompt/audit")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["audit"]["removable_lines"], serde_json::json!([3]));
+    assert_eq!(v["compacted_preview"].as_str().unwrap().lines().count(), 2);
+    // The endpoint takes text only; a path is just text, never opened.
+    let path = serde_json::json!({ "text": "C:\\Windows\\win.ini" });
+    let (s, _, v) = send(
+        &a,
+        req("POST", "/api/v1/prompt/audit")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(path.to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["audit"]["lines"], 1);
+}
+
+#[tokio::test]
 async fn findings_labels_explain_and_scan() {
     let a = app(true);
     let f = get_json(&a, "/api/v1/findings?min_confidence=high").await;

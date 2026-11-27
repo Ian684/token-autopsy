@@ -567,6 +567,67 @@ async fn rescan(State(st): State<AppState>) -> ApiResult {
     Ok(Json(v))
 }
 
+async fn progress_specs(State(st): State<AppState>) -> ApiResult {
+    let label = st.label();
+    let v = with_store(&st, move |s| {
+        let items: Vec<Value> = s
+            .specs()?
+            .into_iter()
+            .map(|(id, task, version, _)| json!({ "spec_id": id, "task_id": task, "version": version }))
+            .collect();
+        Ok(json!({ "data": label, "items": items }))
+    })
+    .await?;
+    Ok(Json(v))
+}
+
+async fn progress(
+    State(st): State<AppState>,
+    Path(spec): Path<String>,
+    Query(q): Query<Q>,
+) -> ApiResult {
+    let label = st.label();
+    let session = q.session.clone().filter(|s| !s.is_empty());
+    let v = with_store(&st, move |s| {
+        let mut v = service::progress_report(s, &spec, session.as_deref())?;
+        v["data"] = json!(label);
+        Ok(v)
+    })
+    .await
+    .map_err(|e| {
+        if e.2.starts_with("no acceptance spec") || e.2.starts_with("no events") {
+            ApiError(StatusCode::NOT_FOUND, "not_found", e.2)
+        } else {
+            e
+        }
+    })?;
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+struct AuditBody {
+    text: String,
+}
+
+/// Audits pasted text only. The API never opens files by path.
+async fn prompt_audit(State(st): State<AppState>, Json(b): Json<AuditBody>) -> ApiResult {
+    use agentdoctor_analysis::prompt;
+    if b.text.len() > prompt::MAX_BYTES {
+        return Err(bad(format!("text larger than {} bytes", prompt::MAX_BYTES)));
+    }
+    let text = b.text;
+    let a = tokio::task::spawn_blocking(move || {
+        let a = prompt::audit(&text);
+        let preview = prompt::compacted(&text, &a.removable_lines);
+        (a, preview)
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+    Ok(Json(
+        json!({ "data": st.label(), "audit": a.0, "compacted_preview": a.1 }),
+    ))
+}
+
 // ---------- static UI ----------
 
 fn content_type(path: &str) -> &'static str {
@@ -645,7 +706,10 @@ pub fn router(state: AppState) -> Router {
         .route("/findings", get(findings))
         .route("/findings/{id}/explain", get(explain))
         .route("/findings/{id}/feedback", post(feedback))
-        .route("/scan", post(rescan));
+        .route("/scan", post(rescan))
+        .route("/progress/specs", get(progress_specs))
+        .route("/progress/{spec}", get(progress))
+        .route("/prompt/audit", post(prompt_audit));
     Router::new()
         .nest(API_PREFIX, api)
         .fallback(static_ui)

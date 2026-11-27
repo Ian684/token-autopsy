@@ -903,6 +903,16 @@ fn demo_store_keep() -> R<(Store, ImportReport, DemoDir)> {
         std::fs::write(&p, body)?;
         rep.merge(&store.ingest_file(*provider, &p)?);
     }
+    // A demo acceptance spec, so progress views have something to show.
+    let spec = agentdoctor_analysis::progress::AcceptanceSpec::parse(include_str!(
+        "../../../fixtures/synthetic/demo-spec.json"
+    ))?;
+    store.save_spec(
+        &spec.id(),
+        &spec.task_id,
+        &spec.version(),
+        &serde_json::to_string(&spec)?,
+    )?;
     Ok((store, rep, dir))
 }
 

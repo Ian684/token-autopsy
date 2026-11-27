@@ -1,0 +1,10 @@
+{
+  "schema": "agentdoctor-acceptance/1",
+  "task_id": "demo-fix-tests",
+  "source": "synthetic demo spec (fixtures/synthetic/demo-spec.json)",
+  "checks": [
+    {"check_id": "npm-test", "description": "npm test passes", "weight": 2, "required": true, "observe": {"command": "npm test"}},
+    {"check_id": "cargo-test", "description": "cargo test passes", "weight": 1, "required": true, "observe": {"command": "cargo test"}},
+    {"check_id": "review", "description": "a human reviewed the change", "weight": 1}
+  ]
+}

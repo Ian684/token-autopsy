@@ -58,7 +58,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P6-04 | R08 progress stall (candidate; abstains without observations) | unit tests | VERIFIED | `stall_needs_observations_and_spend` |
 | P6-05 | R07 Prompt Doctor `prompt audit` (size, sections, exact/near duplicates, conflict candidates, safety-rule exemption, preview) | read-only; CJK works | VERIFIED | `prompt::tests` (4), `prompt_audit_is_read_only_and_finds_issues`; dogfooded on AGENTS.md (clean) |
 | P6-06 | E4 proxy vs acceptance evidence | reproducible | VERIFIED (synthetic only) | benchmarks/results/E4-synthetic.md; gate test |
-| P6-07 | Web pages: Progress Inspector, Prompt Doctor | UI + E2E | TODO | |
+| P6-07 | Web pages: Progress Inspector (spec/session selection, step chart of lower/upper bounds, regressions, tokens-to-acceptance, R08 stalls) and Prompt Doctor (pasted text only, never file paths) | UI + E2E | VERIFIED | API: `/progress/specs`, `/progress/{spec}`, `POST /prompt/audit` (`progress_and_prompt_audit_endpoints`); 12 E2E tests incl. both pages; the demo includes a synthetic acceptance spec |
 | P6-08 | ≥12 reproducible real coding tasks with frozen specs and baselines (§9) | task repo | TODO | |
 
 ## Phase 5 — P0 release (Web Studio)

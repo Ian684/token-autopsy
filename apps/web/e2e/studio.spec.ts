@@ -42,6 +42,8 @@ test("every page loads without errors", async ({ page }) => {
     ["Token Profiler", "Token Profiler"],
     ["Waste Inspector", "Waste Inspector"],
     ["Data Health", "Data Health"],
+    ["Progress Inspector", "Progress Inspector"],
+    ["Prompt Doctor", "Prompt Doctor"],
     ["Overview", "Overview"],
   ]) {
     await page.getByRole("button", { name: nav, exact: true }).click();
@@ -105,10 +107,35 @@ test("data health: rescan is disabled for demo data", async ({ page }) => {
   await expect(page.getByText("none (no telemetry, no outbound requests)")).toBeVisible();
 });
 
+test("progress inspector: demo spec, observed failures, bounds", async ({ page }) => {
+  const problems = await open(page, "/progress");
+  await expect(page.getByLabel("Acceptance spec")).toHaveValue(/^demo-fix-tests@/);
+  await expect(page.getByText("Pick a session to match the agent's own runs.")).toBeVisible();
+  await page.getByLabel("Session (for the agent's own test runs)").selectOption("mix_storm_then_loop");
+  const observed = page.locator("section", { hasText: "Observed in the session" });
+  await expect(observed.getByText("0% – 50%").first()).toBeVisible();
+  await expect(observed.getByText("✗ fail")).toHaveCount(6);
+  await expect(page.getByText("not accepted").first()).toBeVisible();
+  await expect(page.locator("section", { hasText: "Trusted runner" }).getByText("No results in this stream.")).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("prompt doctor: audits pasted text without changing it", async ({ page }) => {
+  const problems = await open(page, "/prompt");
+  const doc = "# Rules\n- Always run the full test suite before you commit.\n- Always run the full test suite before you commit.\n";
+  await page.getByRole("textbox", { name: "Prompt Doctor" }).fill(doc);
+  await page.getByRole("button", { name: "Audit" }).click();
+  await expect(page.getByText("exact_duplicate")).toBeVisible();
+  await page.getByRole("button", { name: "Preview without exact duplicates" }).click();
+  await expect(page.locator("pre")).toHaveText("# Rules\n- Always run the full test suite before you commit.\n");
+  await expect(page.getByRole("textbox", { name: "Prompt Doctor" })).toHaveValue(doc);
+  expect(problems).toEqual([]);
+});
+
 test("no horizontal page scroll at phone width", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await open(page);
-  for (const path of ["/", "/sessions", "/profiler", "/waste?min=high", "/health"]) {
+  for (const path of ["/", "/sessions", "/profiler", "/waste?min=high", "/health", "/progress", "/prompt"]) {
     await page.goto(`${base}${path}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

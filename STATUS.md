@@ -5,6 +5,11 @@ _Last updated: 2026-11-27_
 ## Current phase
 Phase 5 (P0 release) is IN_PROGRESS: the Web Studio and API are done; lint/E2E and release packaging remain. Phase 4 Diagnostics is also IN_PROGRESS. Rules R01–R06, fingerprints, `diagnose`, labelling tools, the synthetic E2/E5 and the behaviour graph are done. Remaining: E3 (P4-09), graph-backed evidence (P4-11), and real-data labels (P4-07b, BLOCKED on the user). Phase 3 has only the task level (P3-05) left. Open items from earlier phases: P0-04 naming, P0-05 related work, P2-06 watch, P2-07 ccusage cross-check.
 
+## Update 2026-11-28 (eleventh round): Phase 6 web pages
+- Progress Inspector and Prompt Doctor pages in the Web Studio. The demo now includes an acceptance spec. The audit API accepts pasted text only and never opens file paths.
+- 12 Playwright E2E tests; full `scripts/check.ps1` → exit 0.
+- Phase 6 is done except P6-08 (≥12 real reproducible tasks).
+
 ## Update 2026-11-28 (tenth round): Phase 6 progress + R07/R08
 - `agentdoctor progress add-spec/specs/run/mark/show`: frozen acceptance specs and lower/upper bounds; observed, runner and manual streams kept separate; regressions; tokens-to-acceptance; R08 stalls.
 - `agentdoctor prompt audit FILE`: read-only R07 audit. AGENTS.md itself is clean.
