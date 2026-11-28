@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will follow [Semantic Versioning](https://semver.org/) once released.
+
+Nothing has been released yet. Everything below is in the `Unreleased` section and is built from source only.
+
+## [Unreleased]
+
+### Added
+- **Data management:** `data purge`, `data rebuild` and `data retention`, plus the settings API and a data management section on the Settings & Data Health page. A purge is always previewed; applying it needs the preview's token, so exactly the previewed rows are deleted. Log files are never touched (ADR-0023).
+- **Reports & Wrapped:** `wrapped --period week|month|all` with text, JSON, SVG and PNG output. The PNG/SVG share card holds aggregates only. `report --format csv` neutralizes cells that start with `= + - @`. New API endpoints `GET /api/v1/wrapped` and `GET /api/v1/reports` (always redacted), and a new Reports & Wrapped page (ADR-0022).
+- **Live Monitor:** `watch` and `dashboard --watch`. `GET /api/v1/stream` is SSE behind the bearer token, and it resumes from `Last-Event-ID`. The page shows active and idle sessions and non-blocking waste hints, and has a Pause button (ADR-0021).
+- **Optimizer:** rule-based StrategyPatches with protected lines; `optimize plan|apply|rollback|experiment`; `benchmark pareto`; an Optimization Lab page.
+- **Manual live import:** `benchmark register` and `benchmark import runs.json` measure sessions you ran yourself. Pre-registration is checked, and runs that were planned but not done stay in the denominator (ADR-0020).
+- **Agent Arena:** experiment manifests, a seeded interleaved schedule, and a free replay runner. Comparisons use Wilson and bootstrap CIs and give verdicts that cannot overclaim (ADR-0019).
+- **Progress:** frozen acceptance specs, lower/upper progress bounds, regressions, tokens-to-acceptance, R08 stalls, and the R07 prompt audit.
+- **Web Studio:** Overview, Sessions with replay, Token Profiler, Waste Inspector, Progress Inspector, Prompt Doctor, and Settings & Data Health, in English and Traditional Chinese.
+- **Diagnostics:** waste rules R01–R06 with evidence and counter-evidence, a behaviour graph with state cycles, and local labels.
+- **Profiler:** a token flame graph with conservation checks, timelines, a cost estimate from verified list prices, and redacted offline HTML/JSON reports.
+- **Ingestion:** incremental, idempotent import of Codex CLI and Claude Code logs, including `.jsonl.zst`, truncation, copies and stream duplicates. Unknown usage is counted, never shown as 0.
+
+### Security
+- Loopback only, with a random token per start, Host and Origin checks, a strict CSP and no CORS.
+- No telemetry and no network client. No LLM or API key is needed (a test gate enforces this).

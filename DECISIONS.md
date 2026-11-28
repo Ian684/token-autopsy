@@ -36,6 +36,15 @@ Goals: I med · D high · T high · S high (numbers people can trust).
 **Unterminated final line:** consumed only when it parses as a complete JSON value at EOF (an object cannot be a strict prefix of another valid object). Otherwise it waits for the next import.
 Goals: I low · D high · T med · S med.
 
+## ADR-0023 · 2026-11-28 · Accepted
+**Data purge with a preview token; retention; rebuild.**
+1. `data purge` (CLI) and `POST /api/v1/data/purge` delete only AgentDoctor's own rows, never log files. Scopes: rows before a UTC day, one agent, one session, all imported data, or everything (also labels, acceptance specs, experiments and allowed folders).
+2. A purge is always previewed first, inside a transaction that is rolled back. The preview returns a token hashing the scope and the counts. Applying recomputes the counts in a new transaction and commits only if the token matches, so the deletion is exactly what was previewed; if the data changed, the apply is refused (HTTP 409). The CLI shows the preview and deletes only with `--yes`.
+3. Purging an agent or everything also forgets those files' import cursors, so a later scan imports them again. Purging a session or rows before a date keeps the cursors, so those rows stay deleted (new lines are still imported).
+4. Retention (`data retention --days N`, `PUT /api/v1/settings`) deletes events and usage older than N days after each scan, rescan and watch poll. Rows without a timestamp are kept and counted. Default: keep everything.
+5. `data rebuild` drops imported rows and re-imports the allowed folders; its preview counts log files that no longer exist, whose data a rebuild would lose.
+
+Goals: I low · D med (transactional preview/confirm) · T high · S med (users trust a tool that can cleanly forget).
 ## ADR-0022 · 2026-11-28 · Accepted
 **Wrapped, CSV and a PNG share card without an image library.**
 1. `wrapped` summarizes an ISO week (Mon–Sun), a calendar month or all time, in UTC days: known tokens plus the count of unknown-usage requests, sessions, active days, cache-read share (only over requests whose three input parts are known, with n), an API-list-price estimate (N/A when nothing is priced), the previous period, top models, and waste candidates by rule. It holds aggregates only: no session IDs, prompts, paths or repository names. Requests without a timestamp belong to no period and are counted in a note.

@@ -791,3 +791,103 @@ async fn wrapped_and_reports_are_aggregates_and_agree_with_usage() {
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+async fn send_json(app: &axum::Router, method: &str, uri: &str, body: &str) -> (StatusCode, Value) {
+    let r = req(method, uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_owned()))
+        .unwrap();
+    let (s, _, v) = send(app, r).await;
+    (s, v)
+}
+
+#[tokio::test]
+async fn settings_purge_and_rebuild_need_preview_and_refuse_demo() {
+    let dir = std::env::temp_dir().join(format!("agentdoctor-api-purge-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let fx = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic");
+    std::fs::copy(fx.join("claude/normal.jsonl"), dir.join("a.jsonl")).unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .authorize_root(Provider::ClaudeCode, &dir.canonicalize().unwrap())
+        .unwrap();
+    store
+        .ingest_file(Provider::ClaudeCode, &dir.join("a.jsonl"))
+        .unwrap();
+    let a = router(AppState::new(
+        store,
+        TOKEN.into(),
+        PORT,
+        false,
+        PriceTable::builtin(),
+        "test",
+    ));
+
+    let st = get_json(&a, "/api/v1/settings").await;
+    assert_eq!(st["retention_days"], Value::Null);
+    assert_eq!(st["telemetry"], "off");
+    let requests = st["requests"].as_u64().unwrap();
+    assert!(requests > 0);
+
+    let (s, _) = send_json(&a, "PUT", "/api/v1/settings", r#"{"retention_days":0}"#).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, v) = send_json(&a, "PUT", "/api/v1/settings", r#"{"retention_days":30000}"#).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["retention_days"], 30000);
+    let (_, v) = send_json(&a, "PUT", "/api/v1/settings", r#"{"retention_days":null}"#).await;
+    assert_eq!(v["retention_days"], Value::Null);
+
+    // Purge: no token = preview only.
+    let (s, v) = send_json(&a, "POST", "/api/v1/data/purge", r#"{"all":true}"#).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["plan"]["counts"]["usage"], requests);
+    assert_eq!(
+        get_json(&a, "/api/v1/settings").await["requests"],
+        requests,
+        "preview deletes nothing"
+    );
+    let (s, _) = send_json(
+        &a,
+        "POST",
+        "/api/v1/data/purge",
+        r#"{"all":true,"confirm_token":"bad"}"#,
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (s, _) = send_json(&a, "POST", "/api/v1/data/purge", r#"{}"#).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let token = v["plan"]["confirm_token"].as_str().unwrap();
+    let (s, v) = send_json(
+        &a,
+        "POST",
+        "/api/v1/data/purge",
+        &format!(r#"{{"all":true,"confirm_token":"{token}"}}"#),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["deleted"]["usage"], requests);
+    assert_eq!(get_json(&a, "/api/v1/settings").await["requests"], 0);
+    assert!(dir.join("a.jsonl").is_file(), "log files are never touched");
+
+    // Rebuild: preview, then re-import from the allowed folder.
+    let (_, v) = send_json(&a, "POST", "/api/v1/data/rebuild", r#"{}"#).await;
+    assert_eq!(v["rebuilt"], false);
+    let (s, v) = send_json(&a, "POST", "/api/v1/data/rebuild", r#"{"confirm":true}"#).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(get_json(&a, "/api/v1/settings").await["requests"], requests);
+
+    let demo = app(true);
+    for (m, u, b) in [
+        ("PUT", "/api/v1/settings", r#"{"retention_days":5}"#),
+        ("POST", "/api/v1/data/purge", r#"{"all":true}"#),
+        ("POST", "/api/v1/data/rebuild", r#"{"confirm":true}"#),
+    ] {
+        assert_eq!(
+            send_json(&demo, m, u, b).await.0,
+            StatusCode::CONFLICT,
+            "{u}"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

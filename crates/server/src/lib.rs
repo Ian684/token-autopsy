@@ -9,7 +9,9 @@
 //! * strict CSP, `nosniff`, `no-referrer`, `frame-ancestors 'none'`, and
 //!   `Cache-Control: no-store` on API responses;
 //! * GET never has side effects; the only writes are a local label and a
-//!   rescan or watch (on/off) of folders the user already authorized.
+//!   rescan or watch (on/off) of folders the user already authorized,
+//!   settings, and purge/rebuild of AgentDoctor's own rows (purge needs the
+//!   token from its preview). All writes are refused on demo data.
 //!
 //! The server runs in exactly one mode, DEMO or local, and every response
 //! says which, so demo and real numbers can never be mixed.
@@ -24,7 +26,8 @@ use agentdoctor_air::Provider;
 use agentdoctor_analysis::diagnose::{self, Level};
 use agentdoctor_analysis::pricing::{self, PriceTable};
 use agentdoctor_analysis::{Metric, build_tree, graph, reconcile};
-use agentdoctor_store::{Filter, ImportReport, Store, discover};
+use agentdoctor_store::purge::PurgeScope;
+use agentdoctor_store::{Filter, Store};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -561,20 +564,8 @@ async fn rescan(State(st): State<AppState>) -> ApiResult {
     }
     let v = with_store(&st, |s| {
         // Only folders the user already authorized from the CLI.
-        let mut total = ImportReport::default();
-        let mut failures = 0;
-        let mut files = 0;
-        for (prov, root) in s.authorized_roots()? {
-            let provider = Provider::parse(&prov);
-            for f in discover(std::path::Path::new(&root))? {
-                files += 1;
-                match s.ingest_file(provider, &f) {
-                    Ok(r) => total.merge(&r),
-                    Err(_) => failures += 1,
-                }
-            }
-        }
-        Ok(json!({ "data": "local", "files": files, "failures": failures, "report": total }))
+        let (files, failures, total, retained) = service::rescan_authorized(s)?;
+        Ok(json!({ "data": "local", "files": files, "failures": failures, "report": total, "retention_deleted": retained }))
     })
     .await?;
     Ok(Json(v))
@@ -665,6 +656,116 @@ async fn report(State(st): State<AppState>, Query(q): Query<Q>) -> Result<Respon
     .await
     .map_err(not_found_if_empty)?;
     Ok(download(body.into_bytes(), ct, Some(name)))
+}
+
+fn refuse_demo(st: &AppState, what: &str) -> Result<(), ApiError> {
+    if st.demo {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "demo_mode",
+            format!("demo data: {what} is not available"),
+        ));
+    }
+    Ok(())
+}
+
+async fn settings_get(State(st): State<AppState>) -> ApiResult {
+    let (label, demo) = (st.label(), st.demo);
+    let v = with_store(&st, move |s| {
+        let roots: Vec<Value> = s
+            .authorized_roots()?
+            .into_iter()
+            .map(|(p, r)| json!({ "provider": p, "path": if demo { "(demo)".to_owned() } else { r } }))
+            .collect();
+        let (files, missing) = s.rebuild_preview()?;
+        let all = Filter::default();
+        Ok(json!({
+            "data": label,
+            "retention_days": s.retention_days()?,
+            "authorized_roots": roots,
+            "sessions": s.sessions(&all)?.len(),
+            "events": s.event_count(&all)?,
+            "requests": s.usage_totals(&all)?.requests,
+            "imported_files": files,
+            "missing_files": missing,
+            "db_schema_version": s.schema_version()?,
+            "network": "none",
+            "telemetry": "off",
+        }))
+    })
+    .await?;
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+struct SettingsBody {
+    retention_days: Option<u32>,
+}
+
+async fn settings_put(State(st): State<AppState>, Json(b): Json<SettingsBody>) -> ApiResult {
+    refuse_demo(&st, "changing settings")?;
+    if b.retention_days.is_some_and(|d| !(1..=36_500).contains(&d)) {
+        return Err(bad(
+            "retention_days must be 1–36500, or null to keep everything",
+        ));
+    }
+    with_store(&st, move |s| {
+        s.set_retention_days(b.retention_days)?;
+        s.apply_retention(agentdoctor_store::purge::today_day())?;
+        Ok(())
+    })
+    .await?;
+    settings_get(State(st)).await
+}
+
+#[derive(Deserialize)]
+struct PurgeBody {
+    #[serde(flatten)]
+    scope: PurgeScope,
+    /// From the preview. Without it, the call only previews.
+    confirm_token: Option<String>,
+}
+
+/// Preview (no token) or delete (token from the preview) AgentDoctor's own rows.
+async fn data_purge(State(st): State<AppState>, Json(b): Json<PurgeBody>) -> ApiResult {
+    refuse_demo(&st, "purge")?;
+    b.scope.validate().map_err(bad)?;
+    let v = with_store(&st, move |s| {
+        Ok(match &b.confirm_token {
+            None => json!({ "data": "local", "plan": s.purge_preview(&b.scope)? }),
+            Some(t) => json!({ "data": "local", "deleted": s.purge(&b.scope, t)? }),
+        })
+    })
+    .await
+    .map_err(|e| {
+        if e.2.contains("changed since the preview") {
+            ApiError(StatusCode::CONFLICT, "stale_preview", e.2)
+        } else {
+            e
+        }
+    })?;
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+struct RebuildBody {
+    #[serde(default)]
+    confirm: bool,
+}
+
+async fn data_rebuild(State(st): State<AppState>, Json(b): Json<RebuildBody>) -> ApiResult {
+    refuse_demo(&st, "rebuild")?;
+    let v = with_store(&st, move |s| {
+        let (files, missing) = s.rebuild_preview()?;
+        if !b.confirm {
+            return Ok(json!({ "data": "local", "rebuilt": false, "imported_files": files, "missing_files": missing }));
+        }
+        s.clear_imported()?;
+        let (seen, failures, report, retained) = service::rescan_authorized(s)?;
+        Ok(json!({ "data": "local", "rebuilt": true, "missing_files": missing, "files": seen, "failures": failures, "report": report, "retention_deleted": retained }))
+    })
+    .await?;
+    Ok(Json(v))
 }
 
 #[derive(Deserialize)]
@@ -1130,6 +1231,9 @@ pub fn router(state: AppState) -> Router {
         .route("/scan", post(rescan))
         .route("/watch", get(watch_state).post(watch_set))
         .route("/wrapped", get(wrapped))
+        .route("/settings", get(settings_get).put(settings_put))
+        .route("/data/purge", post(data_purge))
+        .route("/data/rebuild", post(data_rebuild))
         .route("/reports", get(report))
         .route("/stream", get(event_stream))
         .route("/progress/specs", get(progress_specs))

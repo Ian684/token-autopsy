@@ -479,3 +479,196 @@ fn watcher_reports_truncation_as_reset() {
     assert!(t.is_news());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+fn two_agents(name: &str) -> (Store, PathBuf) {
+    let dir = tmpdir(name);
+    for (sub, rel) in [
+        ("codex", "codex/normal.jsonl"),
+        ("claude", "claude/normal.jsonl"),
+    ] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
+        std::fs::copy(fixture(rel), dir.join(sub).join("log.jsonl")).unwrap();
+    }
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .ingest_file(Provider::Codex, &dir.join("codex/log.jsonl"))
+        .unwrap();
+    store
+        .ingest_file(Provider::ClaudeCode, &dir.join("claude/log.jsonl"))
+        .unwrap();
+    (store, dir)
+}
+
+fn requests(store: &Store, p: Option<Provider>) -> u64 {
+    store
+        .usage_totals(&Filter {
+            provider: p,
+            ..Default::default()
+        })
+        .unwrap()
+        .requests
+}
+
+#[test]
+fn purge_by_agent_previews_exactly_and_rescan_restores() {
+    use agentdoctor_store::purge::PurgeScope;
+    let (mut store, dir) = two_agents("purge-agent");
+    let codex = requests(&store, Some(Provider::Codex));
+    let claude = requests(&store, Some(Provider::ClaudeCode));
+    let scope = PurgeScope {
+        agent: Some("claude".into()),
+        ..Default::default()
+    };
+    let plan = store.purge_preview(&scope).unwrap();
+    assert_eq!(plan.counts.usage, claude);
+    assert_eq!(plan.counts.cursors_forgotten, 1);
+    // The preview deleted nothing.
+    assert_eq!(requests(&store, Some(Provider::ClaudeCode)), claude);
+    // A wrong token is refused.
+    assert!(store.purge(&scope, "0000").is_err());
+    let done = store.purge(&scope, &plan.confirm_token).unwrap();
+    assert_eq!(done, plan.counts);
+    assert_eq!(requests(&store, Some(Provider::ClaudeCode)), 0);
+    assert_eq!(
+        requests(&store, Some(Provider::Codex)),
+        codex,
+        "other agent untouched"
+    );
+    // The log file itself is untouched, and a re-import restores the totals.
+    assert!(dir.join("claude/log.jsonl").is_file());
+    store
+        .ingest_file(Provider::ClaudeCode, &dir.join("claude/log.jsonl"))
+        .unwrap();
+    check(&store, Provider::ClaudeCode, "claude_normal");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn purge_session_stays_deleted_and_stale_token_is_refused() {
+    use agentdoctor_store::purge::PurgeScope;
+    let (mut store, dir) = two_agents("purge-session");
+    let sid = store
+        .sessions(&Filter {
+            provider: Some(Provider::ClaudeCode),
+            ..Default::default()
+        })
+        .unwrap()[0]
+        .session_id
+        .clone();
+    let scope = PurgeScope {
+        session_id: Some(sid.clone()),
+        ..Default::default()
+    };
+    let plan = store.purge_preview(&scope).unwrap();
+    assert_eq!(plan.counts.sessions, 1);
+    assert_eq!(plan.counts.cursors_forgotten, 0);
+    store.purge(&scope, &plan.confirm_token).unwrap();
+    let f = Filter {
+        session_id: Some(sid),
+        ..Default::default()
+    };
+    assert_eq!(store.event_count(&f).unwrap(), 0);
+    // Cursor kept: re-importing the unchanged file does not bring it back.
+    store
+        .ingest_file(Provider::ClaudeCode, &dir.join("claude/log.jsonl"))
+        .unwrap();
+    assert_eq!(store.event_count(&f).unwrap(), 0);
+
+    // A token from before a change is refused and deletes nothing.
+    let all = PurgeScope {
+        all: true,
+        ..Default::default()
+    };
+    let old = store.purge_preview(&all).unwrap();
+    std::fs::copy(fixture("codex/edge.jsonl"), dir.join("codex/more.jsonl")).unwrap();
+    store
+        .ingest_file(Provider::Codex, &dir.join("codex/more.jsonl"))
+        .unwrap();
+    let before = requests(&store, None);
+    assert!(store.purge(&all, &old.confirm_token).is_err());
+    assert_eq!(requests(&store, None), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn purge_before_date_retention_and_everything() {
+    use agentdoctor_store::purge::{PurgeScope, day_string};
+    let (mut store, dir) = two_agents("purge-before");
+    // Nothing is older than 1970-01-02; everything is older than 2999-01-01.
+    let early = PurgeScope {
+        before: Some("1970-01-02".into()),
+        ..Default::default()
+    };
+    assert_eq!(store.purge_preview(&early).unwrap().counts.usage, 0);
+    let late = PurgeScope {
+        before: Some("2999-01-01".into()),
+        ..Default::default()
+    };
+    let plan = store.purge_preview(&late).unwrap();
+    assert!(plan.counts.usage > 0);
+    assert!(plan.counts.usage <= requests(&store, None));
+
+    // Retention: 1 day, applied "far in the future", removes the timed rows.
+    assert_eq!(store.apply_retention(0).unwrap(), None, "no retention set");
+    store.set_retention_days(Some(1)).unwrap();
+    assert_eq!(store.retention_days().unwrap(), Some(1));
+    assert!(store.set_retention_days(Some(0)).is_err());
+    let deleted = store.apply_retention(36_500 + 30_000).unwrap().unwrap();
+    assert_eq!(deleted.usage, plan.counts.usage);
+    assert_eq!(day_string(0), "1970-01-01");
+
+    // Validation.
+    assert!(store.purge_preview(&PurgeScope::default()).is_err());
+    assert!(
+        store
+            .purge_preview(&PurgeScope {
+                all: true,
+                agent: Some("codex".into()),
+                ..Default::default()
+            })
+            .is_err()
+    );
+    assert!(
+        store
+            .purge_preview(&PurgeScope {
+                before: Some("2026-02-30".into()),
+                ..Default::default()
+            })
+            .is_err()
+    );
+
+    // Everything also forgets authorized folders and settings.
+    store
+        .authorize_root(Provider::Codex, &dir.canonicalize().unwrap())
+        .unwrap();
+    let ev = PurgeScope {
+        everything: true,
+        ..Default::default()
+    };
+    let p = store.purge_preview(&ev).unwrap();
+    assert_eq!(p.counts.authorized_folders, 1);
+    store.purge(&ev, &p.confirm_token).unwrap();
+    assert!(store.authorized_roots().unwrap().is_empty());
+    assert_eq!(store.retention_days().unwrap(), None);
+    assert_eq!(requests(&store, None), 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rebuild_preview_counts_missing_files_and_clear_reimports() {
+    let (mut store, dir) = two_agents("rebuild");
+    assert_eq!(store.rebuild_preview().unwrap(), (2, 0));
+    std::fs::remove_file(dir.join("codex/log.jsonl")).unwrap();
+    assert_eq!(
+        store.rebuild_preview().unwrap(),
+        (2, 1),
+        "a rebuild would lose the codex data"
+    );
+    store.clear_imported().unwrap();
+    assert_eq!(requests(&store, None), 0);
+    store
+        .ingest_file(Provider::ClaudeCode, &dir.join("claude/log.jsonl"))
+        .unwrap();
+    check(&store, Provider::ClaudeCode, "claude_normal");
+    std::fs::remove_dir_all(dir).unwrap();
+}

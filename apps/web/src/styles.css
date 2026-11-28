@@ -121,3 +121,4 @@ ul.plain { margin: 4px 0; padding-left: 18px; }
 }
 .card-img { display: block; width: 100%; max-width: 600px; height: auto; border-radius: 8px; margin: 10px 0; }
 .bar { display: inline-block; height: 10px; background: var(--accent); border-radius: 2px; vertical-align: middle; }
+.btn.danger { border-color: var(--danger); color: var(--danger); }

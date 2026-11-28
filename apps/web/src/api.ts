@@ -363,6 +363,32 @@ export type WatchState = {
   last_event_id: number;
   recent: Tick[];
 };
+export type Settings = {
+  data: DataLabel;
+  retention_days: number | null;
+  authorized_roots: { provider: string; path: string }[];
+  sessions: number;
+  events: number;
+  requests: number;
+  imported_files: number;
+  missing_files: number;
+  db_schema_version: number;
+  network: string;
+  telemetry: string;
+};
+export type PurgeScope = { agent?: string; session_id?: string; before?: string; all?: boolean; everything?: boolean };
+export type PurgeCounts = {
+  sessions: number;
+  events: number;
+  usage: number;
+  cursors_forgotten: number;
+  labels: number;
+  acceptance_specs: number;
+  experiment_batches: number;
+  authorized_folders: number;
+  untimed_kept: number;
+};
+export type PurgePlan = { scope: PurgeScope; counts: PurgeCounts; confirm_token: string; notes: string[] };
 export type WrappedDay = { day: string; requests: number; total: Tally };
 export type Wrapped = {
   schema: string;
@@ -464,6 +490,12 @@ export function client(token: string) {
     optimizePreview: (text: string, patch_ids: string[], session?: string) =>
       call<{ patch: StrategyPatch; text: string }>("/optimize/preview", { method: "POST", body: JSON.stringify({ text, patch_ids, session }) }),
     pareto: () => call<{ data: DataLabel; items: ArmPoint[] }>("/experiments/pareto"),
+    settings: () => call<Settings>("/settings"),
+    setSettings: (retention_days: number | null) => call<Settings>("/settings", { method: "PUT", body: JSON.stringify({ retention_days }) }),
+    purge: (scope: PurgeScope, confirm_token?: string) =>
+      call<{ plan?: PurgePlan; deleted?: PurgeCounts }>("/data/purge", { method: "POST", body: JSON.stringify({ ...scope, confirm_token }) }),
+    rebuild: (confirm: boolean) =>
+      call<{ rebuilt: boolean; imported_files: number; missing_files: number; files?: number }>("/data/rebuild", { method: "POST", body: JSON.stringify({ confirm }) }),
     wrapped: (q: WrappedQuery) => call<Wrapped>(`/wrapped${qs(q)}`),
     /** Binary or text download (card images, reports) with the token in a header. */
     blob: async (path: string): Promise<Blob> => {

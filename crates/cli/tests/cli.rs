@@ -1162,3 +1162,78 @@ fn wrapped_card_formats_and_csv_report() {
     assert_eq!(sum, demo["usage"]["total"]["known"].as_u64().unwrap());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn data_purge_previews_then_deletes_and_rebuild_restores() {
+    let dir = tmpdir("data");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::copy(fixtures().join("claude/normal.jsonl"), logs.join("a.jsonl")).unwrap();
+    stdout_json(&run(&[
+        "--db",
+        db_s,
+        "scan",
+        "--agent",
+        "claude",
+        "--path",
+        logs.to_str().unwrap(),
+        "--allow",
+        "--json",
+    ]));
+    let known = |db: &str| {
+        stdout_json(&run(&["--db", db, "usage", "--json"]))["usage"]["total"]["known"].clone()
+    };
+    let before = known(db_s);
+
+    let preview = stdout_json(&run(&[
+        "--db", db_s, "data", "purge", "--agent", "claude", "--json",
+    ]));
+    assert!(preview["plan"]["counts"]["usage"].as_u64().unwrap() > 0);
+    assert_eq!(preview["deleted"], serde_json::Value::Null);
+    assert_eq!(known(db_s), before, "preview deletes nothing");
+    assert_eq!(
+        run(&["--db", db_s, "data", "purge", "--json"])
+            .status
+            .code(),
+        Some(1),
+        "a scope is required"
+    );
+
+    let done = stdout_json(&run(&[
+        "--db", db_s, "data", "purge", "--agent", "claude", "--yes", "--json",
+    ]));
+    assert_eq!(done["deleted"]["usage"], preview["plan"]["counts"]["usage"]);
+    assert_eq!(known(db_s), 0);
+    assert!(logs.join("a.jsonl").is_file());
+
+    // The cursor was forgotten, so a rebuild (or scan) brings it all back.
+    let r = stdout_json(&run(&["--db", db_s, "data", "rebuild", "--json"]));
+    assert_eq!(r["rebuilt"], false);
+    let r = stdout_json(&run(&["--db", db_s, "data", "rebuild", "--yes", "--json"]));
+    assert_eq!(r["rebuilt"], true);
+    assert_eq!(known(db_s), before);
+
+    let ret = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "data",
+        "retention",
+        "--days",
+        "36500",
+        "--json",
+    ]));
+    assert_eq!(ret["retention_days"], 36500);
+    assert_eq!(known(db_s), before, "fixture rows are within 100 years");
+    let ret = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "data",
+        "retention",
+        "--off",
+        "--json",
+    ]));
+    assert_eq!(ret["retention_days"], serde_json::Value::Null);
+    std::fs::remove_dir_all(dir).unwrap();
+}

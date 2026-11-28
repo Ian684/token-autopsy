@@ -282,6 +282,11 @@ enum Cmd {
         #[arg(long)]
         watch: bool,
     },
+    /// Manage AgentDoctor's own data: purge, rebuild, retention. Log files are never touched.
+    Data {
+        #[command(subcommand)]
+        cmd: DataCmd,
+    },
     /// Show versions, database location, authorized folders and data health.
     Doctor {
         #[arg(long)]
@@ -766,6 +771,10 @@ fn run(cli: Cli) -> R<()> {
             ))?;
             Ok(())
         }
+        Cmd::Data { cmd } => {
+            let (mut store, _) = open_db(&cli.db)?;
+            data_cmd(&mut store, cmd)
+        }
         Cmd::Doctor { json } => {
             let (store, path) = open_db(&cli.db)?;
             doctor(&store, &path, json)
@@ -823,6 +832,9 @@ fn scan(store: &mut Store, agent: Agent, roots: &[PathBuf], allow: bool, json: b
             }
         }
     }
+    let retained = store
+        .apply_retention(agentdoctor_store::purge::today_day())?
+        .map_or(0, |c| c.events + c.usage);
     if json {
         println!(
             "{}",
@@ -830,6 +842,7 @@ fn scan(store: &mut Store, agent: Agent, roots: &[PathBuf], allow: bool, json: b
                 "files": files.len(),
                 "report": total,
                 "failures": failures,
+                "retention_deleted": retained,
             }))?
         );
     } else {
@@ -1300,6 +1313,48 @@ enum ConfArg {
     Low,
     Medium,
     High,
+}
+
+#[derive(Subcommand)]
+enum DataCmd {
+    /// Delete imported data. Shows what would be deleted; --yes deletes it.
+    Purge {
+        #[arg(long, value_enum)]
+        agent: Option<Agent>,
+        #[arg(long)]
+        session: Option<String>,
+        /// Only rows strictly before this UTC day.
+        #[arg(long, value_parser = parse_day)]
+        before: Option<String>,
+        /// Everything imported (labels, specs, experiments and allowed folders stay).
+        #[arg(long)]
+        all: bool,
+        /// Everything, including labels, specs, experiments and allowed folders.
+        #[arg(long)]
+        everything: bool,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Drop all imported rows and re-import the allowed folders from the start.
+    Rebuild {
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show or set how many days of events and usage to keep.
+    Retention {
+        /// Keep this many days (applied after each scan, rescan and watch poll).
+        #[arg(long, conflicts_with = "off")]
+        days: Option<u32>,
+        /// Keep everything (the default).
+        #[arg(long)]
+        off: bool,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -2417,6 +2472,144 @@ fn labels_report_cmd(store: &Store, f: &Filter, compare: Option<&Path>, json: bo
         "\nThis measures precision only. Recall needs a separate pass over sessions without findings (see the rubric)."
     );
     Ok(())
+}
+
+fn data_cmd(store: &mut Store, cmd: DataCmd) -> R<()> {
+    use agentdoctor_store::purge::PurgeScope;
+    match cmd {
+        DataCmd::Purge {
+            agent,
+            session,
+            before,
+            all,
+            everything,
+            yes,
+            json,
+        } => {
+            let scope = PurgeScope {
+                agent: agent.map(|a| a.provider().as_str().to_owned()),
+                session_id: session,
+                before,
+                all,
+                everything,
+            };
+            let plan = store.purge_preview(&scope)?;
+            let done = if yes {
+                Some(store.purge(&scope, &plan.confirm_token)?)
+            } else {
+                None
+            };
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({ "plan": plan, "deleted": done }))?
+                );
+            } else {
+                let c = &plan.counts;
+                println!(
+                    "{} sessions, {} events, {} usage rows{}{}",
+                    c.sessions,
+                    c.events,
+                    c.usage,
+                    if c.cursors_forgotten > 0 {
+                        format!(", {} import cursors", c.cursors_forgotten)
+                    } else {
+                        String::new()
+                    },
+                    if scope.everything {
+                        format!(
+                            ", {} labels, {} acceptance specs, {} experiment batches, {} allowed folders",
+                            c.labels,
+                            c.acceptance_specs,
+                            c.experiment_batches,
+                            c.authorized_folders
+                        )
+                    } else {
+                        String::new()
+                    }
+                );
+                for n in &plan.notes {
+                    println!("  {n}");
+                }
+                if done.is_some() {
+                    println!("Deleted.");
+                } else {
+                    println!("Nothing deleted yet. Re-run with --yes to delete exactly this.");
+                }
+            }
+            Ok(())
+        }
+        DataCmd::Rebuild { yes, json } => {
+            let (files, missing) = store.rebuild_preview()?;
+            if !yes {
+                if json {
+                    println!(
+                        "{}",
+                        json!({ "imported_files": files, "missing_files": missing, "rebuilt": false })
+                    );
+                } else {
+                    println!(
+                        "A rebuild drops all imported rows and re-imports {files} log file(s) from the allowed folders."
+                    );
+                    if missing > 0 {
+                        println!(
+                            "  WARNING: {missing} of them no longer exist; their data would be lost."
+                        );
+                    }
+                    println!(
+                        "Labels, acceptance specs, experiments and allowed folders are kept. Re-run with --yes."
+                    );
+                }
+                return Ok(());
+            }
+            store.clear_imported()?;
+            let (seen, failures, report, retained) =
+                agentdoctor_server::service::rescan_authorized(store)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &json!({ "rebuilt": true, "missing_files": missing, "files": seen, "failures": failures, "report": report, "retention_deleted": retained })
+                    )?
+                );
+            } else {
+                println!(
+                    "Rebuilt from {seen} file(s): {} requests, {} events ({failures} failures).",
+                    report.usage_inserted, report.events_inserted
+                );
+            }
+            Ok(())
+        }
+        DataCmd::Retention { days, off, json } => {
+            if off {
+                store.set_retention_days(None)?;
+            } else if let Some(d) = days {
+                store.set_retention_days(Some(d))?;
+            }
+            let applied = if off || days.is_some() {
+                store
+                    .apply_retention(agentdoctor_store::purge::today_day())?
+                    .map_or(0, |c| c.events + c.usage)
+            } else {
+                0
+            };
+            let cur = store.retention_days()?;
+            if json {
+                println!(
+                    "{}",
+                    json!({ "retention_days": cur, "deleted_now": applied })
+                );
+            } else {
+                match cur {
+                    Some(d) => println!(
+                        "Keeping {d} day(s) of events and usage ({applied} rows deleted now)."
+                    ),
+                    None => println!("Keeping everything (no retention limit)."),
+                }
+            }
+            Ok(())
+        }
+    }
 }
 
 fn wrapped_text(w: &agentdoctor_report::wrapped::Wrapped) -> String {

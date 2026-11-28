@@ -18,6 +18,7 @@ use agentdoctor_air::{Provider, SourceMode, SourceRef, Usage, UsageTotals};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
 
+pub mod purge;
 pub mod watch;
 
 const CHUNK_BYTES: usize = 4 * 1024 * 1024;
@@ -36,6 +37,8 @@ pub enum StoreError {
     Symlink(String),
     #[error("no adapter for provider {0}")]
     NoAdapter(&'static str),
+    #[error("{0}")]
+    Invalid(String),
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;

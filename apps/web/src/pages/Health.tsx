@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Status, useApp, useAsync } from "../app";
 import { fmtInt } from "../format";
+import { DataSettings } from "./DataSettings";
 
 export function Health() {
   const { api, t, locale, data } = useApp();
@@ -71,6 +72,7 @@ export function Health() {
           );
         }}
       </Status>
+      <DataSettings />
     </>
   );
 }

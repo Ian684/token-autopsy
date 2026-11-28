@@ -3,7 +3,11 @@
 _Last updated: 2026-11-28_
 
 ## Current phase
-Spec AGENTS.md v1.1 (see GAP_ANALYSIS.md). Phases 7 and 8 are done except the live-data experiments (P7-08, P8-05: need real tasks and runs the user executes by hand). Phase 9 has started: G-04 (watch, SSE, Live Monitor) and G-13 (Wrapped, CSV, PNG card) are done. Next: the other V1.0 gaps (purge/settings, SDK, Behavior Graph page, E3/E7/E8, docs), then the remaining Phase 2–4 items. Waiting on the user: publishing authorization, the name check, optional real labels and manual runs.
+Spec AGENTS.md v1.1 (see GAP_ANALYSIS.md). Phases 7 and 8 are done except the live-data experiments (P7-08, P8-05: need real tasks and runs the user executes by hand). Phase 9 has started: G-04 (watch, SSE, Live Monitor) G-13 (Wrapped, CSV, PNG card) and G-14 (purge, retention, rebuild) are done. Next: the other V1.0 gaps ( SDK, Behavior Graph page, E3/E7/E8, docs), then the remaining Phase 2–4 items. Waiting on the user: publishing authorization, the name check, optional real labels and manual runs.
+
+## Update 2026-11-28 (sixteenth round): G-14 data purge, retention, rebuild
+- `data purge` (before/agent/session/all/everything; preview, then `--yes`), `data rebuild`, `data retention`; `GET/PUT /api/v1/settings`, `POST /api/v1/data/purge` (preview token), `POST /api/v1/data/rebuild` (ADR-0023).
+- Retention runs after scan, rescan and watch polls. The Settings & Data Health page has a data management section.
 
 ## Update 2026-11-28 (fifteenth round): G-13 Wrapped, CSV, PNG card
 - `agentdoctor wrapped --period week|month|all` (text/json/svg/png), `report --format csv` (formula-safe), `GET /api/v1/wrapped` and `GET /api/v1/reports` (always redacted).

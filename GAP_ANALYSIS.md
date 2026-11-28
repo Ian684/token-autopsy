@@ -38,7 +38,7 @@ Status key:
 | Agent Arena | DONE (2026-11-28) | Results, comparisons, plan preview, free replay and manual-run import (P7-06/P7-07). |
 | Optimization Lab | DONE (2026-11-28) | Candidates, diffs, estimated Pareto front, preview, verification status, measured Pareto (P8-01…04). |
 | Reports & Wrapped | DONE (2026-11-28) | Week/month/all summary, PNG/SVG share card (aggregates only), redacted HTML/JSON/CSV downloads with CSV preview (G-13, ADR-0022). |
-| Settings & Data Health | PARTIAL | Capabilities, authorized roots, diagnostics and rescan exist. Missing: retention, export/delete/rebuild, `data purge`. |
+| Settings & Data Health | DONE (2026-11-28) | Capabilities, authorized roots, diagnostics, rescan, retention, purge with preview token, rebuild with missing-file warning (G-14, ADR-0023). Export = report/wrapped downloads. |
 | Global filters | PARTIAL | Agent and date filters live in the URL. Missing: project, model, session. |
 
 ### §4 Architecture and repository
@@ -85,11 +85,12 @@ Status key:
 | CLI: optimize plan | DONE |
 | CLI: watch | DONE |
 | CLI: wrapped, `report --format csv` | DONE |
-| CLI: data purge | TODO |
+| CLI: data purge / rebuild / retention | DONE |
 | API: health, capabilities, sessions, events, usage, flamegraph, graph, findings, progress, experiments | DONE |
 | API: stream (SSE), watch | DONE (G-04) |
 | API: wrapped, reports (html/json/csv) | DONE (G-13) |
-| API: projects, settings, OpenAPI document | TODO (G-07) |
+| API: settings, data/purge, data/rebuild | DONE (G-14) |
+| API: projects, OpenAPI document | TODO (G-07) |
 | SQLite: derived tables (findings, requests) | ADJUST: recomputed from events instead of stored, which §7 explicitly allows ("衍生資料可重建") |
 
 ### §8 Security
@@ -147,4 +148,5 @@ Still waiting on the user (not blockers for coding):
 
 - 2026-11-28: P7-06, P7-07, P8-01…P8-04 and G-12 done (see TASKS.md).
 - 2026-11-28: G-04 / P2-06 done: `watch`, SSE `/stream`, Live Monitor. 
-- 2026-11-28: G-13 done: `wrapped`, CSV, PNG/SVG card, Reports & Wrapped page. Next: G-14 data purge and Settings.
+- 2026-11-28: G-13 done: `wrapped`, CSV, PNG/SVG card, Reports & Wrapped page. 
+- 2026-11-28: G-14 done: `data purge/rebuild/retention`, settings API, data management on the Settings page.

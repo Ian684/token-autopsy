@@ -515,3 +515,28 @@ pub fn build_report(
     }
     Ok(r)
 }
+
+/// Re-reads every folder the user authorized from the CLI (incremental),
+/// then applies the retention setting. Returns (files, failures, report, retention-deleted rows).
+pub fn rescan_authorized(store: &mut Store) -> R<(u64, u64, agentdoctor_store::ImportReport, u64)> {
+    let mut total = agentdoctor_store::ImportReport::default();
+    let (mut files, mut failures) = (0, 0);
+    for (prov, root) in store.authorized_roots()? {
+        let provider = Provider::parse(&prov);
+        let Ok(list) = agentdoctor_store::discover(Path::new(&root)) else {
+            failures += 1;
+            continue;
+        };
+        for f in list {
+            files += 1;
+            match store.ingest_file(provider, &f) {
+                Ok(r) => total.merge(&r),
+                Err(_) => failures += 1,
+            }
+        }
+    }
+    let retained = store
+        .apply_retention(agentdoctor_store::purge::today_day())?
+        .map_or(0, |c| c.events + c.usage);
+    Ok((files, failures, total, retained))
+}

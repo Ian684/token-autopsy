@@ -41,7 +41,7 @@ test("every page loads without errors", async ({ page }) => {
     ["Sessions", "Sessions"],
     ["Token Profiler", "Token Profiler"],
     ["Waste Inspector", "Waste Inspector"],
-    ["Data Health", "Data Health"],
+    ["Settings & Data Health", "Settings & Data Health"],
     ["Progress Inspector", "Progress Inspector"],
     ["Prompt Doctor", "Prompt Doctor"],
     ["Live Monitor", "Live Monitor"],
@@ -128,6 +128,16 @@ test("reports & wrapped: card decodes in the browser, CSV preview is redacted, d
   await expect(pre).not.toContainText("syn-");
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PNG" }).click()]);
   expect(dl.suggestedFilename()).toBe("agentdoctor-wrapped.png");
+  expect(problems).toEqual([]);
+});
+
+test("settings: data actions are disabled on demo data", async ({ page }) => {
+  const problems = await open(page, "/health");
+  const sec = page.getByRole("region", { name: "Data management" });
+  await expect(sec.getByText("Keeping everything (no limit).")).toBeVisible();
+  await expect(sec.getByRole("button", { name: "Preview" }).first()).toBeDisabled();
+  await expect(sec.getByText("Demo data cannot be changed.")).toBeVisible();
+  await expect(sec.getByText("Telemetry: off", { exact: false })).toBeVisible();
   expect(problems).toEqual([]);
 });
 

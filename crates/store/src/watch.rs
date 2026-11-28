@@ -32,6 +32,8 @@ pub struct Tick {
     pub failures: Vec<(String, String)>,
     /// Files that disappeared since the last poll (rotation or deletion).
     pub vanished: usize,
+    /// Events and usage rows deleted by the retention setting after this poll.
+    pub retention_deleted: u64,
 }
 
 impl Tick {
@@ -100,6 +102,11 @@ impl Watcher {
             .filter(|k| !now_seen.contains_key(*k))
             .count();
         self.seen = now_seen;
+        if tick.is_news()
+            && let Some(c) = store.apply_retention(crate::purge::today_day())?
+        {
+            tick.retention_deleted = c.events + c.usage;
+        }
         Ok(tick)
     }
 }

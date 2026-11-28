@@ -1,10 +1,17 @@
 # Security
 
 ## Supported versions
-Pre-alpha. No version is supported yet.
+| Version | Supported |
+|---|---|
+| Unreleased (`main` / source builds) | Fixes land on the latest commit only |
+| Releases | None yet. After 1.0, the latest minor release gets security fixes. |
 
-## Reporting
-There is no public channel yet. One will be set up before the first release (TASK P0-07).
+## Reporting a vulnerability
+Please **do not open a public issue**. Use GitHub's private vulnerability reporting on the project repository (Security → Report a vulnerability). It will be enabled when the repository is published; until then the project is not distributed.
+
+Include the version or commit, your OS, steps to reproduce, and the impact. Do not include real logs or secrets; a synthetic reproduction is enough. You should get an acknowledgement within 7 days. A fix or mitigation is targeted within 30 days for high-severity issues, and the advisory is published after the fix is released.
+
+In scope: anything that lets another local user, a web page or a crafted log file read data, run code, write outside the database, or make AgentDoctor send data anywhere. Out of scope: attacks that already require full control of the user's account.
 
 ## Threat model (draft, 2026-11-27)
 
@@ -22,6 +29,7 @@ There is no public channel yet. One will be set up before the first release (TAS
 | Web Studio | XSS | React escapes text; no `dangerouslySetInnerHTML`; CSP `default-src 'none'; script-src 'self'`; no inline scripts; no external resources; `frame-ancestors 'none'` | Implemented; `security_headers_on_everything` |
 | Web Studio | Sensitive content on screen | Only "Show original log lines" reads content, live from the user's own files and never stored; API responses are `no-store` | Implemented |
 | Web Studio | Side effects via GET | GET never writes; the only writes are POST label, POST rescan and POST watch on/off of already-authorized folders (refused in demo) | Implemented; tests |
+| Own data deletion | Deleting more than the user saw, or touching log files | Purge is previewed in a rolled-back transaction; applying needs the preview's token (scope + counts) and is refused if the data changed; only DB rows are deleted; refused on demo | Implemented; purge tests |
 | Live stream (SSE) | Another page or user reading live activity; unbounded work | `/stream` needs the bearer token (read with `fetch`, so it is never in a URL); events hold counts, session IDs and rule IDs only; watching is off by default, reads only authorized folders, and diagnoses at most 3 sessions per poll | Implemented; `watch_is_off_by_default_streams_ticks_and_stops` |
 | Experiment manifests | Reading files outside the experiment, or a changed input being reused under the same ID | Input paths must be relative and resolve (after symlinks) inside the manifest folder; every input is digested into the manifest ID; the API never opens manifests by path and cannot start runs | Implemented; tests |
 | Live experiment runs | Spending quota or money, leaking secrets, side effects in the user's repo | Not built: `--runner live` is rejected. Any future live run needs an isolated runner and per-batch approval (ADR-0019) | Not started |

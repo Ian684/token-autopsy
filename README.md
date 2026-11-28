@@ -23,6 +23,7 @@ Security:
 - `agentdoctor scan --agent codex|claude`: imports local logs read-only. The first scan of a folder requires `--allow`. Imports are incremental: re-running never double-counts, and copied, truncated or partially written files are handled.
 - `agentdoctor watch [--agent codex|claude] [--interval 2]`: keeps importing new lines from folders you already allowed with `scan`, and prints what changed. Ctrl-C stops it. `agentdoctor dashboard --watch` does the same inside the **Live Monitor** page, which shows active and idle sessions and non-blocking waste hints, and has a Pause button.
 - `agentdoctor sessions` / `usage` / `doctor`, all with `--json`.
+- `agentdoctor data purge|rebuild|retention`: delete AgentDoctor's own data (by date, agent, session, or all), always previewed first and deleted only with `--yes`; re-import from scratch; keep only the last N days. Your log files are never touched.
 - `agentdoctor flamegraph [--session ID] [--metric total|input|input-uncached|cache-read|cache-write|output] [--format svg|text|json]`: a token flame graph, session → turn → subagent → request. Its totals are checked for conservation before printing, and requests that can't be attributed are shown explicitly. Try `agentdoctor flamegraph --demo --format text`.
 
 - `agentdoctor timeline [--session ID]`: session span, tool wall time with parallel tools merged (and the plain sum shown separately), calls without results, and idle gaps.
