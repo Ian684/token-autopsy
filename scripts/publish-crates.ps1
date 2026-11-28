@@ -33,8 +33,20 @@ $dest = 'crates/server/web-dist'
 if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
 Copy-Item -Recurse apps/web/dist $dest
 
+# A previous dry run leaves packaged and extracted copies of the same version
+# behind (~/.cargo/registry/src), which cargo would reuse
+# instead of the current sources.
+$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+Get-ChildItem (Join-Path $cargoHome 'registry/src') -Directory -ErrorAction SilentlyContinue |
+    ForEach-Object { Get-ChildItem $_.FullName -Directory -Filter 'token-autopsy-*' } |
+    Remove-Item -Recurse -Force
+
 # 3. Package every crate in dependency order and build each package in
 #    isolation (cargo resolves the not-yet-published siblings locally).
+# Verification builds go to their own folder: cargo never rebuilds a registry
+# crate of an unchanged version, so a shared target/ would reuse stale builds.
+$env:CARGO_TARGET_DIR = Join-Path (Get-Location) 'target/publish-check'
+if (Test-Path $env:CARGO_TARGET_DIR) { Remove-Item -Recurse -Force $env:CARGO_TARGET_DIR }
 $cargoArgs = @('publish', '--workspace', '--exclude', 'token-autopsy-bench', '--locked', '--allow-dirty')
 if (-not $Publish) { $cargoArgs += '--dry-run' }
 cargo @cargoArgs
