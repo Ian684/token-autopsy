@@ -7,6 +7,7 @@ Nothing has been released yet. Everything below is in the `Unreleased` section a
 ## [Unreleased]
 
 ### Added
+- **Release workflow:** builds Linux, macOS and Windows binaries with the Web Studio embedded, smoke-tests them, and writes SHA-256 checksums. Pushing a version tag creates a draft release that a person publishes.
 - **Overview and Progress:** the Overview shows sessions and findings per period. Progress points link to their event in the session replay.
 - **Recall pass:** `diagnose --recall-sample` draws a seeded sample of sessions without findings, and `--review ID=…` records missed waste. `--labels-report` shows the miss rate with a Wilson interval.
 - **Task level:** `token-autopsy task link|unlink|list` connects sessions to a task. The flame graph can group task → session → turn → request (`?group=task`, Profiler toggle), and stays conserved.
