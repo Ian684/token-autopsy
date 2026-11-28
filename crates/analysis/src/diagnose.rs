@@ -38,6 +38,9 @@ pub struct Config {
     pub use_write_tracking: bool,
     pub use_result_fp: bool,
     pub use_error_sig: bool,
+    /// Raise R03/R04 from medium to high confidence when the behaviour
+    /// graph shows a state cycle over the same steps (P4-11).
+    pub use_graph_evidence: bool,
 }
 
 impl Default for Config {
@@ -56,6 +59,7 @@ impl Default for Config {
             use_write_tracking: true,
             use_result_fp: true,
             use_error_sig: true,
+            use_graph_evidence: true,
         }
     }
 }
@@ -873,6 +877,9 @@ pub fn diagnose_session(
     oscillations(&s, session_id, cfg, &mut out);
     context_bloat(&s, session_id, usages, cfg, &mut out);
     failure_storms(&s, session_id, cfg, &mut out);
+    if cfg.use_graph_evidence {
+        corroborate_with_graph(events, &mut out);
+    }
     out.sort_by(|a, b| {
         b.severity
             .cmp(&a.severity)
@@ -880,6 +887,50 @@ pub fn diagnose_session(
             .then(a.rule_id.cmp(b.rule_id))
     });
     out
+}
+
+/// Graph-backed evidence (P4-11): a medium-confidence failure loop (R03) or
+/// edit oscillation (R04) without counter-evidence becomes high confidence
+/// when the behaviour graph independently finds a state cycle (the session
+/// returned to a state it had been in) over the same tool calls. Calls are
+/// matched through their tool_call_id, which links the finding's calls to
+/// the cycle's observed results.
+fn corroborate_with_graph(events: &[DiagEvent], out: &mut [Finding]) {
+    let g = crate::graph::build(events);
+    if g.summary.cycles.is_empty() {
+        return;
+    }
+    let call_of: HashMap<&str, &str> = events
+        .iter()
+        .filter_map(|e| e.tool_call_id.as_deref().map(|t| (e.event_id.as_str(), t)))
+        .collect();
+    for f in out.iter_mut() {
+        if !matches!(f.rule_id, "R03" | "R04")
+            || f.confidence_level != Level::Medium
+            || !f.counterevidence.is_empty()
+        {
+            continue;
+        }
+        let mine: BTreeSet<&str> = f
+            .event_ids
+            .iter()
+            .filter_map(|id| call_of.get(id.as_str()).copied())
+            .collect();
+        let confirmed = g.summary.cycles.iter().any(|c| {
+            c.evidence
+                .iter()
+                .filter_map(|id| call_of.get(id.as_str()))
+                .any(|t| mine.contains(t))
+        });
+        if confirmed {
+            f.confidence_level = Level::High;
+            f.evidence.push(
+                "the behaviour graph independently shows a state cycle over these steps (the session returned to a state it had already been in)".into(),
+            );
+            f.confidence_basis
+                .push_str("; confirmed by a state cycle in the behaviour graph");
+        }
+    }
 }
 
 /// Count-only baseline for E2: same rules without any state awareness.

@@ -33,6 +33,7 @@ Per rule, naive precision is R01 0.38, R02 0.16, R03 0.50, R04 0.19, R06 0.25, a
 | no write tracking | 0.90 | 1.00 | 0.90 | 1.00 | re-runs after edits become false positives |
 | no result fingerprint | 1.00 | 0.58 | 0.90 | 1.00 | content equality unproven → findings drop to medium; changing output gets flagged |
 | no error signature | 1.00 | 0.74 | 0.95 | 1.00 | failure loops drop to medium; changing errors get flagged |
+| no graph evidence (added 2026-11-28, P4-11) | 1.00 | 1.00 | 1.00 | 1.00 | **no measurable effect here**: the set is at the ceiling, and no labelled scenario has a single undo back to an observed state. The upgrade is shown on a targeted case (`a_single_undo_back_to_an_observed_state_is_confirmed_by_the_graph`); its real-data effect is unmeasured. |
 
 ## Real-data smoke run (no labels, counts only)
 On the author's own logs (316 Codex + 9 Claude Code files, throwaway DB, deleted afterwards), scan took 13.8 s and diagnose 1.2 s. Findings: R01 7, R02 20, R03 7, R04 1, R05 132, R06 15. By confidence: 13 high, 34 medium, 135 low.

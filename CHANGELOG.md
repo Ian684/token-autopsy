@@ -31,6 +31,7 @@ Nothing has been released yet. Everything below is in the `Unreleased` section a
 - **Ingestion:** incremental, idempotent import of Codex CLI and Claude Code logs, including `.jsonl.zst`, truncation, copies and stream duplicates. Unknown usage is counted, never shown as 0.
 
 ### Changed
+- **Graph-backed evidence:** a medium-confidence R03/R04 finding becomes high when the behaviour graph independently finds a state cycle over the same calls. The ablation shows no gain on the synthetic set, and this is reported. In the state graph, a file whose edits were all undone now counts as back in its original state.
 - **Timestamps:** timestamps with a UTC offset are stored in UTC, so daily totals and date filters use the right day. Logs already in UTC are unchanged.
 - **Faster session list and usage totals:** both are now computed with grouped SQL aggregates, with the same unknown semantics. At 1M events the session list dropped from 45 s to 0.59 s and peak RSS from 290 to 52 MiB.
 

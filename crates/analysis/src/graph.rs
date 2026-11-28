@@ -185,8 +185,11 @@ pub fn build(events: &[DiagEvent]) -> BehaviorGraph {
         *prev = Some((n, ev.to_owned()));
     };
     let workspace = |ps: &BTreeMap<String, Vec<(String, String)>>| -> String {
+        // A file whose edits were all undone is back in its original state:
+        // an empty stack must fingerprint like no entry at all.
         let parts: Vec<String> = ps
             .iter()
+            .filter(|(_, st)| !st.is_empty())
             .map(|(p, st)| {
                 format!(
                     "{p}={}",

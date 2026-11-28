@@ -3,7 +3,28 @@
 _Last updated: 2026-11-28_
 
 ## Current phase
-Spec AGENTS.md v1.1 (see GAP_ANALYSIS.md). Phases 7 and 8 are done except the live-data experiments (P7-08, P8-05: need real tasks and runs the user executes by hand). Phase 9 has started: G-04 (watch, SSE, Live Monitor) G-13, G-14, G-01/G-03 (SDK, AIR import), G-02 and G-09 (licenses) are done. Next: the other V1.0 gaps ( SDK, Behavior Graph page, E3/E7/E8, docs), then the remaining Phase 2–4 items. Waiting on the user: publishing authorization, the name check, optional real labels and manual runs.
+Spec AGENTS.md v1.1. Phase 9 V1.0 gaps G-01…G-15 are done, except the parts blocked on publishing: G-08 report channel, G-09 CI audit run, checksums. Also done: P2-10, P4-09 (E3), P4-10 and P4-11 (neutral ablation).
+
+Still open and unblocked:
+- P2-08 (Codex subagent linkage, needs a read-only look at real log structure);
+- P3-05 (task level);
+- P4-07c (recall tooling);
+- E1-02 (scripted ccusage cross-check);
+- P0-05 (related work).
+
+Waiting on the user:
+- push/release, which unlocks three-OS CI, `cargo audit`, release checksums and the security report channel;
+- the name check (P0-04);
+- optional real labels;
+- optional manual live runs (E6 live);
+- the 12 real tasks (P6-08).
+
+## Update 2026-11-28 (nineteenth round): G-07, G-15, P2-10, E3, P4-11
+- G-07: projects as salted working-directory fingerprints (migration 9, filter, `/projects`, `data purge --project`); OpenAPI 3.1 document kept in sync with the router by a test.
+- G-15: Overview day/week/month; flame graph cost and inferred active time (conserved); project and model filters in the top bar.
+- P2-10: `claude_mixed` fixture (offsets, model switch, interleaved stream updates). It exposed that offset timestamps were stored as written (wrong UTC day); they are now normalized to UTC.
+- P4-09 E3 (synthetic): every level conserves. Codex tool calls cannot be linked to requests (the source has no request ID).
+- P4-11: graph-backed confidence for R03/R04. Neutral ablation (synthetic set at ceiling), positive path tested. Fixed the state fingerprint so a fully undone file equals its original state.
 
 ## Update 2026-11-28 (eighteenth round): G-06, G-05, G-10 E7, G-11 E8
 - G-06: time to first pass, time to acceptance, and recovery times in the progress report.

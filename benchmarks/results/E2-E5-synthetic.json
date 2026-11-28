@@ -9,6 +9,7 @@
     "storm_min": 3,
     "use_epoch": true,
     "use_error_sig": true,
+    "use_graph_evidence": true,
     "use_result_fp": true,
     "use_write_tracking": true,
     "window_events": 100,
@@ -751,6 +752,88 @@
         }
       },
       "variant": "no error signature"
+    },
+    {
+      "any": {
+        "overall": {
+          "fn_": 0,
+          "fp": 0,
+          "tp": 19
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "errors_any": [],
+      "high": {
+        "overall": {
+          "fn_": 0,
+          "fp": 0,
+          "tp": 19
+        },
+        "per_rule": {
+          "R01": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R02": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R03": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 5
+          },
+          "R04": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          },
+          "R05": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 0
+          },
+          "R06": {
+            "fn_": 0,
+            "fp": 0,
+            "tp": 3
+          }
+        }
+      },
+      "variant": "no graph evidence"
     }
   ],
   "experiment": "E2 detection + E5 ablation",

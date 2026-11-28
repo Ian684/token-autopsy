@@ -365,6 +365,13 @@ fn main() {
                 ..base.clone()
             },
         ),
+        (
+            "no graph evidence",
+            Config {
+                use_graph_evidence: false,
+                ..base.clone()
+            },
+        ),
     ] {
         let r = run_all(&cfg);
         let hi = score(&r, Mode::High, None);
