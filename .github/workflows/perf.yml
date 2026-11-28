@@ -40,9 +40,9 @@ jobs:
       - name: publish results as annotations (readable without login)
         run: |
           echo "::notice title=E8 machine::cpus=$(nproc) mem=$(free -g | awk '/Mem:/{print $2}')GiB $(lscpu | grep 'Model name' | sed 's/Model name: *//')"
-          grep -v '^wrote' perf.txt | sed 's/  */ /g' | while IFS= read -r line; do
-            [ -n "$line" ] && echo "::notice title=E8::$line"
-          done
+          # One annotation per size (GitHub shows at most 10 per step).
+          grep -v '^wrote' perf.txt | sed 's/  */ /g' | awk '/ events / { if (buf) print buf; buf = $0; next } { buf = buf " |" $0 } END { if (buf) print buf }' |
+            while IFS= read -r line; do echo "::notice title=E8::$line"; done
       - uses: actions/upload-artifact@v4
         with:
           name: e8-reference
