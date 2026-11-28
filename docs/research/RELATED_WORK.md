@@ -17,6 +17,6 @@ Status per entry: **tried** (installed and run on real data), **read** (document
 | Reasoning as a subset of output (Codex) | yes | yes (equal) |
 | Claude thinking tokens | not reported | reported as a subset |
 | Unknown ≠ 0 (missing fields counted separately) | not observed | yes |
-| Cost estimate | yes | not yet |
+| Cost estimate | yes | yes, from verified list prices; unknown models are N/A (equal to ccusage to the micro-dollar on Claude, E1) |
 | Session → turn → subagent → request attribution with conservation check | not observed | yes |
 | Network use by default | telemetry ping + price fetch | none |
