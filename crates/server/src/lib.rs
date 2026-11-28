@@ -248,6 +248,7 @@ pub struct Q {
     format: Option<String>,
     project: Option<String>,
     model: Option<String>,
+    group: Option<String>,
 }
 
 fn day(s: &Option<String>) -> Result<Option<String>, ApiError> {
@@ -289,6 +290,27 @@ fn filter(q: &Q) -> Result<Filter, ApiError> {
             Some(_) => return Err(bad("invalid model")),
         },
     })
+}
+
+/// User-defined tasks (linked from the CLI) and their sessions.
+async fn tasks(State(st): State<AppState>) -> ApiResult {
+    let label = st.label();
+    let v = with_store(&st, move |s| {
+        let mut by: std::collections::BTreeMap<String, Vec<Value>> =
+            std::collections::BTreeMap::new();
+        for (t, p, sid) in s.task_links()? {
+            by.entry(t)
+                .or_default()
+                .push(json!({ "provider": p, "session_id": sid }));
+        }
+        let items: Vec<Value> = by
+            .into_iter()
+            .map(|(t, sessions)| json!({ "task_id": t, "sessions": sessions }))
+            .collect();
+        Ok(json!({ "data": label, "items": items }))
+    })
+    .await?;
+    Ok(Json(v))
 }
 
 async fn models(State(st): State<AppState>) -> ApiResult {
@@ -517,6 +539,11 @@ async fn flamegraph(State(st): State<AppState>, Query(q): Query<Q>) -> ApiResult
     };
     let label = st.label();
     let prices = st.prices.clone();
+    let by_task = match q.group.as_deref() {
+        None | Some("") | Some("session") => false,
+        Some("task") => true,
+        Some(g) => return Err(bad(format!("unknown group {g:?}"))),
+    };
     let v = with_store(&st, move |s| {
         let rows = s.usage_rows(&f)?;
         let root = f.session_id.as_deref().map_or("all sessions".to_owned(), |x| format!("session {x}"));
@@ -526,7 +553,15 @@ async fn flamegraph(State(st): State<AppState>, Query(q): Query<Q>) -> ApiResult
             (None, "cost") => Box::new(move |u| agentdoctor_analysis::measures::cost_micro_usd(&prices, u)),
             _ => Box::new(move |u| times.get(&u.request_key).copied()),
         };
-        let tree = agentdoctor_analysis::build_tree_by(&rows, &*measure, &root);
+        let mut tree = agentdoctor_analysis::build_tree_by(&rows, &*measure, &root);
+        if by_task {
+            let links: std::collections::HashMap<String, String> = s
+                .task_links()?
+                .into_iter()
+                .map(|(t, p, sid)| (format!("{p}:{sid}"), t))
+                .collect();
+            tree = agentdoctor_analysis::group_by_task(tree, &|name| links.get(name).cloned());
+        }
         let rec = agentdoctor_analysis::reconcile_by(&tree, &rows, &*measure);
         if !rec.conserved {
             return Err("attribution not conserved".into());
@@ -1312,6 +1347,7 @@ pub fn router(state: AppState) -> Router {
         .route("/openapi.json", get(openapi))
         .route("/projects", get(projects))
         .route("/models", get(models))
+        .route("/tasks", get(tasks))
         .route("/sessions", get(sessions))
         .route("/sessions/{id}", get(session_detail))
         .route("/sessions/{id}/events", get(session_events))

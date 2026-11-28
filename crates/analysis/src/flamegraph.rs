@@ -35,6 +35,7 @@ pub fn escape(s: &str) -> String {
 fn fill(kind: FrameKind) -> &'static str {
     match kind {
         FrameKind::Root => "#5b6170",
+        FrameKind::Task => "#8a5a2b",
         FrameKind::Session => "#2f6db5",
         FrameKind::Turn => "#3f8f6b",
         FrameKind::Unattributed => "#9aa0a6",
@@ -46,6 +47,7 @@ fn fill(kind: FrameKind) -> &'static str {
 fn kind_word(kind: FrameKind) -> &'static str {
     match kind {
         FrameKind::Root => "all",
+        FrameKind::Task => "task",
         FrameKind::Session => "session",
         FrameKind::Turn => "turn",
         FrameKind::Unattributed => "unattributed",

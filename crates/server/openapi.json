@@ -266,6 +266,42 @@
         }
       }
     },
+    "/tasks": {
+      "get": {
+        "summary": "User-defined tasks (linked with `agentdoctor task link`) and their sessions",
+        "tags": [
+          "data"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "JSON object labelled with `data` (DEMO or local).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/sessions": {
       "get": {
         "summary": "Sessions with usage (unknown counted, never 0); cursor pagination",
@@ -699,7 +735,16 @@
             "schema": {
               "type": "string"
             },
-            "description": "total | input | input_uncached | cache_read | cache_write | output"
+            "description": "total | input | input_uncached | cache_read | cache_write | output | cost | time"
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "session (default) | task: put sessions under their linked task"
           }
         ],
         "responses": {

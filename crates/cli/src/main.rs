@@ -304,6 +304,11 @@ enum Cmd {
         #[arg(long)]
         watch: bool,
     },
+    /// Tasks above sessions: link sessions to a task ID (e.g. an acceptance spec's task_id).
+    Task {
+        #[command(subcommand)]
+        cmd: TaskCmd,
+    },
     /// Manage AgentDoctor's own data: purge, rebuild, retention. Log files are never touched.
     Data {
         #[command(subcommand)]
@@ -879,6 +884,51 @@ fn run(cli: Cli) -> R<()> {
             ))?;
             Ok(())
         }
+        Cmd::Task { cmd } => {
+            let (store, _) = open_db(&cli.db)?;
+            match cmd {
+                TaskCmd::Link {
+                    task,
+                    session,
+                    agent,
+                } => {
+                    store.link_task(&task, agent.provider(), &session)?;
+                    println!(
+                        "linked {} session {session} to task {task}",
+                        agent.provider().as_str()
+                    );
+                }
+                TaskCmd::Unlink {
+                    task,
+                    session,
+                    agent,
+                } => {
+                    let removed = store.unlink_task(&task, agent.provider(), &session)?;
+                    println!("{}", if removed { "unlinked" } else { "no such link" });
+                }
+                TaskCmd::List { json } => {
+                    let links = store.task_links()?;
+                    if json {
+                        let v: Vec<_> = links
+                            .iter()
+                            .map(
+                                |(t, p, s)| json!({ "task_id": t, "provider": p, "session_id": s }),
+                            )
+                            .collect();
+                        println!("{}", serde_json::to_string_pretty(&json!({ "links": v }))?);
+                    } else if links.is_empty() {
+                        println!(
+                            "No tasks yet. Link one with `{APP} task link TASK --session ID`."
+                        );
+                    } else {
+                        for (t, p, s) in &links {
+                            println!("{t:<24} {p}:{s}");
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
         Cmd::Data { cmd } => {
             let (mut store, _) = open_db(&cli.db)?;
             data_cmd(&mut store, cmd)
@@ -1421,6 +1471,31 @@ enum ConfArg {
     Low,
     Medium,
     High,
+}
+
+#[derive(Subcommand)]
+enum TaskCmd {
+    /// Link a session to a task.
+    Link {
+        task: String,
+        #[arg(long)]
+        session: String,
+        #[arg(long, value_enum, default_value = "claude")]
+        agent: Agent,
+    },
+    /// Remove a link.
+    Unlink {
+        task: String,
+        #[arg(long)]
+        session: String,
+        #[arg(long, value_enum, default_value = "claude")]
+        agent: Agent,
+    },
+    /// List tasks and their sessions.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]

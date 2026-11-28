@@ -971,3 +971,56 @@ async fn flamegraph_cost_and_time_measures_are_conserved() {
     .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn flamegraph_groups_by_linked_task_and_stays_conserved() {
+    let mut store = Store::open_in_memory().unwrap();
+    let fx = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic");
+    store
+        .ingest_file(Provider::ClaudeCode, &fx.join("claude/normal.jsonl"))
+        .unwrap();
+    store
+        .ingest_file(Provider::Codex, &fx.join("codex/normal.jsonl"))
+        .unwrap();
+    store
+        .link_task("fix-login", Provider::ClaudeCode, "syn-claude-0001")
+        .unwrap();
+    let a = router(AppState::new(
+        store,
+        TOKEN.into(),
+        PORT,
+        false,
+        PriceTable::builtin(),
+        "test",
+    ));
+    let v = get_json(&a, "/api/v1/flamegraph?group=task").await;
+    assert_eq!(v["reconciliation"]["conserved"], true);
+    let tasks: Vec<(String, String)> = v["tree"]["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["kind"].as_str().unwrap().to_owned(),
+                c["name"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        tasks,
+        vec![
+            ("task".into(), "(no task)".into()),
+            ("task".into(), "fix-login".into())
+        ]
+    );
+    let t = get_json(&a, "/api/v1/tasks").await;
+    assert_eq!(t["items"][0]["task_id"], "fix-login");
+    let (s, _, _) = send(
+        &a,
+        req("GET", "/api/v1/flamegraph?group=week")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}

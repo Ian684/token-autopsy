@@ -47,3 +47,9 @@ The flame graph can use two non-token measures. Both are per request and additiv
 
 - **Cost:** the list-price estimate of each request in micro-USD, rounded per request. Requests that cannot be priced are unknown and have no width.
 - **Active time (inferred):** the time from a request to the next request of the same session, capped at 5 minutes; longer gaps count as idle. The last request of a session and untimed requests are unknown. This is an inference from timestamps, not a measured duration.
+
+## Task level (P3-05)
+
+Logs carry no stable task identity: a Codex `task_started` is a turn, not a task. So tasks are defined by the user, who links sessions to a task ID with `agentdoctor task link TASK --session ID`, typically an acceptance spec's `task_id`.
+
+With `group=task`, the tree becomes root → task → session → turn → [subagent] → request. Sessions without a link go under an explicit `(no task)` frame. Frames are only regrouped, so the conservation checks still hold.

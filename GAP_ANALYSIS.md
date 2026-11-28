@@ -30,7 +30,7 @@ Status key:
 | Overview | PARTIAL | KPIs, day/week/month trend with exact sums, cost coverage, unknown counts and drill-down. Missing: session/anomaly trend. |
 | Live Monitor | DONE (2026-11-28) | Watch toggle (off by default, pause at once), SSE with resume, active/idle sessions, per-poll log, truncation/failure counts, waste hints (G-04, ADR-0021). |
 | Session Explorer & Replay | PARTIAL | Search, sorting, detail, timeline, step replay, graph summary, parent and subagent sessions. |
-| Token Profiler | PARTIAL | Zoomable flame graph with 6 token metrics plus cost (micro-USD, list-price estimate) and inferred active time, all conserved; primary categories. Missing: the task level (P3-05). |
+| Token Profiler | DONE (2026-11-28) | Zoomable flame graph with 6 token metrics plus cost and inferred active time, optional task level (user-linked), all conserved; primary categories. |
 | Behavior Graph | DONE (2026-11-28) | Lane layout by time, node/edge-kind filters, observed vs inferred, cycles-only, one node per file, details with evidence, jump to the event in the session replay, table alternative. |
 | Waste Inspector | DONE | Filters, evidence/counter-evidence, explain, local labels, de-duplicated impact. |
 | Progress Inspector | PARTIAL | Bounds chart, streams, regressions, stalls. Missing: jump from a point to its event in the session. |
@@ -68,7 +68,7 @@ Status key:
 
 | Item | Status |
 |---|---|
-| 6.1 Attribution tree, conservation, wall-time union | DONE, incl. primary category attribution (G-05). Task level P3-05 TODO |
+| 6.1 Attribution tree, conservation, wall-time union | DONE, incl. primary categories (G-05) and the task level (P3-05) |
 | 6.2 Behaviour graph, SCC cycles | DONE (graph-backed evidence P4-11 TODO) |
 | 6.3 R01–R08 | DONE |
 | 6.4 Progress | DONE (incl. time-to-first-pass, time-to-acceptance and recovery times, G-06) |

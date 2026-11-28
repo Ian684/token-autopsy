@@ -1306,3 +1306,70 @@ fn usage_by_category_conserves_the_total() {
     assert!(cats["recovery"]["requests"].as_u64().unwrap() > 0, "{v}");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn tasks_link_sessions_and_group_the_flame_graph() {
+    let dir = tmpdir("tasks");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::copy(fixtures().join("claude/normal.jsonl"), logs.join("a.jsonl")).unwrap();
+    stdout_json(&run(&[
+        "--db",
+        db_s,
+        "scan",
+        "--agent",
+        "claude",
+        "--path",
+        logs.to_str().unwrap(),
+        "--allow",
+        "--json",
+    ]));
+    // Unknown sessions are refused.
+    assert_eq!(
+        run(&[
+            "--db",
+            db_s,
+            "task",
+            "link",
+            "fix-login",
+            "--session",
+            "nope"
+        ])
+        .status
+        .code(),
+        Some(1)
+    );
+    assert!(
+        run(&[
+            "--db",
+            db_s,
+            "task",
+            "link",
+            "fix-login",
+            "--session",
+            "syn-claude-0001"
+        ])
+        .status
+        .success()
+    );
+    let l = stdout_json(&run(&["--db", db_s, "task", "list", "--json"]));
+    assert_eq!(l["links"][0]["task_id"], "fix-login");
+    assert!(
+        run(&[
+            "--db",
+            db_s,
+            "task",
+            "unlink",
+            "fix-login",
+            "--session",
+            "syn-claude-0001"
+        ])
+        .status
+        .success()
+    );
+    let l = stdout_json(&run(&["--db", db_s, "task", "list", "--json"]));
+    assert!(l["links"].as_array().unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}

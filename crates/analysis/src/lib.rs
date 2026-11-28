@@ -64,6 +64,8 @@ impl Metric {
 #[serde(rename_all = "snake_case")]
 pub enum FrameKind {
     Root,
+    /// A user-defined task above sessions (P3-05).
+    Task,
     Session,
     Turn,
     Unattributed,
@@ -154,6 +156,26 @@ impl Frame {
 }
 
 pub const UNATTRIBUTED: &str = "(unattributed)";
+pub const NO_TASK: &str = "(no task)";
+
+/// Puts session frames under task frames (task → session → turn → request).
+/// `task_of` maps a session frame name (`provider:session_id`) to a task;
+/// sessions without one go under an explicit `(no task)` frame. Values are
+/// only regrouped, so the tree stays conserved.
+pub fn group_by_task(mut root: Frame, task_of: &dyn Fn(&str) -> Option<String>) -> Frame {
+    let mut tasks: BTreeMap<String, Frame> = BTreeMap::new();
+    for s in std::mem::take(&mut root.children) {
+        let t = task_of(&s.name).unwrap_or_else(|| NO_TASK.to_owned());
+        tasks
+            .entry(t.clone())
+            .or_insert_with(|| Frame::new(FrameKind::Task, t))
+            .children
+            .push(s);
+    }
+    root.children = tasks.into_values().collect();
+    root.finish();
+    root
+}
 
 /// Builds the attribution tree. Every request lands in exactly one leaf.
 pub fn build_tree(usages: &[Usage], metric: Metric, root_name: &str) -> Frame {
@@ -278,6 +300,52 @@ pub fn reconcile_by(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn grouping_by_task_keeps_conservation() {
+        use agentdoctor_air::{Provider, SourceMode, SourceRef};
+        let u = |k: &str, sid: &str, v: u64| Usage {
+            request_key: k.into(),
+            provider: Provider::Codex,
+            session_id: sid.into(),
+            agent_id: None,
+            turn_id: None,
+            timestamp_utc: None,
+            model: None,
+            input_uncached: Some(v),
+            input_cache_read: Some(0),
+            input_cache_write: Some(0),
+            output_total: Some(0),
+            reasoning_subset: None,
+            raw_total: None,
+            cache_write_1h: None,
+            speed: None,
+            inference_geo: None,
+            source_mode: SourceMode::Delta,
+            source_ref: SourceRef {
+                source_id: "s".into(),
+                record_offset: None,
+                record_id: None,
+                digest: None,
+            },
+            quality_flags: vec![],
+        };
+        let us = vec![u("a", "s1", 10), u("b", "s2", 20), u("c", "s3", 30)];
+        let tree = build_tree(&us, Metric::Total, "all");
+        let g = group_by_task(tree, &|name| {
+            (name != "codex:s3").then(|| "fix-login".to_owned())
+        });
+        assert!(g.is_conserved());
+        assert_eq!(g.value, 60);
+        let names: Vec<(&str, u64)> = g
+            .children
+            .iter()
+            .map(|c| (c.name.as_str(), c.value))
+            .collect();
+        assert_eq!(names, vec![("(no task)", 30), ("fix-login", 30)]);
+        assert!(g.children.iter().all(|c| c.kind == FrameKind::Task));
+        assert!(reconcile(&g, &us, Metric::Total).conserved);
+    }
+
     use super::*;
     use agentdoctor_air::{Provider, SourceMode, SourceRef};
 

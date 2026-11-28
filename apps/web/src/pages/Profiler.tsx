@@ -5,14 +5,15 @@ import { fmtInt, fmtMs, fmtTally, layoutIcicle, pct } from "../format";
 import type { Key } from "../i18n";
 
 const METRICS = ["total", "input", "input_uncached", "cache_read", "cache_write", "output", "cost", "time"] as const;
-const KIND_WORD: Record<Frame["kind"], string> = { root: "all", session: "session", turn: "turn", unattributed: "unattributed", agent: "subagent", request: "request" };
+const KIND_WORD: Record<Frame["kind"], string> = { root: "all", task: "task", session: "session", turn: "turn", unattributed: "unattributed", agent: "subagent", request: "request" };
 
 export function Profiler() {
   const { api, t } = useApp();
   const loc = useLoc();
   const f = { ...filtersOf(loc), session: loc.params.get("session") ?? undefined };
   const metric = loc.params.get("metric") ?? "total";
-  const a = useAsync(() => api.flamegraph({ ...f, metric }), [f.agent, f.since, f.until, f.session, metric]);
+  const group = loc.params.get("group") === "task" ? "task" : undefined;
+  const a = useAsync(() => api.flamegraph({ ...f, metric, group }), [f.agent, f.since, f.until, f.session, metric, group]);
   return (
     <>
       <h1>{t("nav_profiler")}</h1>
@@ -22,6 +23,9 @@ export function Profiler() {
           <select value={metric} onChange={(e) => navigate("/profiler", { metric: e.target.value, session: f.session ?? null })}>
             {METRICS.map((m) => <option key={m} value={m}>{t(`m_${m}` as const)}</option>)}
           </select>
+        </label>
+        <label className="small">
+          <input type="checkbox" checked={group === "task"} onChange={(e) => navigate("/profiler", { metric, session: f.session ?? null, group: e.target.checked ? "task" : null })} /> {t("group_by_task")}
         </label>
         {f.session && (
           <button className="btn" onClick={() => navigate("/profiler", { metric, session: null })}>

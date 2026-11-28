@@ -70,7 +70,7 @@ export type EventItem = {
 };
 
 export type Frame = {
-  kind: "root" | "session" | "turn" | "unattributed" | "agent" | "request";
+  kind: "root" | "task" | "session" | "turn" | "unattributed" | "agent" | "request";
   name: string;
   self_value: number;
   value: number;
@@ -497,7 +497,7 @@ export function client(token: string) {
     session: (id: string) => call<SessionDetail>(`/sessions/${encodeURIComponent(id)}`),
     events: (id: string, cursor?: string | null) => call<Page<EventItem>>(`/sessions/${encodeURIComponent(id)}/events${qs({ cursor, limit: 500 })}`),
     graph: (id: string) => call<GraphResponse>(`/sessions/${encodeURIComponent(id)}/graph`),
-    flamegraph: (f: Filters & { metric?: string }) => call<FlameResponse>(`/flamegraph${qs(f)}`),
+    flamegraph: (f: Filters & { metric?: string; group?: string }) => call<FlameResponse>(`/flamegraph${qs(f)}`),
     findings: (f: Filters & { min_confidence?: string; rule?: string }) => call<FindingsResponse>(`/findings${qs(f)}`),
     explain: (id: string) => call<ExplainResponse>(`/findings/${encodeURIComponent(id)}/explain`),
     label: (id: string, label: string) =>

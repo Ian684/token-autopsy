@@ -154,6 +154,14 @@ CREATE INDEX usage_session ON usage(provider, session_id);
         "ALTER TABLE sessions ADD COLUMN project_id TEXT;
          CREATE INDEX sessions_project ON sessions(project_id);",
     ),
+    (
+        10,
+        // User-defined tasks above sessions (P3-05). Logs carry no stable
+        // task identity, so the user links sessions to a task ID.
+        "CREATE TABLE task_sessions(
+           task_id TEXT NOT NULL, provider TEXT NOT NULL, session_id TEXT NOT NULL,
+           linked_at INTEGER NOT NULL, PRIMARY KEY(task_id, provider, session_id));",
+    ),
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -1191,6 +1199,47 @@ impl Store {
                 .then_with(|| a.project_id.cmp(&b.project_id))
         });
         Ok(v)
+    }
+
+    /// Links a session to a task (idempotent). Fails if the session is unknown.
+    pub fn link_task(&self, task_id: &str, provider: Provider, session_id: &str) -> Result<()> {
+        if task_id.is_empty() || task_id.len() > 128 || task_id.chars().any(char::is_control) {
+            return Err(StoreError::Invalid(
+                "task id: 1–128 printable characters".into(),
+            ));
+        }
+        let known: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE provider = ?1 AND id = ?2)",
+            params![provider.as_str(), session_id],
+            |r| r.get(0),
+        )?;
+        if !known {
+            return Err(StoreError::Invalid(format!(
+                "no {} session {session_id:?}",
+                provider.as_str()
+            )));
+        }
+        self.conn.execute(
+            "INSERT OR IGNORE INTO task_sessions(task_id, provider, session_id, linked_at) VALUES (?1, ?2, ?3, ?4)",
+            params![task_id, provider.as_str(), session_id, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn unlink_task(&self, task_id: &str, provider: Provider, session_id: &str) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM task_sessions WHERE task_id = ?1 AND provider = ?2 AND session_id = ?3",
+            params![task_id, provider.as_str(), session_id],
+        )? > 0)
+    }
+
+    /// (task, provider, session) links, ordered by task.
+    pub fn task_links(&self) -> Result<Vec<(String, String, String)>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT task_id, provider, session_id FROM task_sessions ORDER BY task_id, provider, session_id")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Models seen in usage, with request counts (most used first).
