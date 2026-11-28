@@ -297,6 +297,36 @@ export type ExperimentDetail = {
   comparisons: (Comparison | { error: string })[];
 };
 
+export type RegisteredManifest = {
+  manifest_id: string;
+  registered_at_unix: number;
+  spec_id: string;
+  manifest: ExperimentDetail["manifest"]["manifest"] & { limits: { max_tokens_per_run: number | null; max_wall_s_per_run: number | null; max_total_tokens: number | null } };
+  runs_planned: number;
+  schedule_preview: string[];
+  replay_available: boolean;
+};
+export type ImportResult = { batch_id: string; runs: number; registered_before_runs: boolean; order_note: string | null };
+
+export type StrategyPatch = {
+  patch_id: string;
+  strategy: string;
+  title: string;
+  target_sha256: string;
+  diff: string;
+  rationale: string;
+  rule_ids: string[];
+  finding_ids: string[];
+  must_not_change: string[];
+  rollback: string;
+  hypothesis: string;
+  estimated_affected_tokens: number;
+  instruction_token_delta: number;
+};
+export type Combo = { patch_ids: string[]; estimated_affected_tokens: number; instruction_token_delta: number; pareto: boolean };
+export type Verification = { status: "not tested" | "tested" | "error"; batch_id?: string; runner?: string; verdict?: Verdict; message?: string };
+export type OptimizePlan = { data: DataLabel; candidates: StrategyPatch[]; combinations: Combo[]; verification: Record<string, Verification>; note: string };
+export type ArmPoint = { batch_id: string; arm_id: string; runner: string; runs: number; success_rate: number | null; median_tokens: number | null; median_wall_ms: number | null; median_cost_usd: number | null; pareto: boolean };
 const KEY = "agentdoctor.token";
 
 /** Reads #token=… once, keeps it for this tab, and clears it from the URL. */
@@ -365,6 +395,14 @@ export function client(token: string) {
     promptAudit: (text: string) => call<PromptAuditResponse>("/prompt/audit", { method: "POST", body: JSON.stringify({ text }) }),
     experiments: () => call<{ data: DataLabel; items: Batch[] }>("/experiments"),
     experiment: (id: string) => call<ExperimentDetail>(`/experiments/${encodeURIComponent(id)}`),
+    manifests: () => call<{ data: DataLabel; items: RegisteredManifest[] }>("/experiments/manifests"),
+    replayManifest: (id: string) => call<{ batch_id: string; runs: number }>(`/experiments/manifests/${encodeURIComponent(id)}/replay`, { method: "POST", body: "{}" }),
+    importRuns: (id: string, runs: { arm_id: string; session_id: string }[]) =>
+      call<ImportResult>(`/experiments/manifests/${encodeURIComponent(id)}/import`, { method: "POST", body: JSON.stringify({ runs }) }),
+    optimizePlan: (text: string, session?: string) => call<OptimizePlan>("/optimize/plan", { method: "POST", body: JSON.stringify({ text, session }) }),
+    optimizePreview: (text: string, patch_ids: string[], session?: string) =>
+      call<{ patch: StrategyPatch; text: string }>("/optimize/preview", { method: "POST", body: JSON.stringify({ text, patch_ids, session }) }),
+    pareto: () => call<{ data: DataLabel; items: ArmPoint[] }>("/experiments/pareto"),
     rescan: () => call<{ files: number; failures: number; report: { usage_inserted: number; events_inserted: number } }>("/scan", { method: "POST" }),
   };
 }

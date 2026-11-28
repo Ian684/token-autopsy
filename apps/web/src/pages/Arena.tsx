@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { ArmStats, Comparison, Dist, RunResult, RunStatus } from "../api";
 import { Status, navigate, useApp, useAsync, useLoc } from "../app";
 import type { Key } from "../i18n";
@@ -27,6 +27,7 @@ export function Arena() {
     <>
       <h1>{t("nav_arena")}</h1>
       <p className="muted small">{t("arena_intro")}</p>
+      <Launch onDone={(id) => { list.reload(); navigate("/arena", { batch: id }); }} />
       <Status a={list}>
         {(l) =>
           l.items.length === 0 ? (
@@ -52,6 +53,79 @@ export function Arena() {
   );
 }
 
+/** Registered manifests: plan preview, free replay, and import of runs the
+ * user executed by hand (session IDs only; the browser never sends paths). */
+function Launch({ onDone }: { onDone: (batch: string) => void }) {
+  const { api, t, data } = useApp();
+  const a = useAsync(() => api.manifests(), []);
+  const [sel, setSel] = useState("");
+  const [lines, setLines] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const items = a.data?.items ?? [];
+  const m = items.find((x) => x.manifest_id === sel) ?? items[0];
+  if (!a.data || items.length === 0 || !m) return null;
+  const run = async (f: () => Promise<{ batch_id: string }>, ok: (r: { batch_id: string }) => string) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await f();
+      setMsg(ok(r));
+      onDone(r.batch_id);
+    } catch (e) {
+      setMsg(`${t("error")}: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const parsed = lines
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const [arm_id, session_id] = l.split(/\s+/, 2);
+      return { arm_id: arm_id ?? "", session_id: session_id ?? "" };
+    });
+  const lim = m.manifest.limits;
+  return (
+    <section className="card small wrap-any" aria-label={t("registered")}>
+      <h2>{t("registered")}</h2>
+      <label>
+        {t("manifest")}{" "}
+        <select value={m.manifest_id} onChange={(e) => setSel(e.target.value)}>
+          {items.map((x) => (
+            <option key={x.manifest_id} value={x.manifest_id}>{x.manifest_id}</option>
+          ))}
+        </select>
+      </label>
+      <p>
+        {m.manifest.arms.map((x) => `${x.arm_id} (${x.role}): ${x.strategy}`).join(" · ")}
+      </p>
+      <p>
+        {m.manifest.repeats} × {m.manifest.arms.length} = {m.runs_planned} {t("runs").toLowerCase()} · {m.manifest.order} · seed {m.manifest.seed} · {t("schedule")}: <span className="mono">{m.schedule_preview.join(" ")}{m.runs_planned > m.schedule_preview.length ? " …" : ""}</span>
+      </p>
+      <p>
+        {t("limits")}: tokens/run {lim.max_tokens_per_run ?? "—"} · wall s/run {lim.max_wall_s_per_run ?? "—"} · batch {lim.max_total_tokens ?? "—"}
+      </p>
+      <div className="toolbar">
+        <button className="btn" disabled={busy || !m.replay_available} onClick={() => run(() => api.replayManifest(m.manifest_id), (r) => `${t("replay_done")} ${r.batch_id}`)}>
+          {t("run_replay")}
+        </button>
+        <span className="muted">{m.replay_available ? t("replay_free") : t("replay_unavailable")}</span>
+      </div>
+      <details>
+        <summary>{t("import_manual")}</summary>
+        <p className="muted">{t("import_help")}</p>
+        <textarea aria-label={t("import_manual")} rows={4} value={lines} onChange={(e) => setLines(e.target.value)} placeholder={"A 0193b1…\nB 0193b2…"} style={{ width: "100%" }} />
+        <button className="btn" disabled={busy || parsed.length === 0 || data === "DEMO"} onClick={() => run(() => api.importRuns(m.manifest_id, parsed), (r) => `${t("import_done")} ${r.batch_id}`)}>
+          {t("import_run")} ({parsed.length})
+        </button>
+        {data === "DEMO" && <span className="muted"> {t("import_demo")}</span>}
+      </details>
+      {msg && <p role="status">{msg}</p>}
+    </section>
+  );
+}
 function Detail({ id }: { id: string }) {
   const { api, t } = useApp();
   const a = useAsync(() => api.experiment(id), [id]);

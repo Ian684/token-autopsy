@@ -44,6 +44,25 @@ pub enum BenchCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Freeze a manifest in the database now. Runs started later can then show
+    /// that the quality gate was registered before them (pre-registration).
+    Register { manifest: PathBuf },
+    /// Import live runs you executed by hand with your own agent CLI
+    /// (`agentdoctor-runs/1`). AgentDoctor never starts a model itself.
+    Import {
+        runs: PathBuf,
+        #[arg(long)]
+        prices: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Measured Pareto front over arms of stored batches (success rate, tokens,
+    /// wall time, cost when known). All batches when none are given.
+    Pareto {
+        batches: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// List stored experiment batches.
     Runs {
         #[arg(long)]
@@ -316,6 +335,95 @@ pub fn bench_cmd(store: Option<&Store>, cmd: BenchCmd) -> R<()> {
                 );
                 print_comparison(&cmp);
             }
+            Ok(())
+        }
+        BenchCmd::Register { manifest } => {
+            let store = store.ok_or("no database")?;
+            let l = load(&manifest)?;
+            let new = agentdoctor_experiment::manual::register(store, &l)?;
+            println!(
+                "{} manifest {} — runs started from now on can show the gate was pre-registered",
+                if new {
+                    "registered"
+                } else {
+                    "already registered:"
+                },
+                l.manifest_id
+            );
+            Ok(())
+        }
+        BenchCmd::Import { runs, prices, json } => {
+            let store = store.ok_or("no database")?;
+            let table = agentdoctor_server::service::price_table(prices.as_deref())?;
+            let imp = agentdoctor_experiment::manual::import(store, &runs, &table)?;
+            let base = compare_refs(store, None, None)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "batch_id": imp.batch_id,
+                        "registered_before_runs": imp.registered_before_runs,
+                        "order_note": imp.order_note,
+                        "runs": imp.runs,
+                        "comparison": base,
+                    }))?
+                );
+            } else {
+                println!(
+                    "Imported batch {} ({} runs, {} planned but missing). Manifest registered before the runs: {}.",
+                    imp.batch_id,
+                    imp.runs.len(),
+                    imp.runs
+                        .iter()
+                        .filter(|r| r.status == Status::Cancelled)
+                        .count(),
+                    if imp.registered_before_runs {
+                        "yes"
+                    } else {
+                        "no"
+                    }
+                );
+                if let Some(n) = &imp.order_note {
+                    println!("Note: {n}");
+                }
+                println!();
+                print_comparison(&base);
+            }
+            Ok(())
+        }
+        BenchCmd::Pareto { batches, json } => {
+            let store = store.ok_or("no database")?;
+            let pts = agentdoctor_experiment::optimize::pareto_points(store, &batches)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&pts)?);
+                return Ok(());
+            }
+            if pts.is_empty() {
+                println!("No experiment batches yet.");
+            }
+            for p in &pts {
+                println!(
+                    "{} {}:{:<4} {:<7} runs {:>3}  success {:>5}  median tokens {:>10}  wall {:>8}  {}",
+                    if p.pareto { "★" } else { " " },
+                    p.batch_id,
+                    p.arm_id,
+                    p.runner,
+                    p.runs,
+                    p.success_rate
+                        .map_or("n/a".into(), |s| format!("{:.0}%", s * 100.0)),
+                    num(p.median_tokens),
+                    p.median_wall_ms
+                        .map_or("n/a".into(), |w| format!("{:.0}s", w / 1000.0)),
+                    if p.runner == "live" {
+                        ""
+                    } else {
+                        "(replay: a property of recorded traces)"
+                    }
+                );
+            }
+            println!(
+                "★ = not dominated on success rate, tokens, wall time (and cost when every arm has it)."
+            );
             Ok(())
         }
         BenchCmd::Runs { json } => {

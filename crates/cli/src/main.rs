@@ -3,6 +3,7 @@
 //! Machine-readable output goes to stdout (`--json`); errors go to stderr.
 
 mod benchmark;
+mod optimize;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -218,6 +219,11 @@ enum Cmd {
     Progress {
         #[command(subcommand)]
         cmd: ProgressCmd,
+    },
+    /// Optimizer: rule-based instruction patches with preview / apply / rollback.
+    Optimize {
+        #[command(subcommand)]
+        cmd: optimize::OptCmd,
     },
     /// Agent Arena: experiment manifests, replay runs and comparisons.
     Benchmark {
@@ -635,6 +641,7 @@ fn run(cli: Cli) -> R<()> {
             println!("Nothing was changed. {}", a.limitations.join(" "));
             Ok(())
         }
+        Cmd::Optimize { cmd } => optimize::opt_cmd(&cli.db, cmd),
         Cmd::Benchmark { cmd } => {
             let needs_db = !matches!(
                 cmd,
@@ -831,6 +838,7 @@ fn doctor(store: &Store, db: &Path, json: bool) -> R<()> {
         "authorized_roots": roots.iter().map(|(p, r)| json!({"provider": p, "path": r})).collect::<Vec<_>>(),
         "import_diagnostics": diag,
         "network": "none (no telemetry, no outbound requests)",
+        "ai_api": "none (no LLM, no API key needed)",
     });
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);

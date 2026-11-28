@@ -147,9 +147,37 @@ test("agent arena: replayed demo batch with every run and an honest verdict", as
   expect(problems).toEqual([]);
 });
 
+test("agent arena: preview a registered manifest and run a free replay", async ({ page }) => {
+  const problems = await open(page, "/arena");
+  const panel = page.getByRole("region", { name: "Registered experiments" });
+  await expect(panel.getByText("12 × 2 = 24 runs", { exact: false })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Import (0)" })).toBeHidden();
+  const before = await page.getByLabel("Batch").locator("option").count();
+  await panel.getByRole("button", { name: "Run free replay" }).click();
+  await expect(panel.getByRole("status")).toContainText("Replay stored as");
+  await expect(page.getByLabel("Batch").locator("option")).toHaveCount(before + 1);
+  await expect(page.getByRole("region", { name: "A vs B" }).getByText("10/12 = 83%")).toBeVisible();
+  expect(problems).toEqual([]);
+});
+test("optimization lab: candidates from pasted text, preview, measured Pareto", async ({ page }) => {
+  const problems = await open(page, "/optimize");
+  const doc = "# Rules\n- Keep commits small and focused.\n- Never commit secrets or credentials.\n- Keep commits small and focused.\n- Never commit secrets or credentials.\n";
+  await page.getByRole("textbox", { name: "Optimization Lab" }).fill(doc);
+  await page.getByRole("button", { name: "Find candidates" }).click();
+  const card = page.getByRole("region", { name: "Remove exact duplicate instruction lines" });
+  await expect(card.getByText("not tested")).toBeVisible();
+  await card.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Preview patched text (1)" }).click();
+  const pre = page.getByLabel("Preview patched text", { exact: true });
+  await expect(pre).toContainText("Never commit secrets or credentials.");
+  await expect(page.getByRole("region", { name: "Read each file once per task" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Optimization Lab" })).toHaveValue(doc);
+  await expect(page.getByText("★").first()).toBeVisible();
+  expect(problems).toEqual([]);
+});
 test("no horizontal page scroll at phone width", async ({ page }) => {  await page.setViewportSize({ width: 375, height: 812 });
   await open(page);
-  for (const path of ["/", "/sessions", "/profiler", "/waste?min=high", "/health", "/progress", "/prompt", "/arena"]) {
+  for (const path of ["/", "/sessions", "/profiler", "/waste?min=high", "/health", "/progress", "/prompt", "/arena", "/optimize"]) {
     await page.goto(`${base}${path}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

@@ -18,6 +18,7 @@ pub fn manifest_record(l: &Loaded) -> Value {
         "spec_id": l.spec.id(),
         "spec": l.spec,
         "digests": l.digests,
+        "path": l.path.to_string_lossy(),
     })
 }
 
@@ -52,7 +53,7 @@ pub fn run_and_record(
         batch_id = format!("{}-{compact}-{n}", loaded.manifest.experiment_id);
     }
     store
-        .create_batch(&batch_id, &loaded.manifest_id, "replay", &started_at)
+        .create_batch(&batch_id, &loaded.manifest_id, "replay", &started_at, None)
         .map_err(e)?;
     let mut store_err: Option<String> = None;
     let runs = run_replay(loaded, prices, cancel, |r| {
@@ -90,6 +91,8 @@ pub struct StoredBatch {
     pub record: Value,
     pub manifest: Manifest,
     pub runs: Vec<RunResult>,
+    /// Batch metadata (manual imports: registration and order checks).
+    pub meta: Value,
 }
 
 pub fn load_batch(store: &Store, batch_id: &str) -> Result<StoredBatch, String> {
@@ -113,7 +116,13 @@ pub fn load_batch(store: &Store, batch_id: &str) -> Result<StoredBatch, String> 
         .iter()
         .map(|s| serde_json::from_str(s).map_err(|x| x.to_string()))
         .collect::<Result<_, _>>()?;
+    let meta = b
+        .meta_json
+        .as_deref()
+        .and_then(|m| serde_json::from_str(m).ok())
+        .unwrap_or(Value::Null);
     Ok(StoredBatch {
+        meta,
         batch_id: b.batch_id,
         runner: b.runner,
         record,
@@ -199,6 +208,22 @@ fn compare_loaded(
             incomparable.push("different runners".into());
         }
     }
+    let mut pre_registered = ba.manifest.quality_gate.pre_registered;
+    let mut extra = Vec::new();
+    for b in [ba, bb] {
+        if b.runner == "live" {
+            if b.meta["registered_before_runs"] != Value::Bool(true) && pre_registered {
+                pre_registered = false;
+                extra.push(format!(
+                    "batch {}: the manifest was not registered before the runs started, so the gate does not count as pre-registered",
+                    b.batch_id
+                ));
+            }
+            if let Some(n) = b.meta["order_note"].as_str() {
+                extra.push(format!("batch {}: {n}", b.batch_id));
+            }
+        }
+    }
     let notes = if ba.batch_id != bb.batch_id {
         vec![
             "arms from different batches were not interleaved; time effects are not controlled"
@@ -215,10 +240,48 @@ fn compare_loaded(
         candidate: bb.runs.iter().filter(|r| r.arm_id == arm_b).collect(),
         runner: &ba.runner,
         margin: gate.non_inferiority_margin,
-        pre_registered: gate.pre_registered,
+        pre_registered,
         min_runs: gate.min_runs_per_arm as usize,
         seed: ba.manifest.seed,
         incomparable,
-        notes,
+        notes: notes.into_iter().chain(extra).collect(),
     }))
+}
+
+/// Replays a registered manifest from the file it was registered from. The
+/// inputs are re-read and re-digested; if anything changed since
+/// registration the replay is refused (the experiment would be different).
+pub fn replay_registered(
+    store: &Store,
+    manifest_id: &str,
+    prices: &PriceTable,
+    cancel: &AtomicBool,
+) -> Result<(String, Vec<RunResult>), String> {
+    let loaded = registered(store, manifest_id)?;
+    if loaded.manifest.replay.is_none() {
+        return Err("this manifest has no `replay` section".into());
+    }
+    if loaded.path.as_os_str().is_empty() {
+        return Err(
+            "this manifest was stored without its file path; register it again from the CLI".into(),
+        );
+    }
+    let fresh = crate::load(&loaded.path)?;
+    if fresh.manifest_id != manifest_id {
+        return Err(format!(
+            "the manifest or one of its inputs changed since registration (now {}); register it again",
+            fresh.manifest_id
+        ));
+    }
+    run_and_record(store, &fresh, prices, cancel, |_| {})
+}
+
+/// A registered manifest, rebuilt from its stored record.
+pub fn registered(store: &Store, manifest_id: &str) -> Result<Loaded, String> {
+    let body = store
+        .manifest_body(manifest_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no registered manifest {manifest_id}"))?;
+    let record: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+    Loaded::from_record(manifest_id, &record)
 }

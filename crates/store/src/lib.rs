@@ -136,6 +136,12 @@ CREATE INDEX usage_session ON usage(provider, session_id);
            status TEXT NOT NULL, result_json TEXT NOT NULL,
            PRIMARY KEY(batch_id, seq));",
     ),
+    (
+        8,
+        // Batch metadata (e.g. how a manual live import was done and whether
+        // the manifest was registered before the runs started).
+        "ALTER TABLE experiment_batches ADD COLUMN meta_json TEXT;",
+    ),
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -149,6 +155,8 @@ pub struct BatchRow {
     pub status: String,
     pub note: Option<String>,
     pub runs: i64,
+    /// Batch metadata as JSON text (None for batches from before migration 8).
+    pub meta_json: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -399,6 +407,27 @@ impl Store {
         Ok(n > 0)
     }
 
+    /// All stored manifests: (manifest_id, experiment_id, body_json, created_at).
+    pub fn manifests(&self) -> Result<Vec<(String, String, String, i64)>> {
+        let mut st = self.conn.prepare(
+            "SELECT manifest_id, experiment_id, body_json, created_at FROM experiment_manifests ORDER BY created_at, manifest_id",
+        )?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Unix seconds when a manifest was first stored (registered).
+    pub fn manifest_created_at(&self, manifest_id: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT created_at FROM experiment_manifests WHERE manifest_id = ?1",
+                [manifest_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn manifest_body(&self, manifest_id: &str) -> Result<Option<String>> {
         Ok(self
             .conn
@@ -416,11 +445,12 @@ impl Store {
         manifest_id: &str,
         runner: &str,
         started_at: &str,
+        meta_json: Option<&str>,
     ) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO experiment_batches(batch_id, manifest_id, runner, started_at, status)
-             VALUES (?1, ?2, ?3, ?4, 'running')",
-            params![batch_id, manifest_id, runner, started_at],
+            "INSERT INTO experiment_batches(batch_id, manifest_id, runner, started_at, status, meta_json)
+             VALUES (?1, ?2, ?3, ?4, 'running', ?5)",
+            params![batch_id, manifest_id, runner, started_at, meta_json],
         )?;
         Ok(())
     }
@@ -460,7 +490,8 @@ impl Store {
         let mut st = self.conn.prepare(
             "SELECT b.batch_id, b.manifest_id, m.experiment_id, b.runner, b.started_at,
                     b.finished_at, b.status, b.note,
-                    (SELECT COUNT(*) FROM experiment_runs r WHERE r.batch_id = b.batch_id)
+                    (SELECT COUNT(*) FROM experiment_runs r WHERE r.batch_id = b.batch_id),
+                    b.meta_json
              FROM experiment_batches b JOIN experiment_manifests m USING(manifest_id)
              ORDER BY b.started_at, b.batch_id",
         )?;
@@ -475,6 +506,7 @@ impl Store {
                 status: r.get(6)?,
                 note: r.get(7)?,
                 runs: r.get(8)?,
+                meta_json: r.get(9)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)

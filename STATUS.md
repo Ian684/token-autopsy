@@ -3,8 +3,21 @@
 _Last updated: 2026-11-28_
 
 ## Current phase
-Phase 7 (Experiments) is IN_PROGRESS. Manifests, the replay runner, comparisons, CLI, API and the Web page are done; the isolated live runner (P7-06) remains. Phase 6 is done except P6-08 (real tasks). Phase 4 still has E3 (P4-09), graph-backed evidence (P4-11) and real-data labels (P4-07b, BLOCKED on the user). Phase 5 still has release packaging (P5-08, needs authorization to publish).
+Spec AGENTS.md v1.1 (see GAP_ANALYSIS.md). Phases 7 and 8 are done except the live-data experiments (P7-08, P8-05: need real tasks and runs the user executes by hand). Next: Phase 9 V1.0 gaps G-01…G-15 (watch/SSE/Live Monitor, Wrapped/CSV, purge/settings, SDK, Behavior Graph page, E3/E7/E8, docs), then the remaining Phase 2–4 items. Waiting on the user: publishing authorization, the name check, optional real labels and manual runs.
 
+## Update 2026-11-28 (thirteenth round): spec v1.1 migration, manual live import, Optimizer
+- **AGENTS.md v1.1** installed (single Agent, no extra AI API). GAP_ANALYSIS.md lists every requirement as done / partial / todo / adjusted; ADR-0020 records the compatible adjustments. Nothing was rebuilt.
+- **G-12:** a test gate shows the product has no HTTP client or LLM crate, and `doctor` reports `network: none` and `ai_api: none`.
+- **P7-06 manual live import** (`benchmark register` / `benchmark import`, `agentdoctor-runs/1`, DB migration 8). It measures the user's own scanned sessions with the replay pipeline.
+  - Planned runs that were not imported stay in the denominator.
+  - The gate counts as pre-registered only if the manifest was registered before the first run.
+  - A blocked (non-interleaved) run order is reported.
+- **P7-07:** the Arena page now has a plan preview, a free replay of registered manifests (inputs re-digested) and session-ID import. No file paths cross the API.
+- **Phase 8 Optimizer:**
+  - Rule-based StrategyPatches (R01–R06, R08 templates; R07 duplicate removal), with protected lines and a ban on weakening text.
+  - Grid search with a Pareto front of estimates; measured Pareto over Arena arms.
+  - `optimize plan/apply/rollback/experiment`, `benchmark pareto`, and the Optimization Lab page.
+- Context: Codex was building another project (E:\Codex\ConfigWitness) on the same E: disk, which slowed builds a lot. It never touched this repo (checked).
 ## Update 2026-11-28 (twelfth round): Phase 7 Agent Arena (replay)
 - New crate `agentdoctor-experiment` and DB migration 7. Manifests are validated, every input is digested into the manifest ID, and paths are confined to the manifest folder. The schedule is seeded and interleaved.
 - Replay runner: a fresh store per run; limits apply at request boundaries (censored runs); a batch budget and cancellation are supported; every run is kept.

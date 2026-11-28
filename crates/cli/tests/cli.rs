@@ -863,3 +863,188 @@ fn benchmark_plan_run_compare() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn optimize_plan_apply_rollback_and_experiment() {
+    let dir = tmpdir("opt");
+    let file = dir.join("AGENTS.md");
+    let original = "# Rules\n- Keep commits small and focused.\n- Never commit secrets or credentials.\n- Keep commits small and focused.\n- Never commit secrets or credentials.\n";
+    std::fs::write(&file, original).unwrap();
+    let f = file.to_str().unwrap();
+    // Plan on demo findings: rule templates plus duplicate removal; nothing changes.
+    let plan = stdout_json(&run(&["optimize", "plan", "--file", f, "--demo", "--json"]));
+    assert_eq!(plan["data"], "DEMO");
+    let cands = plan["candidates"].as_array().unwrap();
+    let ids: Vec<&str> = cands
+        .iter()
+        .map(|c| c["patch_id"].as_str().unwrap())
+        .collect();
+    assert!(
+        ids.iter()
+            .any(|i| i.starts_with("remove_exact_duplicates-")),
+        "{ids:?}"
+    );
+    assert!(
+        ids.iter().any(|i| i.starts_with("read_once-")),
+        "demo has R01 findings: {ids:?}"
+    );
+    assert!(
+        plan["combinations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["pareto"] == true)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        original,
+        "plan is read-only"
+    );
+    let dedup = ids
+        .iter()
+        .find(|i| i.starts_with("remove_exact_duplicates-"))
+        .unwrap()
+        .to_string();
+    let read_once = ids
+        .iter()
+        .find(|i| i.starts_with("read_once-"))
+        .unwrap()
+        .to_string();
+
+    // Apply two patches to a copy.
+    let copy = dir.join("AGENTS.proposed.md");
+    let o = run(&[
+        "optimize",
+        "apply",
+        "--file",
+        f,
+        "--demo",
+        "--patch",
+        &dedup,
+        "--patch",
+        &read_once,
+        "--out",
+        copy.to_str().unwrap(),
+    ]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let new = std::fs::read_to_string(&copy).unwrap();
+    assert_eq!(new.matches("Keep commits small").count(), 1);
+    assert_eq!(
+        new.matches("Never commit secrets").count(),
+        2,
+        "protected duplicate kept"
+    );
+    assert!(new.contains("Efficiency (proposed by AgentDoctor)"));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+
+    // In place, then rollback; rollback refuses after a foreign edit.
+    let o = run(&[
+        "optimize",
+        "apply",
+        "--file",
+        f,
+        "--demo",
+        "--patch",
+        &dedup,
+        "--in-place",
+    ]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_ne!(std::fs::read_to_string(&file).unwrap(), original);
+    let o = run(&["optimize", "rollback", "--file", f]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+    let o = run(&[
+        "optimize",
+        "apply",
+        "--file",
+        f,
+        "--demo",
+        "--patch",
+        &dedup,
+        "--in-place",
+    ]);
+    assert!(o.status.success());
+    std::fs::write(&file, "# edited by the user\n").unwrap();
+    let o = run(&["optimize", "rollback", "--file", f]);
+    assert!(!o.status.success(), "must not overwrite the user's edit");
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "# edited by the user\n"
+    );
+
+    // A stale patch ID is refused.
+    let o = run(&[
+        "optimize",
+        "apply",
+        "--file",
+        f,
+        "--demo",
+        "--patch",
+        &dedup,
+        "--out",
+        dir.join("x.md").to_str().unwrap(),
+    ]);
+    assert!(!o.status.success());
+
+    // Experiment folder for a patch, validated as a manifest.
+    std::fs::write(&file, original).unwrap();
+    let out = dir.join("exp");
+    let o = run(&[
+        "optimize",
+        "experiment",
+        "--file",
+        f,
+        "--demo",
+        "--patch",
+        &dedup,
+        "--spec",
+        fixtures().join("demo-spec.json").to_str().unwrap(),
+        "--baseline",
+        "abc123",
+        "--out-dir",
+        out.to_str().unwrap(),
+    ]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let plan = stdout_json(&run(&[
+        "benchmark",
+        "plan",
+        out.join("manifest.json").to_str().unwrap(),
+        "--json",
+    ]));
+    assert_eq!(plan["schedule"].as_array().unwrap().len(), 20);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn benchmark_pareto_marks_the_better_arm() {
+    let dir = tmpdir("pareto");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+    let m = fixtures().join("arena/manifest.json");
+    assert!(
+        run(&[
+            "--db",
+            db_s,
+            "benchmark",
+            "run",
+            m.to_str().unwrap(),
+            "--json"
+        ])
+        .status
+        .success()
+    );
+    let pts = stdout_json(&run(&["--db", db_s, "benchmark", "pareto", "--json"]));
+    let star: Vec<&str> = pts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["pareto"] == true)
+        .map(|p| p["arm_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        star,
+        ["B"],
+        "B has higher success and fewer tokens in the synthetic traces"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

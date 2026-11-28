@@ -244,6 +244,7 @@ mod tests {
             censored_by: None,
             note: String::new(),
             input_digest: None,
+            started_ms: None,
         }
     }
 

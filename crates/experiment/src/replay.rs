@@ -68,9 +68,17 @@ pub struct RunResult {
     pub censored_by: Option<String>,
     pub note: String,
     pub input_digest: Option<String>,
+    /// First observed event time (Unix ms), used to check the run order.
+    #[serde(default)]
+    pub started_ms: Option<i64>,
 }
 
 impl RunResult {
+    /// A planned run that never ran.
+    pub fn cancelled(slot: &Slot, note: &str) -> Self {
+        Self::empty(slot, Status::Cancelled, note.to_owned())
+    }
+
     fn empty(slot: &Slot, status: Status, note: String) -> Self {
         RunResult {
             seq: slot.seq,
@@ -90,6 +98,7 @@ impl RunResult {
             censored_by: None,
             note,
             input_digest: None,
+            started_ms: None,
         }
     }
 }
@@ -144,8 +153,23 @@ pub fn measure_trace(
     if let Err(e) = store.ingest_file(provider, &path) {
         return fail(format!("could not read trace: {e}"));
     }
-    let all = Filter::default();
-    let (events, usages) = match (store.events(&all), store.usage_rows(&all)) {
+    let mut r = measure(&store, &Filter::default(), loaded, slot, prices);
+    r.input_digest = loaded.digests.get(rel).cloned();
+    r
+}
+
+/// Measures the events and usage selected by `filter` in `store` (a fresh
+/// replay store, or one session of the user's scanned database).
+pub fn measure(
+    store: &Store,
+    filter: &Filter,
+    loaded: &Loaded,
+    slot: &Slot,
+    prices: &PriceTable,
+) -> RunResult {
+    let fail = |note: String| RunResult::empty(slot, Status::Error, note);
+    let all = filter;
+    let (events, usages) = match (store.events(all), store.usage_rows(all)) {
         (Ok(e), Ok(u)) => (e, u),
         (Err(e), _) | (_, Err(e)) => return fail(format!("store: {e}")),
     };
@@ -290,7 +314,8 @@ pub fn measure_trace(
         cost_coverage: cost.coverage.to_owned(),
         censored_by,
         note: notes.join("; "),
-        input_digest: loaded.digests.get(rel).cloned(),
+        input_digest: None,
+        started_ms: start,
     }
 }
 

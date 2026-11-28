@@ -328,6 +328,7 @@ async fn capabilities(State(st): State<AppState>) -> ApiResult {
             "authorized_roots": roots,
             "import_diagnostics": d,
             "network": "none (no telemetry, no outbound requests)",
+        "ai_api": "none (no LLM, no API key needed)",
         }))
     })
     .await?;
@@ -614,6 +615,14 @@ fn not_found_if(e: ApiError, prefixes: &[&str]) -> ApiError {
     }
 }
 
+/// Removes the local manifest path from a stored record before it is sent.
+fn without_path(mut v: Value) -> Value {
+    if let Some(o) = v.as_object_mut() {
+        o.remove("path");
+    }
+    v
+}
+
 async fn experiments(State(st): State<AppState>) -> ApiResult {
     let label = st.label();
     let v = with_store(&st, move |s| {
@@ -648,13 +657,212 @@ async fn experiment_detail(State(st): State<AppState>, Path(id): Path<String>) -
             "data": label,
             "batch_id": b.batch_id,
             "runner": b.runner,
-            "manifest": b.record,
+            "manifest": without_path(b.record.clone()),
             "runs": b.runs,
             "comparisons": comparisons,
         }))
     })
     .await
     .map_err(|e| not_found_if(e, &["no experiment batch"]))?;
+    Ok(Json(v))
+}
+
+/// Registered manifests with a plan preview. The stored file path is never
+/// sent to the browser.
+async fn manifests(State(st): State<AppState>) -> ApiResult {
+    let label = st.label();
+    let v = with_store(&st, move |s| {
+        let mut items = Vec::new();
+        for (id, _, body, created) in s.manifests()? {
+            let record: Value = serde_json::from_str(&body)?;
+            let l = agentdoctor_experiment::Loaded::from_record(&id, &record)?;
+            let slots = agentdoctor_experiment::schedule(&l.manifest);
+            items.push(json!({
+                "manifest_id": id,
+                "registered_at_unix": created,
+                "spec_id": record["spec_id"],
+                "manifest": l.manifest,
+                "runs_planned": slots.len(),
+                "schedule_preview": slots.iter().take(16).map(|x| format!("{}{}", x.arm_id, x.repeat + 1)).collect::<Vec<_>>(),
+                "replay_available": l.manifest.replay.is_some() && !l.path.as_os_str().is_empty(),
+            }));
+        }
+        Ok(json!({ "data": label, "items": items }))
+    })
+    .await?;
+    Ok(Json(v))
+}
+
+/// Starts a free replay of a registered manifest. Reads only the files the
+/// manifest was registered with (re-digested); never calls a model.
+async fn manifest_replay(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult {
+    let prices = st.prices.clone();
+    let v = with_store(&st, move |s| {
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let (batch, runs) =
+            agentdoctor_experiment::record::replay_registered(s, &id, &prices, &cancel)?;
+        Ok(json!({ "batch_id": batch, "runs": runs.len() }))
+    })
+    .await
+    .map_err(|e| {
+        if e.2.starts_with("no registered manifest") {
+            ApiError(StatusCode::NOT_FOUND, "not_found", e.2)
+        } else if e.0 == StatusCode::INTERNAL_SERVER_ERROR {
+            ApiError(StatusCode::CONFLICT, "conflict", e.2)
+        } else {
+            e
+        }
+    })?;
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+struct ImportBody {
+    runs: Vec<agentdoctor_experiment::manual::ManualRun>,
+}
+
+/// Imports runs the user executed by hand, by session ID only (sessions
+/// already scanned into this database). No file paths are accepted.
+async fn manifest_import(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(b): Json<ImportBody>,
+) -> ApiResult {
+    if b.runs.len() > 8000 {
+        return Err(bad("too many runs"));
+    }
+    if b.runs.iter().any(|r| r.trace.is_some()) {
+        return Err(bad("only session IDs can be imported from the Web page"));
+    }
+    let prices = st.prices.clone();
+    let v = with_store(&st, move |s| {
+        let l = agentdoctor_experiment::record::registered(s, &id)?;
+        let imp = agentdoctor_experiment::manual::import_sessions(s, &l, b.runs, &prices)?;
+        Ok(json!({
+            "batch_id": imp.batch_id,
+            "runs": imp.runs.len(),
+            "registered_before_runs": imp.registered_before_runs,
+            "order_note": imp.order_note,
+        }))
+    })
+    .await
+    .map_err(|e| {
+        if e.2.starts_with("no registered manifest") {
+            ApiError(StatusCode::NOT_FOUND, "not_found", e.2)
+        } else {
+            ApiError(StatusCode::BAD_REQUEST, "bad_request", e.2)
+        }
+    })?;
+    Ok(Json(v))
+}
+
+async fn experiments_pareto(State(st): State<AppState>) -> ApiResult {
+    let label = st.label();
+    let v = with_store(&st, move |s| {
+        let pts = agentdoctor_experiment::optimize::pareto_points(s, &[])?;
+        Ok(json!({ "data": label, "items": pts }))
+    })
+    .await?;
+    Ok(Json(v))
+}
+
+// ---------- optimizer (pasted instruction text only; never file paths) ----------
+
+#[derive(Deserialize)]
+struct OptBody {
+    text: String,
+    #[serde(default)]
+    session: Option<String>,
+    #[serde(default)]
+    patch_ids: Vec<String>,
+}
+
+fn opt_candidates(
+    s: &Store,
+    b: &OptBody,
+) -> service::R<Vec<agentdoctor_experiment::optimize::StrategyPatch>> {
+    let f = Filter {
+        session_id: b.session.clone().filter(|x| !x.is_empty()),
+        ..Default::default()
+    };
+    let (findings, bytes) = service::run_diagnosis(s, &f)?;
+    Ok(agentdoctor_experiment::optimize::candidates(
+        &b.text, &findings, &bytes,
+    ))
+}
+
+/// Candidate StrategyPatches for pasted instruction text, the Pareto front of
+/// combinations (estimates), and the verification status of each candidate
+/// from Arena batches named `opt-<patch_id>`.
+async fn optimize_plan(State(st): State<AppState>, Json(b): Json<OptBody>) -> ApiResult {
+    if b.text.len() > agentdoctor_analysis::prompt::MAX_BYTES {
+        return Err(bad("text larger than 2 MiB"));
+    }
+    let label = st.label();
+    let v = with_store(&st, move |s| {
+        let cands = opt_candidates(s, &b)?;
+        let combos = agentdoctor_experiment::optimize::search(&cands, 2);
+        let batches = s.batches()?;
+        let mut verification = serde_json::Map::new();
+        for p in &cands {
+            let exp = format!("opt-{}", p.patch_id);
+            let status = match batches.iter().rev().find(|x| x.experiment_id == exp) {
+                None => json!({ "status": "not tested" }),
+                Some(bt) => {
+                    match agentdoctor_experiment::record::compare_refs(
+                        s,
+                        Some(&format!("{}:A", bt.batch_id)),
+                        Some(&format!("{}:B", bt.batch_id)),
+                    ) {
+                        Ok(c) => json!({ "status": "tested", "batch_id": bt.batch_id, "runner": bt.runner, "verdict": c.verdict }),
+                        Err(e) => json!({ "status": "error", "message": e }),
+                    }
+                }
+            };
+            verification.insert(p.patch_id.clone(), status);
+        }
+        Ok(json!({
+            "data": label,
+            "candidates": cands,
+            "combinations": combos,
+            "verification": verification,
+            "note": "Estimates, not savings. A candidate counts as an improvement only after an Arena experiment.",
+        }))
+    })
+    .await?;
+    Ok(Json(v))
+}
+
+/// The patched text for chosen candidates (preview only; nothing is written).
+async fn optimize_preview(State(st): State<AppState>, Json(b): Json<OptBody>) -> ApiResult {
+    if b.text.len() > agentdoctor_analysis::prompt::MAX_BYTES
+        || b.patch_ids.is_empty()
+        || b.patch_ids.len() > 16
+    {
+        return Err(bad("give 1–16 patch_ids and at most 2 MiB of text"));
+    }
+    let v = with_store(&st, move |s| {
+        let cands = opt_candidates(s, &b)?;
+        let chosen: Vec<&agentdoctor_experiment::optimize::StrategyPatch> = b
+            .patch_ids
+            .iter()
+            .map(|id| {
+                cands
+                    .iter()
+                    .find(|p| &p.patch_id == id)
+                    .ok_or(format!("no candidate {id}"))
+            })
+            .collect::<Result<_, _>>()?;
+        let p = if chosen.len() == 1 {
+            chosen[0].clone()
+        } else {
+            agentdoctor_experiment::optimize::combine(&b.text, &chosen)?
+        };
+        let text = agentdoctor_experiment::optimize::apply(&b.text, &p)?;
+        Ok(json!({ "patch": p, "text": text }))
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::BAD_REQUEST, "bad_request", e.2))?;
     Ok(Json(v))
 }
 
@@ -788,6 +996,12 @@ pub fn router(state: AppState) -> Router {
         .route("/prompt/audit", post(prompt_audit))
         .route("/experiments", get(experiments))
         .route("/experiments/compare", get(experiment_compare))
+        .route("/experiments/manifests", get(manifests))
+        .route("/experiments/pareto", get(experiments_pareto))
+        .route("/optimize/plan", post(optimize_plan))
+        .route("/optimize/preview", post(optimize_preview))
+        .route("/experiments/manifests/{id}/replay", post(manifest_replay))
+        .route("/experiments/manifests/{id}/import", post(manifest_import))
         .route("/experiments/{id}", get(experiment_detail));
     Router::new()
         .nest(API_PREFIX, api)

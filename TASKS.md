@@ -48,6 +48,34 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P2-11 | Request start time = earliest observed line (stream updates do not move it) | demo order A, B, subagent | VERIFIED | `flamegraph --demo --format text` order |
 | P2-10 | Remaining fixture scenarios: parallel requests, model switch mid-session, timezone offsets, Claude resume copies | golden | TODO | |
 
+## Phase 8 — Optimizer
+
+| ID | Task | Acceptance | Status | Evidence / gap |
+|---|---|---|---|---|
+| P8-01 | StrategyPatch from local rules (R01–R06, R08 templates; R07 exact-duplicate removal), with hash, ops, diff, rationale, findings, must-not-change rules, rollback, hypothesis | protected lines never removed; weakening text refused; stale file refused | VERIFIED | `optimize::tests` (5); docs/algorithms/optimizer.md |
+| P8-02 | Constrained grid search (k ≤ 3) + Pareto front on estimates; measured Pareto over Arena arms | unit tests | VERIFIED | `search_marks_the_pareto_front`, `arm_pareto_never_lets_unknown_dominate`, `benchmark_pareto_marks_the_better_arm` |
+| P8-03 | `optimize plan/apply/rollback/experiment`; `benchmark pareto` | CLI E2E: preview, apply to copy, in-place + rollback refuses after foreign edits | VERIFIED | `optimize_plan_apply_rollback_and_experiment` |
+| P8-04 | Optimization Lab page (candidates, diff, Pareto, verification status) | API + E2E | VERIFIED | `optimizer_plans_and_previews_pasted_text_only`; E2E `optimization lab…` |
+| P8-05 | E6 on a real task with a generated patch | live runs imported by the user | BLOCKED | needs P6-08 and voluntary manual runs |
+## Phase 9 — V1.0 gaps found by GAP_ANALYSIS.md (v1.1)
+
+| ID | Task | Status |
+|---|---|---|
+| G-01 | `crates/sdk`: versioned schemas, Rust adapter trait, example adapter, docs | TODO |
+| G-02 | CHANGELOG.md, CONTRIBUTING.md (adapter/fixture/rule examples, privacy) | TODO |
+| G-03 | Canonical AIR JSONL import (`scan --agent air`) | TODO |
+| G-04 | `watch` (= P2-06) + SSE `/stream` + Live Monitor page | TODO |
+| G-05 | Primary category attribution (exploration / implementation / verification / recovery / overhead / unknown) | TODO |
+| G-06 | Progress: time-to-first-pass, recovery time | TODO |
+| G-07 | API: projects, reports, settings; OpenAPI document | TODO |
+| G-08 | SECURITY.md: report channel and supported versions | TODO |
+| G-09 | Dependency vulnerability and license audit (offline-capable `cargo` metadata check) | TODO |
+| G-10 | E7 robustness report (truncation, parallel, unknown events, both agents) | TODO |
+| G-11 | E8 performance: 1k/100k/1M events, RSS, p50/p95 | TODO |
+| G-12 | Test gate: no LLM/HTTP client in the product; `network: none` | VERIFIED: `crates/cli/tests/offline.rs` (lockfile deny-list; doctor reports `network`/`ai_api` none; demo without key variables) |
+| G-13 | Wrapped (`wrapped --period`), CSV export (formula-safe), PNG share card | TODO |
+| G-14 | `data purge` (preview + confirm, own data only), Settings: retention, rebuild | TODO |
+| G-15 | Behavior Graph page; Overview week/month; filters for project/model/session; profiler cost/time metrics | TODO |
 ## Phase 7 — Experiments (Agent Arena)
 
 | ID | Task | Acceptance | Status | Evidence / gap |
@@ -57,9 +85,10 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P7-03 | Comparison: success rate over all runs + Wilson CI, median/IQR, tokens-to-acceptance (successes, n), seeded bootstrap CI, savings only with quality maintained, verdict rules | unit tests | VERIFIED | `compare::tests` (7), `stats::tests` (3; quantiles checked against R type 7, Wilson against the closed form) |
 | P7-04 | Storage (migration 7) and CLI `benchmark plan/run/runs/show/compare/demo` | CLI E2E | VERIFIED | `benchmark_plan_run_compare`; synthetic Arena fixture `fixtures/synthetic/arena` (24 traces, `agentdoctor-bench -- --export-arena`) |
 | P7-05 | API `/experiments`, `/experiments/{id}`, `/experiments/compare` (read-only) and Web Agent Arena page | API + E2E | VERIFIED | `experiments_are_listed_and_compared` (same numbers as CLI); E2E `agent arena…` + 375 px check; checked by hand in the browser |
-| P7-06 | Isolated live runner (worktree per run, no secrets, limits, cancel) | permission/budget/cancel tests with a fake agent | TODO | design pending; any real run needs per-batch user approval (spends quota) |
-| P7-07 | Start replay runs and import batches from the Web page | UI | TODO | today runs start from the CLI only |
-| P7-08 | E6 with live runs | ≥10 runs per arm on frozen tasks | BLOCKED | needs P6-08 tasks, P7-06 and the user's quota approval |
+| P7-06 | Manual live result import (`agentdoctor-runs/1`: runs the user executed by hand, measured from their own session logs) | import E2E; same numbers as replay; limits/censoring; bad input rejected | VERIFIED | re-scoped by v1.1 (ADR-0020); `crates/experiment/tests/manual.rs` (4): identical numbers to replay, missing runs in the denominator, pre-registration checked against registration time, block order reported, 9 bad inputs rejected; `benchmark register/import`; DB migration 8 |
+| P7-07 | Preview registered manifests, start a free replay and import manual runs from the Web page | API + E2E | VERIFIED | `registered_manifest_preview_replay_and_session_import` (no paths sent; traces refused; inputs re-digested); E2E `agent arena: preview a registered manifest and run a free replay` |
+| P7-09 | Optional automated live CLI runner (off by default; isolated worktree, no secrets, limits, cancel) | tests with a fake agent only | TODO (optional, not a V1.0 blocker) | the development Agent never runs it against real models |
+| P7-08 | E6 with live runs | ≥10 runs per arm on frozen tasks | BLOCKED | needs P6-08 tasks and runs the user does by hand (imported via P7-06) |
 ## Phase 6 — Progress
 
 | ID | Task | Acceptance | Status | Evidence / gap |
@@ -97,9 +126,9 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P4-05 | E2 detection vs naive baseline | precision ≥0.90 / recall ≥0.75 (high conf, holdout) | VERIFIED (synthetic only) | 1.00 / 1.00 vs naive 0.26 / 1.00; `cargo test -p agentdoctor-bench`; same-author caveat |
 | P4-06 | E5 ablation | each state check measured | VERIFIED (synthetic only) | benchmarks/results/E2-E5-synthetic.md |
 | P4-07a | Labelling rubric + tooling (`--explain` live log lines, blind stratified `--sample`, `--labels-report` with Wilson 95%, `--compare-db` Cohen's kappa) | workflow test end to end; shown content never stored | VERIFIED | docs/research/labeling-rubric.md (+ zh-TW); `labelling_workflow_explain_sample_report_and_agreement`, `wilson_and_kappa` |
-| P4-07b | Real-data precision (labelled sample, ≥10 judged per reported stratum) | `--labels-report` output committed without content | BLOCKED | Waiting for the user to label (rubric §3) |
+| P4-07b | Real-data precision (labelled sample, ≥10 judged per reported stratum) | `--labels-report` output committed without content | BLOCKED (optional in v1.1) | Waiting for the user to label (rubric §3); V1.0 reports synthetic oracle results, labelled as such (ADR-0020) |
 | P4-07c | Recall pass (sample sessions with no findings) | tooling + rubric section | TODO | Rubric §5 describes it; no tooling yet |
-| P4-07d | Second annotator | kappa reported | BLOCKED | Needs a second person |
+| P4-07d | Second annotator | kappa reported | DEFERRED (optional, ADR-0020) | v1.1 §9: no invented second annotator or agreement numbers; tool --compare-db kept for a real person |
 | P4-08 | Behaviour graph (petgraph nodes/edges with evidence IDs, state-cycle SCC candidates) | §6.2 graph + `graph` CLI (text/json/dot); invariants on all scenarios; linear-time build | VERIFIED | `cargo test -p agentdoctor-bench --test graph` (4), `graph_command_formats_and_cycles`; docs/algorithms/behavior-graph.md. Fixed a stack overflow by switching Tarjan → Kosaraju. Real run: 259 sessions in 0.3 s, 30 unlabelled cycles |
 | P4-11 | Use graph cycles as evidence inside findings (e.g. raise R04 confidence when a state cycle confirms it) | ablation shows a gain | TODO | |
 | P4-09 | E3 attribution study (session-only vs request/task/graph) | report | TODO | |

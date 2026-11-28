@@ -11,6 +11,7 @@ import { Health } from "./pages/Health";
 import { Progress } from "./pages/Progress";
 import { Prompt } from "./pages/Prompt";
 import { Arena } from "./pages/Arena";
+import { Optimize } from "./pages/Optimize";
 import "./styles.css";
 
 type Theme = "auto" | "light" | "dark";
@@ -22,6 +23,7 @@ const PAGES = [
   ["/progress", "nav_progress"],
   ["/prompt", "nav_prompt"],
   ["/arena", "nav_arena"],
+  ["/optimize", "nav_optimize"],
   ["/health", "nav_health"],
 ] as const;
 
@@ -41,6 +43,7 @@ function Shell(props: { lang: Lang; setLang: (l: Lang) => void; theme: Theme; se
       case "/progress": return <Progress />;
       case "/prompt": return <Prompt />;
       case "/arena": return <Arena />;
+      case "/optimize": return <Optimize />;
       default: return <Overview />;
     }
   })();

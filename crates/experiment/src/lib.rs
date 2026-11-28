@@ -12,6 +12,8 @@
 //!   cancelled, error). Success rates always use all runs as denominator.
 
 pub mod compare;
+pub mod manual;
+pub mod optimize;
 pub mod record;
 pub mod replay;
 pub mod stats;
@@ -206,9 +208,33 @@ pub struct Loaded {
     pub manifest_id: String,
     /// Relative path → sha256 (hex, first 16 bytes) of every input file.
     pub digests: BTreeMap<String, String>,
+    /// The manifest file itself (empty when rebuilt from a stored record).
+    pub path: PathBuf,
 }
 
-fn digest_hex(bytes: &[u8], n: usize) -> String {
+impl Loaded {
+    /// Rebuilds a manifest from its stored record (see `record::manifest_record`).
+    /// No file is read; `path` points at the registered manifest file.
+    pub fn from_record(manifest_id: &str, record: &serde_json::Value) -> Result<Self, String> {
+        let manifest: Manifest =
+            serde_json::from_value(record["manifest"].clone()).map_err(|e| e.to_string())?;
+        let spec: AcceptanceSpec =
+            serde_json::from_value(record["spec"].clone()).map_err(|e| e.to_string())?;
+        let digests: BTreeMap<String, String> =
+            serde_json::from_value(record["digests"].clone()).unwrap_or_default();
+        let path = PathBuf::from(record["path"].as_str().unwrap_or_default());
+        Ok(Loaded {
+            dir: path.parent().map(Path::to_path_buf).unwrap_or_default(),
+            manifest,
+            spec,
+            manifest_id: manifest_id.to_owned(),
+            digests,
+            path,
+        })
+    }
+}
+
+pub(crate) fn digest_hex(bytes: &[u8], n: usize) -> String {
     Sha256::digest(bytes)
         .iter()
         .take(n)
@@ -409,6 +435,7 @@ pub fn load(path: &Path) -> Result<Loaded, String> {
         spec,
         manifest_id,
         digests,
+        path: path.canonicalize().map_err(|e| e.to_string())?,
     })
 }
 

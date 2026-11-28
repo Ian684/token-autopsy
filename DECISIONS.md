@@ -36,6 +36,18 @@ Goals: I med · D high · T high · S high (numbers people can trust).
 **Unterminated final line:** consumed only when it parses as a complete JSON value at EOF (an object cannot be a strict prefix of another valid object). Otherwise it waits for the next import.
 Goals: I low · D high · T med · S med.
 
+## ADR-0020 · 2026-11-28 · Accepted (spec v1.1 migration)
+**Migration to AGENTS.md v1.1 (single Agent, no extra AI API), without restarting.** See GAP_ANALYSIS.md.
+1. All verified work is kept. Differences are handled by compatible adjustments:
+   - progress stays in `crates/analysis`;
+   - derived findings stay recomputed, not stored;
+   - tests stay in each crate's `tests/`.
+2. Development uses one Agent, sequentially. No subagents and no external AI reviewers. Self-review relies on independent oracles (hand-computed fixtures, ccusage, cross-checks, E2E tests).
+3. The product contains no LLM client. A test asserts that the capabilities report says `network: none`, and the dependency tree has no HTTP client crate.
+4. **P7-06 is re-scoped.** Importing manually executed live runs is the core V1.0 feature: the user runs their own agent CLI and AgentDoctor measures the resulting logs. An automated live CLI runner becomes optional (P7-09), is off by default, and is never run by the development Agent.
+5. P4-07d (second annotator) is DEFERRED as optional. No agreement number is reported without a real second person. P4-07b (real labels) is optional, and synthetic oracle results stay labelled synthetic-only.
+
+Goals: I med (keeps the differentiators) · D low (no new algorithms) · T high (no rework) · S med (works with no API key).
 ## ADR-0019 · 2026-11-28 · Accepted
 **Agent Arena: manifests, a free replay runner, and verdicts that cannot overclaim** (new crate `agentdoctor-experiment`, DB migration 7).
 1. An `agentdoctor-experiment/1` manifest fixes the task and baseline, the acceptance spec, arms (exactly one baseline), agent/model/version, the environment notes, repeats, seed, order and limits, plus a quality gate (non-inferiority margin, pre-registration, minimum runs). The manifest ID hashes all of that **and the digest of every input file**, so a changed trace or spec makes a different experiment. Input paths must be relative and resolve, after following symlinks, inside the manifest's folder.

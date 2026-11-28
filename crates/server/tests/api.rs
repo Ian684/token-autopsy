@@ -398,3 +398,156 @@ async fn experiments_are_listed_and_compared() {
     .await;
     assert_eq!(s, StatusCode::METHOD_NOT_ALLOWED);
 }
+
+#[tokio::test]
+async fn registered_manifest_preview_replay_and_session_import() {
+    use std::sync::atomic::AtomicBool;
+    let mut store = Store::open_in_memory().unwrap();
+    let fx = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic/arena");
+    let l = agentdoctor_experiment::load(&fx.join("manifest.json")).unwrap();
+    agentdoctor_experiment::record::run_and_record(
+        &store,
+        &l,
+        &PriceTable::builtin(),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    // Two sessions the user "ran by hand" are already scanned.
+    store
+        .ingest_file(Provider::ClaudeCode, &fx.join("traces/A-01.jsonl"))
+        .unwrap();
+    store
+        .ingest_file(Provider::ClaudeCode, &fx.join("traces/B-01.jsonl"))
+        .unwrap();
+    let a = router(AppState::new(
+        store,
+        TOKEN.into(),
+        PORT,
+        false,
+        PriceTable::builtin(),
+        "test",
+    ));
+
+    let m = get_json(&a, "/api/v1/experiments/manifests").await;
+    let item = &m["items"][0];
+    let id = item["manifest_id"].as_str().unwrap().to_owned();
+    assert_eq!(item["runs_planned"], 24);
+    assert_eq!(item["replay_available"], true);
+    assert!(
+        !m.to_string().contains("manifest.json"),
+        "no local path is sent"
+    );
+
+    let post = |uri: String, body: &str| {
+        req("POST", &uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ORIGIN, format!("http://127.0.0.1:{PORT}"))
+            .body(Body::from(body.to_owned()))
+            .unwrap()
+    };
+    let (s, _, v) = send(
+        &a,
+        post(format!("/api/v1/experiments/manifests/{id}/replay"), "{}"),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["runs"], 24);
+
+    let body = r#"{"runs":[{"arm_id":"A","session_id":"arena-A-01"},{"arm_id":"B","session_id":"arena-B-01"}]}"#;
+    let (s, _, v) = send(
+        &a,
+        post(format!("/api/v1/experiments/manifests/{id}/import"), body),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["runs"], 24, "2 imported + 22 planned-but-missing");
+    assert_eq!(v["registered_before_runs"], false);
+
+    // File paths are refused; unknown sessions and manifests are errors.
+    let (s, _, _) = send(
+        &a,
+        post(
+            format!("/api/v1/experiments/manifests/{id}/import"),
+            r#"{"runs":[{"arm_id":"A","trace":"traces/A-01.jsonl"}]}"#,
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _, _) = send(
+        &a,
+        post(
+            format!("/api/v1/experiments/manifests/{id}/import"),
+            r#"{"runs":[{"arm_id":"A","session_id":"nope"}]}"#,
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _, _) = send(
+        &a,
+        post("/api/v1/experiments/manifests/nope/replay".into(), "{}"),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Batch detail does not leak the manifest path either.
+    let list = get_json(&a, "/api/v1/experiments").await;
+    let b = list["items"][0]["batch_id"].as_str().unwrap().to_owned();
+    let d = get_json(&a, &format!("/api/v1/experiments/{b}")).await;
+    assert!(d["manifest"].get("path").is_none());
+}
+
+#[tokio::test]
+async fn optimizer_plans_and_previews_pasted_text_only() {
+    let a = app(true);
+    let doc = "# Rules\n- Keep commits small and focused.\n- Never commit secrets or credentials.\n- Keep commits small and focused.\n- Never commit secrets or credentials.\n";
+    let post = |uri: &str, body: serde_json::Value| {
+        req("POST", uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+    let (s, _, v) = send(
+        &a,
+        post("/api/v1/optimize/plan", serde_json::json!({"text": doc})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let cands = v["candidates"].as_array().unwrap();
+    let dedup = cands
+        .iter()
+        .find(|c| c["strategy"] == "remove_exact_duplicates")
+        .unwrap();
+    let id = dedup["patch_id"].as_str().unwrap();
+    assert!(
+        cands.iter().any(|c| c["rule_ids"][0] == "R01"),
+        "fixture sessions have R01 findings"
+    );
+    assert_eq!(v["verification"][id]["status"], "not tested");
+    let (s, _, p) = send(
+        &a,
+        post(
+            "/api/v1/optimize/preview",
+            serde_json::json!({"text": doc, "patch_ids": [id]}),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    let text = p["text"].as_str().unwrap();
+    assert_eq!(text.matches("Keep commits small").count(), 1);
+    assert_eq!(
+        text.matches("Never commit secrets").count(),
+        2,
+        "protected lines kept"
+    );
+    let (s, _, _) = send(
+        &a,
+        post(
+            "/api/v1/optimize/preview",
+            serde_json::json!({"text": doc, "patch_ids": ["nope"]}),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let pareto = get_json(&a, "/api/v1/experiments/pareto").await;
+    assert!(pareto["items"].as_array().unwrap().is_empty());
+}
