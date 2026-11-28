@@ -123,6 +123,9 @@ enum Cmd {
         /// Only this project (ID from `agentdoctor projects`).
         #[arg(long)]
         project: Option<String>,
+        /// Only usage of this model.
+        #[arg(long)]
+        model: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -455,6 +458,7 @@ fn run(cli: Cli) -> R<()> {
             prices,
             by_category,
             project,
+            model,
             json,
         } => {
             let (store, _) = open_db(&cli.db)?;
@@ -464,6 +468,7 @@ fn run(cli: Cli) -> R<()> {
                 since,
                 until,
                 project,
+                model,
             };
             let t = store.usage_totals(&f)?;
             let cost = if cost || prices.is_some() {
@@ -581,6 +586,7 @@ fn run(cli: Cli) -> R<()> {
                 since,
                 until,
                 project: None,
+                model: None,
             };
             let table = price_table(prices.as_deref())?;
             let r = agentdoctor_server::service::build_report(

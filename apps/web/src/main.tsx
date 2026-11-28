@@ -102,6 +102,7 @@ function Shell(props: { lang: Lang; setLang: (l: Lang) => void; theme: Theme; se
             </select>
           </label>
           <ProjectFilter value={f.project} onChange={(v) => setFilter("project", v)} />
+          <ModelFilter value={f.model} onChange={(v) => setFilter("model", v)} />
           <label>
             {t("filter_since")}
             <input type="date" value={f.since ?? ""} onChange={(e) => setFilter("since", e.target.value)} />
@@ -110,14 +111,14 @@ function Shell(props: { lang: Lang; setLang: (l: Lang) => void; theme: Theme; se
             {t("filter_until")}
             <input type="date" value={f.until ?? ""} onChange={(e) => setFilter("until", e.target.value)} />
           </label>
-          {(f.agent || f.since || f.until || f.project) && (
-            <button className="btn" onClick={() => navigate(loc.path, { agent: null, since: null, until: null, project: null })}>
+          {(f.agent || f.since || f.until || f.project || f.model) && (
+            <button className="btn" onClick={() => navigate(loc.path, { agent: null, since: null, until: null, project: null, model: null })}>
               {t("filter_clear")}
             </button>
           )}
         </header>
         {/* Remount pages when the project changes so every query refetches. */}
-        <main className="content" id="main" key={f.project ?? ""}>{page}</main>
+        <main className="content" id="main" key={`${f.project ?? ""}|${f.model ?? ""}`}>{page}</main>
       </div>
     </div>
   );
@@ -138,6 +139,24 @@ function ProjectFilter({ value, onChange }: { value?: string; onChange: (v: stri
           <option key={x.project_id} value={x.project_id ?? ""}>
             {`project ${(x.project_id ?? "").slice(0, 8)} · ${x.sessions}`}
           </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function ModelFilter({ value, onChange }: { value?: string; onChange: (v: string) => void }) {
+  const { api, t } = useApp();
+  const m = useAsync(() => api.models(), []);
+  const items = m.data?.items ?? [];
+  if (items.length < 2 && !value) return null;
+  return (
+    <label>
+      {t("filter_model")}
+      <select value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{t("filter_all")}</option>
+        {items.map((x) => (
+          <option key={x.model} value={x.model}>{`${x.model} · ${x.requests}`}</option>
         ))}
       </select>
     </label>

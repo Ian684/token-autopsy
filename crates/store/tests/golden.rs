@@ -55,13 +55,15 @@ fn check(store: &Store, provider: Provider, name: &str) {
     assert_eq!(sessions, exp_sessions, "{name}: sessions");
 }
 
-fn cases() -> [(Provider, &'static str, &'static str); 6] {
+fn cases() -> [(Provider, &'static str, &'static str); 7] {
     [
         (Provider::Codex, "codex/normal.jsonl", "codex_normal"),
         (Provider::Codex, "codex/edge.jsonl", "codex_edge"),
         (Provider::Codex, "codex/records.jsonl", "codex_records"),
         (Provider::ClaudeCode, "claude/normal.jsonl", "claude_normal"),
         (Provider::ClaudeCode, "claude/edge.jsonl", "claude_edge"),
+        // Timezone offsets, a model switch, interleaved requests with stream updates.
+        (Provider::ClaudeCode, "claude/mixed.jsonl", "claude_mixed"),
         // Canonical AIR JSONL from any producer ("other" sources).
         (Provider::Other, "air/normal.jsonl", "air_normal"),
     ]
@@ -120,9 +122,9 @@ fn per_session_and_global_sums_agree() {
         sum.merge(&s.usage);
     }
     assert_eq!(global, sum);
-    // + air_normal: 3 requests, 1085 known, 1 unknown (hand-computed).
-    assert_eq!(global.requests, 3 + 2 + 4 + 3 + 1 + 3);
-    assert_eq!(global.total.known, 3850 + 110 + 3990 + 15885 + 1085);
+    // + air_normal: 3 requests, 1085 known, 1 unknown; + claude_mixed: 3 requests, 233 known (hand-computed).
+    assert_eq!(global.requests, 3 + 2 + 4 + 3 + 1 + 3 + 3);
+    assert_eq!(global.total.known, 3850 + 110 + 3990 + 15885 + 1085 + 233);
     assert_eq!(global.total.unknown_count, 2 + 1);
 }
 
@@ -809,5 +811,75 @@ fn projects_group_sessions_by_salted_cwd_and_filter_and_purge() {
                 ..Default::default()
             })
             .is_err()
+    );
+}
+
+#[test]
+fn model_filter_restricts_usage_and_sessions() {
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .ingest_file(Provider::ClaudeCode, &fixture("claude/normal.jsonl"))
+        .unwrap();
+    store
+        .ingest_file(Provider::Codex, &fixture("codex/normal.jsonl"))
+        .unwrap();
+    let models = store.models().unwrap();
+    assert!(models.len() >= 2, "{models:?}");
+    let total: u64 = models.iter().map(|m| m.1).sum();
+    let all = store.usage_totals(&Filter::default()).unwrap();
+    let unmodelled = store
+        .usage_rows(&Filter::default())
+        .unwrap()
+        .iter()
+        .filter(|u| u.model.is_none())
+        .count() as u64;
+    assert_eq!(total + unmodelled, all.requests);
+    let mut sum = agentdoctor_air::UsageTotals::default();
+    for (m, n) in &models {
+        let f = Filter {
+            model: Some(m.clone()),
+            ..Default::default()
+        };
+        let t = store.usage_totals(&f).unwrap();
+        assert_eq!(t.requests, *n, "{m}");
+        assert_eq!(t, store.usage_totals_by_rows(&f).unwrap(), "{m}");
+        sum.merge(&t);
+        // Sessions listed under a model all used it.
+        for s in store.sessions(&f).unwrap() {
+            assert!(s.models.contains(m), "{m}: {:?}", s.models);
+        }
+    }
+    assert_eq!(sum.requests + unmodelled, all.requests);
+}
+
+#[test]
+fn offsets_are_stored_in_utc_and_filter_by_utc_day() {
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .ingest_file(Provider::ClaudeCode, &fixture("claude/mixed.jsonl"))
+        .unwrap();
+    let day = |d: &str| Filter {
+        since: Some(d.into()),
+        until: Some(d.into()),
+        ..Default::default()
+    };
+    // All three requests are on UTC day 2026-11-05, although one was logged as 11-04 (-05:00).
+    assert_eq!(store.usage_totals(&day("2026-11-05")).unwrap().requests, 3);
+    assert_eq!(store.usage_totals(&day("2026-11-04")).unwrap().requests, 0);
+    for u in store.usage_rows(&Filter::default()).unwrap() {
+        assert!(
+            u.timestamp_utc.as_deref().unwrap().ends_with('Z'),
+            "{:?}",
+            u.timestamp_utc
+        );
+    }
+    // Model switch: both models are listed for the session, in first-seen order.
+    let s = &store.sessions(&Filter::default()).unwrap()[0];
+    assert_eq!(
+        s.models,
+        vec![
+            "claude-synthetic".to_owned(),
+            "claude-synthetic-small".to_owned()
+        ]
     );
 }

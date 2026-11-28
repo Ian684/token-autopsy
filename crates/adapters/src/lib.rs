@@ -204,10 +204,11 @@ fn handle_line(
         source_id,
         offset,
         digest: hex_digest(line),
+        // Stored in UTC so day grouping and ordering are correct across offsets.
         timestamp: rec
             .get("timestamp")
             .and_then(Value::as_str)
-            .map(str::to_owned),
+            .and_then(agentdoctor_air::to_utc),
     };
     adapter.parse_record(&rec, &ctx, state, out);
 }

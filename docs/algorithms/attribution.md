@@ -40,3 +40,10 @@ Every request gets exactly one primary category, so the category totals add up t
 - **Precedence:** suspected_redundant (all calls are redundant per a waste finding) > recovery (the previous tool result failed) > verification (a test/build/lint command) > implementation (an edit or write) > exploration (reads, searches, other commands) > overhead (no call, or only plan/poll tools). A request with no timestamp, or in a session with no events, is unknown.
 - **Command kinds:** `cmd_kind` is a coarse kind (test/build/lint/install/vcs/other) computed at import from well-known tool names; the command text itself is still not stored. Data imported before `cmd_kind` existed counts shell commands as exploration until it is re-imported (`data rebuild`).
 - **Limits:** shares describe where known tokens went. They are not savings, and a category is a heuristic label, not ground truth.
+
+## Cost and time measures (G-15)
+
+The flame graph can use two non-token measures. Both are per request and additive, so the tree is still checked for conservation.
+
+- **Cost:** the list-price estimate of each request in micro-USD, rounded per request. Requests that cannot be priced are unknown and have no width.
+- **Active time (inferred):** the time from a request to the next request of the same session, capped at 5 minutes; longer gaps count as idle. The last request of a session and untimed requests are unknown. This is an inference from timestamps, not a measured duration.

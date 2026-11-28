@@ -67,6 +67,10 @@ test("filters live in the URL and change the numbers", async ({ page }) => {
   await proj.selectOption(value!);
   await expect(page).toHaveURL(/project=[0-9a-f]+/);
   await expect(page.getByText("58,985 + 2 unknown")).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.getByLabel("Model").selectOption({ index: 1 });
+  await expect(page).toHaveURL(/model=/);
+  await expect(page.getByText("58,985 + 2 unknown")).toHaveCount(0);
 });
 
 test("profiler zooms and reconciles", async ({ page }) => {

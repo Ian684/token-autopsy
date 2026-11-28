@@ -1,4 +1,4 @@
-import type { Tally } from "./api";
+import type { DayUsage, Tally, UsageTotals } from "./api";
 
 /** Integer with thousands separators. */
 export function fmtInt(n: number, locale = "en-US"): string {
@@ -60,3 +60,50 @@ export function layoutIcicle<T extends { value: number; children?: T[] }>(root: 
   walk(root, 0, 0);
   return out;
 }
+
+export type Bucket = "day" | "week" | "month";
+export type BucketRow = DayUsage & { since: string; until: string };
+
+const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+function addTally(a: Tally, b: Tally): Tally {
+  return { known: a.known + b.known, unknown_count: a.unknown_count + b.unknown_count };
+}
+function addUsage(a: UsageTotals, b: UsageTotals): UsageTotals {
+  return {
+    requests: a.requests + b.requests,
+    input_uncached: addTally(a.input_uncached, b.input_uncached),
+    input_cache_read: addTally(a.input_cache_read, b.input_cache_read),
+    input_cache_write: addTally(a.input_cache_write, b.input_cache_write),
+    output_total: addTally(a.output_total, b.output_total),
+    reasoning_subset: addTally(a.reasoning_subset, b.reasoning_subset),
+    input_total: addTally(a.input_total, b.input_total),
+    total: addTally(a.total, b.total),
+  };
+}
+/** Groups UTC days into ISO weeks (Mon–Sun) or calendar months; sums are exact. */
+export function bucketize(days: DayUsage[], b: Bucket): BucketRow[] {
+  const out = new Map<string, BucketRow>();
+  for (const d of days) {
+    if (d.day === "unknown") {
+      out.set("unknown", { ...d, since: "", until: "" });
+      continue;
+    }
+    const ms = Date.parse(`${d.day}T00:00:00Z`);
+    let key = d.day, since = d.day, until = d.day;
+    if (b === "week") {
+      const dow = (new Date(ms).getUTCDay() + 6) % 7;
+      since = iso(ms - dow * 86400000);
+      until = iso(ms + (6 - dow) * 86400000);
+      key = since;
+    } else if (b === "month") {
+      key = d.day.slice(0, 7);
+      since = `${key}-01`;
+      const dt = new Date(ms);
+      until = iso(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0));
+    }
+    const prev = out.get(key);
+    out.set(key, prev ? { ...prev, usage: addUsage(prev.usage, d.usage) } : { day: key, usage: d.usage, since, until });
+  }
+  return [...out.values()];
+}
+

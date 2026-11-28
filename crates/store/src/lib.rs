@@ -258,6 +258,8 @@ pub struct Filter {
     pub until: Option<String>,
     /// Only sessions of this project (salted working-directory fingerprint).
     pub project: Option<String>,
+    /// Only usage of this model (events: sessions that used it).
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -876,6 +878,7 @@ impl Store {
                AND (?3 IS NULL OR substr(timestamp_utc, 1, 10) >= ?3)
                AND (?4 IS NULL OR substr(timestamp_utc, 1, 10) <= ?4)
                AND (?5 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = usage.provider AND s.id = usage.session_id AND s.project_id = ?5))
+               AND (?6 IS NULL OR model = ?6)
              ORDER BY timestamp_utc, request_key",
         )?;
         let rows = st.query_map(
@@ -884,7 +887,8 @@ impl Store {
                 f.session_id,
                 f.since,
                 f.until,
-                f.project
+                f.project,
+                f.model
             ],
             |r| {
                 let flags: String = r.get(15)?;
@@ -932,7 +936,8 @@ impl Store {
              WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
                AND (?3 IS NULL OR substr(timestamp_utc, 1, 10) >= ?3)
                AND (?4 IS NULL OR substr(timestamp_utc, 1, 10) <= ?4)
-               AND (?5 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = usage.provider AND s.id = usage.session_id AND s.project_id = ?5))"
+               AND (?5 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = usage.provider AND s.id = usage.session_id AND s.project_id = ?5))
+               AND (?6 IS NULL OR model = ?6)"
         );
         Ok(self.conn.query_row(
             &sql,
@@ -941,7 +946,8 @@ impl Store {
                 f.session_id,
                 f.since,
                 f.until,
-                f.project
+                f.project,
+                f.model
             ],
             |r| totals_from_row(r, 0),
         )?)
@@ -975,10 +981,16 @@ impl Store {
              FROM events
              WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
                AND (?3 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = events.provider AND s.id = events.session_id AND s.project_id = ?3))
+               AND (?4 IS NULL OR EXISTS (SELECT 1 FROM usage u WHERE u.provider = events.provider AND u.session_id = events.session_id AND u.model = ?4))
              ORDER BY provider, session_id, timestamp_utc, sequence, event_id",
         )?;
         let rows = st.query_map(
-            params![f.provider.map(|p| p.as_str()), f.session_id, f.project],
+            params![
+                f.provider.map(|p| p.as_str()),
+                f.session_id,
+                f.project,
+                f.model
+            ],
             |r| {
                 let payload: String = r.get(10)?;
                 Ok(EventRow {
@@ -1002,10 +1014,11 @@ impl Store {
     pub fn event_count(&self, f: &Filter) -> Result<u64> {
         let n: i64 = self.conn.query_row(
             &format!(
-                "SELECT COUNT(*) FROM events WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2) AND {}",
-                "(?3 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = events.provider AND s.id = events.session_id AND s.project_id = ?3))"
+                "SELECT COUNT(*) FROM events WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2) AND {} AND {}",
+                "(?3 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = events.provider AND s.id = events.session_id AND s.project_id = ?3))",
+                "(?4 IS NULL OR EXISTS (SELECT 1 FROM usage u WHERE u.provider = events.provider AND u.session_id = events.session_id AND u.model = ?4))"
             ),
-            params![f.provider.map(|p| p.as_str()), f.session_id, f.project],
+            params![f.provider.map(|p| p.as_str()), f.session_id, f.project, f.model],
             |r| r.get(0),
         )?;
         Ok(n as u64)
@@ -1014,10 +1027,11 @@ impl Store {
     pub fn sessions(&self, f: &Filter) -> Result<Vec<SessionSummary>> {
         // Three grouped queries instead of one usage query per session
         // (E8: 45 s → well under a second at 1M events).
-        let (p, sid, proj) = (
+        let (p, sid, proj, model) = (
             f.provider.map(|p| p.as_str()),
             f.session_id.clone(),
             f.project.clone(),
+            f.model.clone(),
         );
         // (first event, last event, event count) per (provider, session).
         type Span = (Option<String>, Option<String>, i64);
@@ -1028,9 +1042,10 @@ impl Store {
                 "SELECT provider, session_id, MIN(timestamp_utc), MAX(timestamp_utc), COUNT(*) FROM events
                  WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
                    AND (?3 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = events.provider AND s.id = events.session_id AND s.project_id = ?3))
+                   AND (?4 IS NULL OR EXISTS (SELECT 1 FROM usage u WHERE u.provider = events.provider AND u.session_id = events.session_id AND u.model = ?4))
                  GROUP BY provider, session_id",
             )?;
-            let rows = st.query_map(params![p, sid, proj], |r| {
+            let rows = st.query_map(params![p, sid, proj, model], |r| {
                 Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?, r.get(4)?)))
             })?;
             for row in rows {
@@ -1045,9 +1060,10 @@ impl Store {
                 "SELECT provider, session_id, {TOTALS_SQL} FROM usage
                  WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
                    AND (?3 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = usage.provider AND s.id = usage.session_id AND s.project_id = ?3))
+                   AND (?4 IS NULL OR model = ?4)
                  GROUP BY provider, session_id"
             ))?;
-            let rows = st.query_map(params![p, sid, proj], |r| {
+            let rows = st.query_map(params![p, sid, proj, model], |r| {
                 Ok((
                     (r.get::<_, String>(0)?, r.get::<_, String>(1)?),
                     totals_from_row(r, 2)?,
@@ -1066,10 +1082,11 @@ impl Store {
                 "SELECT provider, session_id, model FROM usage
                  WHERE model IS NOT NULL AND (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
                    AND (?3 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = usage.provider AND s.id = usage.session_id AND s.project_id = ?3))
+                   AND (?4 IS NULL OR model = ?4)
                  GROUP BY provider, session_id, model
                  ORDER BY provider, session_id, MIN(COALESCE(timestamp_utc, '') || char(1) || request_key)",
             )?;
-            let rows = st.query_map(params![p, sid, proj], |r| {
+            let rows = st.query_map(params![p, sid, proj, model], |r| {
                 Ok((
                     (r.get::<_, String>(0)?, r.get::<_, String>(1)?),
                     r.get::<_, String>(2)?,
@@ -1083,10 +1100,11 @@ impl Store {
         let mut st = self.conn.prepare(
             "SELECT provider, id, parent_session_id, project_id FROM sessions
              WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR id = ?2)
-               AND (?3 IS NULL OR project_id = ?3)",
+               AND (?3 IS NULL OR project_id = ?3)
+               AND (?4 IS NULL OR EXISTS (SELECT 1 FROM usage u WHERE u.provider = sessions.provider AND u.session_id = sessions.id AND u.model = ?4))",
         )?;
         let base = st
-            .query_map(params![p, sid, proj], |r| {
+            .query_map(params![p, sid, proj, model], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
@@ -1173,6 +1191,17 @@ impl Store {
                 .then_with(|| a.project_id.cmp(&b.project_id))
         });
         Ok(v)
+    }
+
+    /// Models seen in usage, with request counts (most used first).
+    pub fn models(&self) -> Result<Vec<(String, u64)>> {
+        let mut st = self.conn.prepare(
+            "SELECT model, COUNT(*) FROM usage WHERE model IS NOT NULL GROUP BY model ORDER BY 2 DESC, 1",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     pub fn import_diagnostics(&self) -> Result<Diagnostics> {

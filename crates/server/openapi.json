@@ -230,6 +230,42 @@
         }
       }
     },
+    "/models": {
+      "get": {
+        "summary": "Models seen in usage, with request counts",
+        "tags": [
+          "data"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "JSON object labelled with `data` (DEMO or local).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/sessions": {
       "get": {
         "summary": "Sessions with usage (unknown counted, never 0); cursor pagination",
@@ -281,6 +317,15 @@
               "type": "string"
             },
             "description": "Project ID (salted working-directory fingerprint) from /projects"
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Model name from /models (usage of that model; events of sessions that used it)"
           },
           {
             "name": "q",
@@ -546,6 +591,15 @@
               "type": "string"
             },
             "description": "Project ID (salted working-directory fingerprint) from /projects"
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Model name from /models (usage of that model; events of sessions that used it)"
           }
         ],
         "responses": {
@@ -628,6 +682,15 @@
               "type": "string"
             },
             "description": "Project ID (salted working-directory fingerprint) from /projects"
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Model name from /models (usage of that model; events of sessions that used it)"
           },
           {
             "name": "metric",
@@ -719,6 +782,15 @@
               "type": "string"
             },
             "description": "Project ID (salted working-directory fingerprint) from /projects"
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Model name from /models (usage of that model; events of sessions that used it)"
           }
         ],
         "responses": {
@@ -801,6 +873,15 @@
               "type": "string"
             },
             "description": "Project ID (salted working-directory fingerprint) from /projects"
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Model name from /models (usage of that model; events of sessions that used it)"
           },
           {
             "name": "min_confidence",
@@ -1248,6 +1329,15 @@
               "type": "string"
             },
             "description": "Project ID (salted working-directory fingerprint) from /projects"
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Model name from /models (usage of that model; events of sessions that used it)"
           },
           {
             "name": "format",

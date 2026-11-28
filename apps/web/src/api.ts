@@ -88,7 +88,7 @@ export type Reconciliation = {
   unattributed_known: number;
   conserved: boolean;
 };
-export type FlameResponse = { data: DataLabel; metric: string; metric_label: string; reconciliation: Reconciliation; tree: Frame };
+export type FlameResponse = { data: DataLabel; metric: string; metric_label: string; unit?: "tokens" | "micro_usd" | "ms"; reconciliation: Reconciliation; tree: Frame };
 
 export type Level = "low" | "medium" | "high";
 export type Finding = {
@@ -515,6 +515,7 @@ export function client(token: string) {
     optimizePreview: (text: string, patch_ids: string[], session?: string) =>
       call<{ patch: StrategyPatch; text: string }>("/optimize/preview", { method: "POST", body: JSON.stringify({ text, patch_ids, session }) }),
     pareto: () => call<{ data: DataLabel; items: ArmPoint[] }>("/experiments/pareto"),
+    models: () => call<{ data: DataLabel; items: { model: string; requests: number }[] }>("/models"),
     projects: () => call<{ data: DataLabel; items: ProjectSummary[]; note: string }>("/projects"),
     attribution: (f: Filters) => call<AttributionResponse>(`/attribution${qs(f)}`),
     settings: () => call<Settings>("/settings"),
@@ -586,5 +587,5 @@ export function client(token: string) {
 }
 export type Client = ReturnType<typeof client>;
 
-export type Filters = { agent?: string; since?: string; until?: string; session?: string; project?: string };
+export type Filters = { agent?: string; since?: string; until?: string; session?: string; project?: string; model?: string };
 export type ProjectSummary = { project_id: string | null; sessions: number; first_timestamp_utc: string | null; last_timestamp_utc: string | null; usage: UsageTotals };

@@ -20,6 +20,7 @@ pub mod category;
 pub mod diagnose;
 pub mod flamegraph;
 pub mod graph;
+pub mod measures;
 pub mod pricing;
 pub mod progress;
 pub mod prompt;
@@ -156,6 +157,16 @@ pub const UNATTRIBUTED: &str = "(unattributed)";
 
 /// Builds the attribution tree. Every request lands in exactly one leaf.
 pub fn build_tree(usages: &[Usage], metric: Metric, root_name: &str) -> Frame {
+    build_tree_by(usages, &|u| metric.of(u), root_name)
+}
+
+/// Same tree for any additive per-request measure (`None` = unknown), e.g.
+/// cost in micro-USD or inferred active time (see `measures`).
+pub fn build_tree_by(
+    usages: &[Usage],
+    measure: &dyn Fn(&Usage) -> Option<u64>,
+    root_name: &str,
+) -> Frame {
     // session -> turn -> agent -> requests, with BTreeMaps for determinism.
     type Agents<'a> = BTreeMap<Option<&'a str>, Vec<&'a Usage>>;
     let mut sessions: BTreeMap<(&str, &str), BTreeMap<Option<&str>, Agents>> = BTreeMap::new();
@@ -179,7 +190,7 @@ pub fn build_tree(usages: &[Usage], metric: Metric, root_name: &str) -> Frame {
                 None => Frame::new(FrameKind::Unattributed, UNATTRIBUTED),
             };
             for (agent, reqs) in agents {
-                let leaves = reqs.into_iter().map(|u| request_frame(u, metric));
+                let leaves = reqs.into_iter().map(|u| request_frame(u, measure(u)));
                 match agent {
                     None => t.children.extend(leaves),
                     Some(a) => {
@@ -202,8 +213,7 @@ fn short_turn(id: &str) -> String {
     id.chars().take(12).collect()
 }
 
-fn request_frame(u: &Usage, metric: Metric) -> Frame {
-    let v = metric.of(u);
+fn request_frame(u: &Usage, v: Option<u64>) -> Frame {
     let mut f = Frame::new(
         FrameKind::Request,
         u.model.as_deref().unwrap_or("unknown model"),
@@ -230,10 +240,18 @@ pub struct Reconciliation {
 }
 
 pub fn reconcile(tree: &Frame, usages: &[Usage], metric: Metric) -> Reconciliation {
+    reconcile_by(tree, usages, &|u| metric.of(u))
+}
+
+pub fn reconcile_by(
+    tree: &Frame,
+    usages: &[Usage],
+    measure: &dyn Fn(&Usage) -> Option<u64>,
+) -> Reconciliation {
     let mut direct_known = 0;
     let mut direct_unknown = 0;
     for u in usages {
-        match metric.of(u) {
+        match measure(u) {
             Some(v) => direct_known += v,
             None => direct_unknown += 1,
         }

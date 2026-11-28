@@ -27,10 +27,10 @@ Status key:
 
 | Page | Status | Evidence / gap |
 |---|---|---|
-| Overview | PARTIAL | KPIs, daily trend, cost coverage, unknown counts and drill-down exist. Missing: week/month grouping; session/anomaly trend. |
+| Overview | PARTIAL | KPIs, day/week/month trend with exact sums, cost coverage, unknown counts and drill-down. Missing: session/anomaly trend. |
 | Live Monitor | DONE (2026-11-28) | Watch toggle (off by default, pause at once), SSE with resume, active/idle sessions, per-poll log, truncation/failure counts, waste hints (G-04, ADR-0021). |
 | Session Explorer & Replay | PARTIAL | Search, detail, timeline, step replay and graph summary exist. Missing: sorting options; parent/child agent tree in the UI. |
-| Token Profiler | PARTIAL | Zoomable flame graph, 6 token metrics and a reconciliation table exist. Missing: cost and time metrics; the task level (P3-05). |
+| Token Profiler | PARTIAL | Zoomable flame graph with 6 token metrics plus cost (micro-USD, list-price estimate) and inferred active time, all conserved; primary categories. Missing: the task level (P3-05). |
 | Behavior Graph | DONE (2026-11-28) | Lane layout by time, node/edge-kind filters, observed vs inferred, cycles-only, one node per file, details with evidence, jump to the event in the session replay, table alternative. |
 | Waste Inspector | DONE | Filters, evidence/counter-evidence, explain, local labels, de-duplicated impact. |
 | Progress Inspector | PARTIAL | Bounds chart, streams, regressions, stalls. Missing: jump from a point to its event in the session. |
@@ -39,7 +39,7 @@ Status key:
 | Optimization Lab | DONE (2026-11-28) | Candidates, diffs, estimated Pareto front, preview, verification status, measured Pareto (P8-01…04). |
 | Reports & Wrapped | DONE (2026-11-28) | Week/month/all summary, PNG/SVG share card (aggregates only), redacted HTML/JSON/CSV downloads with CSV preview (G-13, ADR-0022). |
 | Settings & Data Health | DONE (2026-11-28) | Capabilities, authorized roots, diagnostics, rescan, retention, purge with preview token, rebuild with missing-file warning (G-14, ADR-0023). Export = report/wrapped downloads. |
-| Global filters | PARTIAL | Agent, project and date filters live in the URL. Model filter still missing; session is per page. |
+| Global filters | DONE (2026-11-28) | Agent, project, model and date filters live in the URL (top bar); session is chosen per page. |
 
 ### §4 Architecture and repository
 
@@ -61,7 +61,7 @@ Status key:
 | Incremental import, cursor + identity, copies, truncation | DONE |
 | `watch` (P2-06) | DONE (polling, ADR-0021) |
 | Canonical AIR JSONL import (§5.1) | DONE (G-03, ADR-0024) |
-| Remaining fixtures: parallel requests, model switch, time-zone offsets, resume copies (P2-10) | TODO |
+| Remaining fixtures: parallel requests, model switch, time-zone offsets, resume copies (P2-10) | DONE (claude_mixed; timestamps normalized to UTC) |
 | Codex subagent linkage (P2-08) | TODO |
 
 ### §6 Algorithms

@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
 import type { CategoryTotals, Filters, FlameResponse, Frame } from "../api";
 import { Status, filtersOf, navigate, useApp, useAsync, useLoc } from "../app";
-import { fmtInt, fmtTally, layoutIcicle, pct } from "../format";
+import { fmtInt, fmtMs, fmtTally, layoutIcicle, pct } from "../format";
 import type { Key } from "../i18n";
 
-const METRICS = ["total", "input", "input_uncached", "cache_read", "cache_write", "output"] as const;
+const METRICS = ["total", "input", "input_uncached", "cache_read", "cache_write", "output", "cost", "time"] as const;
 const KIND_WORD: Record<Frame["kind"], string> = { root: "all", session: "session", turn: "turn", unattributed: "unattributed", agent: "subagent", request: "request" };
 
 export function Profiler() {
@@ -88,6 +88,8 @@ function Categories({ f }: { f: Filters }) {
 
 function Flame({ d }: { d: FlameResponse }) {
   const { t, locale } = useApp();
+  // Tokens as integers; cost (micro-USD) as dollars; time (ms) as a duration.
+  const fv = (v: number, loc = locale) => (d.unit === "micro_usd" ? `$${(v / 1e6).toFixed(v >= 1e6 ? 2 : 4)}` : d.unit === "ms" ? fmtMs(v) : fmtInt(v, loc));
   const [path, setPath] = useState<number[]>([]);
   const [hover, setHover] = useState<Frame | null>(null);
   // Zoom root follows the path of child indexes from the tree root.
@@ -106,7 +108,7 @@ function Flame({ d }: { d: FlameResponse }) {
   const depth = Math.max(1, ...placed.map((p) => p.depth + 1));
   const total = d.tree.value;
   const rec = d.reconciliation;
-  const label = (f: Frame) => `${KIND_WORD[f.kind]}: ${f.name} (${fmtInt(f.value, locale)})`;
+  const label = (f: Frame) => `${KIND_WORD[f.kind]}: ${f.name} (${fv(f.value, locale)})`;
   const zoomInto = (target: Frame) => {
     // Find the index path from the current zoom node to target.
     const find = (n: Frame, acc: number[]): number[] | null => {
@@ -141,7 +143,7 @@ function Flame({ d }: { d: FlameResponse }) {
               key={i}
               className={`${p.node.kind === "unattributed" ? "unattributed" : ""}`}
               style={{ left: `${p.x * 100}%`, width: `calc(${p.w * 100}% - 1px)`, top: p.depth * 24, background: `var(--f-${p.node.kind})` }}
-              title={`${label(p.node)} · ${pct(p.node.value, total)} · ${t("self")} ${fmtInt(p.node.self_value, locale)} · ${t("col_requests")} ${p.node.requests} · ${t("rec_unknown")} ${p.node.unknown_requests}`}
+              title={`${label(p.node)} · ${pct(p.node.value, total)} · ${t("self")} ${fv(p.node.self_value, locale)} · ${t("col_requests")} ${p.node.requests} · ${t("rec_unknown")} ${p.node.unknown_requests}`}
               onClick={() => zoomInto(p.node)}
               onMouseEnter={() => setHover(p.node)}
               onFocus={() => setHover(p.node)}
@@ -159,10 +161,10 @@ function Flame({ d }: { d: FlameResponse }) {
           <h2>{t("reconciliation")}</h2>
           <table>
             <tbody>
-              <tr><td>{t("rec_tree")}</td><td className="n">{fmtInt(rec.tree_known, locale)}</td></tr>
-              <tr><td>{t("rec_direct")}</td><td className="n">{fmtInt(rec.direct_known, locale)}</td></tr>
+              <tr><td>{t("rec_tree")}</td><td className="n">{fv(rec.tree_known, locale)}</td></tr>
+              <tr><td>{t("rec_direct")}</td><td className="n">{fv(rec.direct_known, locale)}</td></tr>
               <tr><td>{t("rec_unknown")}</td><td className="n">{rec.tree_unknown_requests} / {rec.direct_unknown_requests}</td></tr>
-              <tr><td>{t("rec_unattributed")}</td><td className="n">{fmtInt(rec.unattributed_known, locale)}</td></tr>
+              <tr><td>{t("rec_unattributed")}</td><td className="n">{fv(rec.unattributed_known, locale)}</td></tr>
               <tr><td>{t("rec_conserved")}</td><td className="n">{rec.conserved ? `✓ ${t("yes")}` : `✗ ${t("no")}`}</td></tr>
             </tbody>
           </table>
@@ -175,7 +177,7 @@ function Flame({ d }: { d: FlameResponse }) {
               {(zoom.node.children ?? []).map((c, i) => (
                 <tr key={i} className={c.children?.length ? "click" : undefined} onClick={() => c.children?.length && setPath([...path, i])}>
                   <td><span className="small muted">{KIND_WORD[c.kind]}</span> {c.name}</td>
-                  <td className="n">{fmtInt(c.value, locale)}</td>
+                  <td className="n">{fv(c.value, locale)}</td>
                   <td className="n">{pct(c.value, total)}</td>
                   <td className="n">{c.unknown_requests}</td>
                 </tr>

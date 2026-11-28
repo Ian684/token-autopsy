@@ -46,7 +46,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P2-08 | Codex subagent / parent thread linkage | parent_session_id observed or inferred | TODO | `parent_thread_id` field seen 5× in real logs; location not yet confirmed |
 | P2-09 | Cost estimation (price table, decimal, effective date) | N/A when price is unknown | VERIFIED | Done as P3-07 (effective-date history still a gap) |
 | P2-11 | Request start time = earliest observed line (stream updates do not move it) | demo order A, B, subagent | VERIFIED | `flamegraph --demo --format text` order |
-| P2-10 | Remaining fixture scenarios: parallel requests, model switch mid-session, timezone offsets, Claude resume copies | golden | TODO | |
+| P2-10 | Remaining fixture scenarios: parallel requests, model switch mid-session, timezone offsets, Claude resume copies | golden | VERIFIED (2026-11-28) | `claude_mixed` (offsets, model switch, interleaved stream updates, duplicates) through every golden test; `offsets_are_stored_in_utc_and_filter_by_utc_day`; resume copies = `copied_file_is_not_double_counted`. Found and fixed: offset timestamps were stored as written (wrong UTC day) |
 
 ## Phase 8 — Optimizer
 
@@ -75,7 +75,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | G-12 | Test gate: no LLM/HTTP client in the product; `network: none` | VERIFIED: `crates/cli/tests/offline.rs` (lockfile deny-list; doctor reports `network`/`ai_api` none; demo without key variables) |
 | G-13 | Wrapped (`wrapped --period`), CSV export (formula-safe), PNG share card | VERIFIED (2026-11-28): `wrapped_card_formats_and_csv_report`, `wrapped_and_reports_are_aggregates_and_agree_with_usage`, report unit tests, E2E `reports & wrapped` (browser decodes the PNG) |
 | G-14 | `data purge` (preview + confirm, own data only), Settings: retention, rebuild | VERIFIED (2026-11-28): store purge/retention/rebuild tests, `data_purge_previews_then_deletes_and_rebuild_restores`, `settings_purge_and_rebuild_need_preview_and_refuse_demo`, E2E `settings` |
-| G-15 | Behavior Graph page; Overview week/month; filters for project/model/session; profiler cost/time metrics | IN_PROGRESS: Behavior Graph page VERIFIED (2026-11-28, E2E `behavior graph`); the rest TODO |
+| G-15 | Behavior Graph page; Overview week/month; filters for project/model/session; profiler cost/time metrics | VERIFIED (2026-11-28): Behavior Graph page, Overview day/week/month, profiler cost + inferred time, project and model filters (E2E, `bucketize`, `flamegraph_cost_and_time_measures_are_conserved`, `model_filter_restricts_usage_and_sessions`) |
 ## Phase 7 — Experiments (Agent Arena)
 
 | ID | Task | Acceptance | Status | Evidence / gap |
@@ -132,7 +132,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P4-08 | Behaviour graph (petgraph nodes/edges with evidence IDs, state-cycle SCC candidates) | §6.2 graph + `graph` CLI (text/json/dot); invariants on all scenarios; linear-time build | VERIFIED | `cargo test -p agentdoctor-bench --test graph` (4), `graph_command_formats_and_cycles`; docs/algorithms/behavior-graph.md. Fixed a stack overflow by switching Tarjan → Kosaraju. Real run: 259 sessions in 0.3 s, 30 unlabelled cycles |
 | P4-11 | Use graph cycles as evidence inside findings (e.g. raise R04 confidence when a state cycle confirms it) | ablation shows a gain | TODO | |
 | P4-09 | E3 attribution study (session-only vs request/task/graph) | report | TODO | |
-| P4-10 | Codex edits made via exec scripts invisible to R01/R04 | documented capability gap | TODO | `doctor` capabilities should say so |
+| P4-10 | Codex edits made via exec scripts invisible to R01/R04 | documented capability gap | VERIFIED | capabilities report `file_edits: unavailable (made through shell commands)` for codex |
 
 ## Phase 3 — Profiler
 

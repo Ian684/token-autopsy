@@ -7,6 +7,8 @@ Nothing has been released yet. Everything below is in the `Unreleased` section a
 ## [Unreleased]
 
 ### Added
+- **Model filter:** `?model=` on every filtered endpoint, `GET /api/v1/models`, and a top-bar select.
+- **Overview and Profiler:** the Overview groups by day, ISO week or month. The flame graph adds cost (list-price estimate) and inferred active time; both stay conserved.
 - **Projects and OpenAPI:** sessions are grouped by a salted working-directory fingerprint (never the path). Available as `agentdoctor projects`, `?project=` on every filtered endpoint, `data purge --project`, and a top-bar filter. The OpenAPI 3.1 document is served at `/api/v1/openapi.json`, and a test keeps it in sync with the router (ADR-0025).
 - **E7 robustness and E8 performance:** reproducible reports in `benchmarks/results`, plus gates in `crates/bench/tests`.
 
@@ -28,6 +30,7 @@ Nothing has been released yet. Everything below is in the `Unreleased` section a
 - **Ingestion:** incremental, idempotent import of Codex CLI and Claude Code logs, including `.jsonl.zst`, truncation, copies and stream duplicates. Unknown usage is counted, never shown as 0.
 
 ### Changed
+- **Timestamps:** timestamps with a UTC offset are stored in UTC, so daily totals and date filters use the right day. Logs already in UTC are unchanged.
 - **Faster session list and usage totals:** both are now computed with grouped SQL aggregates, with the same unknown semantics. At 1M events the session list dropped from 45 s to 0.59 s and peak RSS from 290 to 52 MiB.
 
 ### Security

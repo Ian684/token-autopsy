@@ -942,3 +942,32 @@ async fn openapi_and_projects_are_served() {
     .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn flamegraph_cost_and_time_measures_are_conserved() {
+    let a = app(false);
+    for (m, unit) in [("cost", "micro_usd"), ("time", "ms"), ("total", "tokens")] {
+        let v = get_json(&a, &format!("/api/v1/flamegraph?metric={m}")).await;
+        assert_eq!(v["unit"], unit, "{m}");
+        assert_eq!(v["reconciliation"]["conserved"], true, "{m}: {v}");
+    }
+    // Inferred time: the last request of each session is unknown, never 0.
+    let v = get_json(&a, "/api/v1/flamegraph?metric=time").await;
+    let sessions = get_json(&a, "/api/v1/sessions?limit=500").await["total"]
+        .as_u64()
+        .unwrap();
+    assert!(
+        v["reconciliation"]["tree_unknown_requests"]
+            .as_u64()
+            .unwrap()
+            >= sessions
+    );
+    let (s, _, _) = send(
+        &a,
+        req("GET", "/api/v1/flamegraph?metric=bogus")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}

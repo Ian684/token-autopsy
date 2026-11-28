@@ -126,6 +126,7 @@ impl Adapter for AirAdapter {
                         // A cumulative/snapshot record cannot be summed per request.
                         u.quality_flags.push("air_non_delta_usage".into());
                     }
+                    u.timestamp_utc = u.timestamp_utc.as_deref().and_then(agentdoctor_air::to_utc);
                     u.source_ref = source_ref(ctx);
                     u.quality_flags.push("imported_air".into());
                     out.usages.push(u);
@@ -167,6 +168,7 @@ impl Adapter for AirAdapter {
                     {
                         e.project_id = Some(crate::hex_digest(p.as_bytes())[..16].to_owned());
                     }
+                    e.timestamp_utc = e.timestamp_utc.as_deref().and_then(agentdoctor_air::to_utc);
                     e.source_ref = source_ref(ctx);
                     if e.parent_session_id.is_some() {
                         out.sessions.push(SessionInfo {

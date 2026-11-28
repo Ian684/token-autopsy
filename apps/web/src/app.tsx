@@ -43,6 +43,7 @@ export function filtersOf(loc: Loc): Filters {
     since: loc.params.get("since") ?? undefined,
     until: loc.params.get("until") ?? undefined,
     project: loc.params.get("project") ?? undefined,
+    model: loc.params.get("model") ?? undefined,
   };
 }
 

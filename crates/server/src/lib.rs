@@ -25,7 +25,10 @@ use std::sync::{Arc, Mutex};
 use agentdoctor_air::Provider;
 use agentdoctor_analysis::diagnose::{self, Level};
 use agentdoctor_analysis::pricing::{self, PriceTable};
-use agentdoctor_analysis::{Metric, build_tree, graph, reconcile};
+use agentdoctor_analysis::{Metric, graph};
+
+/// A per-request measure for the flame graph (`None` = unknown).
+type Measure = Box<dyn Fn(&agentdoctor_air::Usage) -> Option<u64>>;
 use agentdoctor_store::purge::PurgeScope;
 use agentdoctor_store::{Filter, Store};
 use axum::extract::{Path, Query, Request, State};
@@ -244,6 +247,7 @@ pub struct Q {
     date: Option<String>,
     format: Option<String>,
     project: Option<String>,
+    model: Option<String>,
 }
 
 fn day(s: &Option<String>) -> Result<Option<String>, ApiError> {
@@ -279,7 +283,26 @@ fn filter(q: &Q) -> Result<Filter, ApiError> {
             }
             Some(_) => return Err(bad("invalid project id")),
         },
+        model: match q.model.as_deref() {
+            None | Some("") => None,
+            Some(m) if m.len() <= 128 && !m.chars().any(char::is_control) => Some(m.to_owned()),
+            Some(_) => return Err(bad("invalid model")),
+        },
     })
+}
+
+async fn models(State(st): State<AppState>) -> ApiResult {
+    let label = st.label();
+    let v = with_store(&st, move |s| {
+        let items: Vec<Value> = s
+            .models()?
+            .into_iter()
+            .map(|(m, n)| json!({ "model": m, "requests": n }))
+            .collect();
+        Ok(json!({ "data": label, "items": items }))
+    })
+    .await?;
+    Ok(Json(v))
 }
 
 /// The OpenAPI 3.1 description of this API (also checked against the
@@ -485,17 +508,35 @@ async fn usage(State(st): State<AppState>, Query(q): Query<Q>) -> ApiResult {
 
 async fn flamegraph(State(st): State<AppState>, Query(q): Query<Q>) -> ApiResult {
     let f = filter(&q)?;
-    let m = metric(&q)?;
+    let name = q.metric.clone().unwrap_or_else(|| "total".into());
+    // Token metrics, or the two non-token measures (cost, inferred time).
+    let m = if matches!(name.as_str(), "cost" | "time") {
+        None
+    } else {
+        Some(metric(&q)?)
+    };
     let label = st.label();
+    let prices = st.prices.clone();
     let v = with_store(&st, move |s| {
         let rows = s.usage_rows(&f)?;
         let root = f.session_id.as_deref().map_or("all sessions".to_owned(), |x| format!("session {x}"));
-        let tree = build_tree(&rows, m, &root);
-        let rec = reconcile(&tree, &rows, m);
+        let times = agentdoctor_analysis::measures::active_ms(&rows, 5 * 60_000);
+        let measure: Measure = match (m, name.as_str()) {
+            (Some(m), _) => Box::new(move |u| m.of(u)),
+            (None, "cost") => Box::new(move |u| agentdoctor_analysis::measures::cost_micro_usd(&prices, u)),
+            _ => Box::new(move |u| times.get(&u.request_key).copied()),
+        };
+        let tree = agentdoctor_analysis::build_tree_by(&rows, &*measure, &root);
+        let rec = agentdoctor_analysis::reconcile_by(&tree, &rows, &*measure);
         if !rec.conserved {
             return Err("attribution not conserved".into());
         }
-        Ok(json!({ "data": label, "metric": m, "metric_label": m.label(), "reconciliation": rec, "tree": tree }))
+        let (metric_label, unit) = match (m, name.as_str()) {
+            (Some(m), _) => (m.label(), "tokens"),
+            (None, "cost") => ("API-equivalent list-price cost estimate", "micro_usd"),
+            _ => ("inferred active time (until the next request, gaps capped at 5 min)", "ms"),
+        };
+        Ok(json!({ "data": label, "metric": name, "metric_label": metric_label, "unit": unit, "reconciliation": rec, "tree": tree }))
     })
     .await?;
     Ok(Json(v))
@@ -1270,6 +1311,7 @@ pub fn router(state: AppState) -> Router {
         .route("/capabilities", get(capabilities))
         .route("/openapi.json", get(openapi))
         .route("/projects", get(projects))
+        .route("/models", get(models))
         .route("/sessions", get(sessions))
         .route("/sessions/{id}", get(session_detail))
         .route("/sessions/{id}/events", get(session_events))
