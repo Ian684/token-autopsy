@@ -37,6 +37,12 @@ jobs:
             cat perf.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: publish results as annotations (readable without login)
+        run: |
+          echo "::notice title=E8 machine::cpus=$(nproc) mem=$(free -g | awk '/Mem:/{print $2}')GiB $(lscpu | grep 'Model name' | sed 's/Model name: *//')"
+          grep -v '^wrote' perf.txt | sed 's/  */ /g' | while IFS= read -r line; do
+            [ -n "$line" ] && echo "::notice title=E8::$line"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: e8-reference
