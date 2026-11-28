@@ -65,7 +65,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | G-02 | CHANGELOG.md, CONTRIBUTING.md (adapter/fixture/rule examples, privacy) | VERIFIED (2026-11-28): files present; steps reference real paths and tests |
 | G-03 | Canonical AIR JSONL import (`scan --agent air`) | VERIFIED (2026-11-28): `air_normal` in every golden test (hand-computed), privacy scan, `scan_air_jsonl_from_any_producer` |
 | G-04 | `watch` (= P2-06) + SSE `/stream` + Live Monitor page | VERIFIED (2026-11-28): `watch_is_off_by_default_streams_ticks_and_stops`, `demo_cannot_be_watched`, E2E `live monitor` + 375px |
-| G-05 | Primary category attribution (exploration / implementation / verification / recovery / overhead / unknown) | TODO |
+| G-05 | Primary category attribution (exploration / implementation / verification / recovery / overhead / unknown) | VERIFIED (2026-11-28): `primary_categories_are_exclusive_and_conserve_tokens`, `usage_by_category_conserves_the_total`, `cmd_kind` unit tests, Profiler E2E |
 | G-06 | Progress: time-to-first-pass, recovery time | VERIFIED (2026-11-28): `time_to_first_pass_acceptance_and_recovery`, CLI/API `time` field, Progress page KPIs, E2E |
 | G-07 | API: projects, reports, settings; OpenAPI document | TODO |
 | G-08 | SECURITY.md: report channel and supported versions | PARTIAL (2026-11-28): policy, scope and response times written; the channel (GitHub private reporting) needs the published repository → BLOCKED on publishing |

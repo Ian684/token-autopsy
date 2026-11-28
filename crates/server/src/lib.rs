@@ -465,6 +465,18 @@ async fn flamegraph(State(st): State<AppState>, Query(q): Query<Q>) -> ApiResult
     Ok(Json(v))
 }
 
+async fn attribution(State(st): State<AppState>, Query(q): Query<Q>) -> ApiResult {
+    let f = filter(&q)?;
+    let label = st.label();
+    let v = with_store(&st, move |s| {
+        let mut v = serde_json::to_value(service::categories(s, &f)?)?;
+        v["data"] = json!(label);
+        Ok(v)
+    })
+    .await?;
+    Ok(Json(v))
+}
+
 async fn session_graph(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult {
     let label = st.label();
     let v = with_store(&st, move |s| {
@@ -1226,6 +1238,7 @@ pub fn router(state: AppState) -> Router {
         .route("/sessions/{id}/graph", get(session_graph))
         .route("/usage", get(usage))
         .route("/flamegraph", get(flamegraph))
+        .route("/attribution", get(attribution))
         .route("/findings", get(findings))
         .route("/findings/{id}/explain", get(explain))
         .route("/findings/{id}/feedback", post(feedback))

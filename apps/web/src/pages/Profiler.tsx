@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import type { FlameResponse, Frame } from "../api";
+import type { CategoryTotals, Filters, FlameResponse, Frame } from "../api";
 import { Status, filtersOf, navigate, useApp, useAsync, useLoc } from "../app";
-import { fmtInt, layoutIcicle, pct } from "../format";
+import { fmtInt, fmtTally, layoutIcicle, pct } from "../format";
+import type { Key } from "../i18n";
 
 const METRICS = ["total", "input", "input_uncached", "cache_read", "cache_write", "output"] as const;
 const KIND_WORD: Record<Frame["kind"], string> = { root: "all", session: "session", turn: "turn", unattributed: "unattributed", agent: "subagent", request: "request" };
@@ -29,7 +30,59 @@ export function Profiler() {
         )}
       </div>
       <Status a={a}>{(d) => <Flame d={d} />}</Status>
+      <Categories f={f} />
     </>
+  );
+}
+
+const CATS = ["exploration", "implementation", "verification", "recovery", "suspected_redundant", "overhead", "unknown"] as const;
+
+/** Primary category shares: each request counted once, so they add up to the total. */
+function Categories({ f }: { f: Filters }) {
+  const { api, t, locale } = useApp();
+  const a = useAsync(() => api.attribution(f), [f.agent, f.since, f.until, f.session]);
+  return (
+    <section className="card" aria-label={t("cat_title")}>
+      <h2>{t("cat_title")}</h2>
+      <Status a={a}>
+        {(d) => {
+          const total = d.total.tokens.known;
+          const cat = (c: string): CategoryTotals => d.categories[c] ?? { requests: 0, tokens: { known: 0, unknown_count: 0 }, labelled_requests: 0 };
+          return (
+            <>
+              <div className="catbar" role="img" aria-label={CATS.map((c) => `${t(`cat_${c}` as Key)} ${total ? Math.round((cat(c).tokens.known / total) * 100) : 0}%`).join(", ")}>
+                {CATS.map((c) => {
+                  const w = total ? (cat(c).tokens.known / total) * 100 : 0;
+                  return w > 0 ? <span key={c} className={`cat-${c}`} style={{ width: `${w}%` }} title={t(`cat_${c}` as Key)} /> : null;
+                })}
+              </div>
+              <div className="scroll">
+                <table className="small">
+                  <thead>
+                    <tr><th>{t("cat_primary")}</th><th className="n">{t("kpi_total")}</th><th className="n">%</th><th className="n">{t("col_requests")}</th><th className="n">{t("cat_labelled")}</th></tr>
+                  </thead>
+                  <tbody>
+                    {CATS.map((c) => {
+                      const x = cat(c);
+                      return (
+                        <tr key={c}>
+                          <td><span className={`swatch cat-${c}`} /> {t(`cat_${c}` as Key)}</td>
+                          <td className="n">{fmtTally(x.tokens, t("unknown"), locale)}</td>
+                          <td className="n">{total ? `${((x.tokens.known / total) * 100).toFixed(1)}%` : "n/a"}</td>
+                          <td className="n">{x.requests}</td>
+                          <td className="n">{x.labelled_requests}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <ul className="plain muted small">{d.basis.map((b) => <li key={b}>{b}</li>)}</ul>
+            </>
+          );
+        }}
+      </Status>
+    </section>
   );
 }
 

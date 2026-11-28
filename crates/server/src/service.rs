@@ -550,3 +550,26 @@ pub fn rescan_authorized(store: &mut Store) -> R<(u64, u64, agentdoctor_store::I
         .map_or(0, |c| c.events + c.usage);
     Ok((files, failures, total, retained))
 }
+
+/// Primary category attribution for the filter (exploration, implementation,
+/// verification, recovery, suspected redundant, overhead, unknown).
+pub fn categories(store: &Store, f: &Filter) -> R<agentdoctor_analysis::category::Attribution> {
+    let usages = store.usage_rows(f)?;
+    let ev_filter = Filter {
+        since: None,
+        until: None,
+        ..f.clone()
+    };
+    let events: BTreeMap<String, Vec<DiagEvent>> = session_events(store, &ev_filter)?
+        .into_iter()
+        .map(|((_, sid), evs)| (sid, evs))
+        .collect();
+    let (findings, _) = run_diagnosis(store, &ev_filter)?;
+    let redundant: HashSet<&str> = findings
+        .iter()
+        .flat_map(|x| x.redundant_event_ids.iter().map(String::as_str))
+        .collect();
+    Ok(agentdoctor_analysis::category::attribute(
+        &usages, &events, &redundant,
+    ))
+}

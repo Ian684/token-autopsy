@@ -110,6 +110,9 @@ enum Cmd {
         /// Extra price table (agentdoctor-prices/1 JSON) to add or override models.
         #[arg(long)]
         prices: Option<PathBuf>,
+        /// Split tokens by primary category (exploration, implementation, …).
+        #[arg(long)]
+        by_category: bool,
         #[arg(long)]
         json: bool,
     },
@@ -402,6 +405,7 @@ fn run(cli: Cli) -> R<()> {
             until,
             cost,
             prices,
+            by_category,
             json,
         } => {
             let (store, _) = open_db(&cli.db)?;
@@ -418,14 +422,49 @@ fn run(cli: Cli) -> R<()> {
             } else {
                 None
             };
+            let cats = if by_category {
+                Some(agentdoctor_server::service::categories(&store, &f)?)
+            } else {
+                None
+            };
             if json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(
-                        &json!({ "data": "local", "usage": t, "cost": cost })
+                        &json!({ "data": "local", "usage": t, "cost": cost, "categories": cats })
                     )?
                 );
             } else {
+                if let Some(a) = &cats {
+                    println!(
+                        "Primary category (each request counted once; shares are not savings)"
+                    );
+                    for name in agentdoctor_analysis::category::CATEGORIES {
+                        let c = &a.categories[name];
+                        let pct = if a.total.tokens.known > 0 {
+                            format!(
+                                "{:5.1}%",
+                                c.tokens.known as f64 * 100.0 / a.total.tokens.known as f64
+                            )
+                        } else {
+                            "  n/a".into()
+                        };
+                        println!(
+                            "  {name:<20} {pct}  {:>14} known tokens  {:>6} requests{}",
+                            group(c.tokens.known),
+                            c.requests,
+                            if c.tokens.unknown_count > 0 {
+                                format!("  (+{} unknown)", c.tokens.unknown_count)
+                            } else {
+                                String::new()
+                            }
+                        );
+                    }
+                    for b in &a.basis {
+                        println!("  note: {b}");
+                    }
+                    println!();
+                }
                 print_usage(&t);
                 if let Some(c) = &cost {
                     print_cost(c);

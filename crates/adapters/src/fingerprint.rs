@@ -49,6 +49,107 @@ pub fn norm_ws(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Coarse kind of a shell command, from well-known tool names only:
+/// `test`, `build`, `lint`, `install`, `vcs` or `other`. Chained commands
+/// (`cd x && cargo test`) take the highest kind in that order.
+pub fn cmd_kind(cmd: &str) -> &'static str {
+    let lower = cmd
+        .to_ascii_lowercase()
+        .replace(['&', ';', '|', '(', ')'], " ");
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    // A pattern matches as a run of whole words.
+    let has = |pats: &[&str]| {
+        pats.iter().any(|p| {
+            let pw: Vec<&str> = p.split(' ').collect();
+            words.windows(pw.len()).any(|w| w == pw.as_slice())
+        })
+    };
+    const TEST: &[&str] = &[
+        "cargo test",
+        "cargo nextest",
+        "pytest",
+        "npm test",
+        "npm run test",
+        "pnpm test",
+        "pnpm run test",
+        "yarn test",
+        "jest",
+        "vitest",
+        "go test",
+        "mvn test",
+        "gradle test",
+        "dotnet test",
+        "playwright test",
+        "rspec",
+        "ctest",
+        "phpunit",
+        "mix test",
+        "tox",
+        "pnpm e2e",
+        "npm run e2e",
+    ];
+    const BUILD: &[&str] = &[
+        "cargo build",
+        "cargo check",
+        "npm run build",
+        "pnpm build",
+        "pnpm run build",
+        "yarn build",
+        "make",
+        "tsc",
+        "go build",
+        "dotnet build",
+        "mvn package",
+        "gradle build",
+        "vite build",
+        "cmake",
+        "ninja",
+    ];
+    const LINT: &[&str] = &[
+        "cargo clippy",
+        "cargo fmt",
+        "eslint",
+        "pnpm lint",
+        "npm run lint",
+        "ruff",
+        "flake8",
+        "black",
+        "prettier",
+        "mypy",
+        "golangci-lint",
+        "rubocop",
+        "pnpm typecheck",
+        "npm run typecheck",
+    ];
+    const INSTALL: &[&str] = &[
+        "npm install",
+        "npm ci",
+        "pnpm install",
+        "yarn install",
+        "pip install",
+        "cargo add",
+        "cargo install",
+        "go get",
+        "brew install",
+        "apt-get install",
+        "uv pip install",
+        "poetry install",
+    ];
+    if has(TEST) {
+        "test"
+    } else if has(BUILD) {
+        "build"
+    } else if has(LINT) {
+        "lint"
+    } else if has(INSTALL) {
+        "install"
+    } else if has(&["git"]) {
+        "vcs"
+    } else {
+        "other"
+    }
+}
+
 /// Coarse tool class used by the rules.
 pub fn tool_class(name: &str) -> &'static str {
     match name {
@@ -115,6 +216,8 @@ pub fn call_payload(
                 "command_fp".into(),
                 Value::String(fp(salt, "command", &[&cmd])),
             );
+            // Coarse kind only (test/build/lint/…); the command text is not kept.
+            m.insert("cmd_kind".into(), Value::String(cmd_kind(&cmd).into()));
             fp(salt, "cmd", &[&cmd, cwd])
         }
         "edit" => {
@@ -485,6 +588,22 @@ mod tests {
     fn classes() {
         assert_eq!(tool_class("Read"), "read");
         assert_eq!(tool_class("PowerShell"), "exec");
+        assert_eq!(cmd_kind("cd crates && cargo test --workspace"), "test");
+        assert_eq!(cmd_kind("cargo build --release; cargo test"), "test");
+        assert_eq!(
+            cmd_kind("pnpm -s lint"),
+            "other",
+            "only exact tool phrases count"
+        );
+        assert_eq!(cmd_kind("pnpm lint"), "lint");
+        assert_eq!(cmd_kind("make"), "build");
+        assert_eq!(cmd_kind("git status"), "vcs");
+        assert_eq!(cmd_kind("ls -la"), "other");
+        assert_eq!(
+            cmd_kind("cat makefile"),
+            "other",
+            "no substring matches inside words"
+        );
         assert_eq!(tool_class("wait"), "poll");
         assert_eq!(tool_class("mcp__ccd_turn__wrap_up"), "plan");
         assert_eq!(tool_class("Something"), "other");

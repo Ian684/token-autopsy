@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use agentdoctor_air::Usage;
 use serde::Serialize;
 
+pub mod category;
 pub mod diagnose;
 pub mod flamegraph;
 pub mod graph;

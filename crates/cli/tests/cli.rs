@@ -1272,3 +1272,37 @@ fn scan_air_jsonl_from_any_producer() {
     assert_eq!(u["usage"]["total"]["unknown_count"], 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn usage_by_category_conserves_the_total() {
+    let dir = tmpdir("category");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::copy(fixtures().join("claude/waste.jsonl"), logs.join("w.jsonl")).unwrap();
+    stdout_json(&run(&[
+        "--db",
+        db_s,
+        "scan",
+        "--agent",
+        "claude",
+        "--path",
+        logs.to_str().unwrap(),
+        "--allow",
+        "--json",
+    ]));
+    let v = stdout_json(&run(&["--db", db_s, "usage", "--by-category", "--json"]));
+    let cats = v["categories"]["categories"].as_object().unwrap();
+    assert_eq!(cats.len(), 7);
+    let req: u64 = cats.values().map(|c| c["requests"].as_u64().unwrap()).sum();
+    let known: u64 = cats
+        .values()
+        .map(|c| c["tokens"]["known"].as_u64().unwrap())
+        .sum();
+    assert_eq!(req, v["usage"]["requests"].as_u64().unwrap());
+    assert_eq!(known, v["usage"]["total"]["known"].as_u64().unwrap());
+    // The waste scenarios contain failing tests followed by edits and repeated reads.
+    assert!(cats["recovery"]["requests"].as_u64().unwrap() > 0, "{v}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

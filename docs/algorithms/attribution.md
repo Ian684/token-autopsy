@@ -29,3 +29,14 @@ A request whose turn is not known goes under an explicit `(unattributed)` frame,
 - Tool-output size estimates (potential context contribution) are not provider accounting, so they are never added to the tree's width.
 - Wall time (interval union for parallel tools) comes later, with the timeline.
 - Interactive zoom belongs to the Web Studio. The CLI SVG is a static export with `<title>` tooltips and a text-table alternative (`--format text`).
+
+## Primary categories (G-05)
+
+Code: `crates/analysis/src/category.rs`. CLI: `agentdoctor usage --by-category`. API: `GET /api/v1/attribution`. Web: the Token Profiler page.
+
+Every request gets exactly one primary category, so the category totals add up to the filter's total, both known tokens and unknown requests (tested). A request can also carry secondary labels, which overlap and are only for search.
+
+- **Linking calls to requests:** a request's tool calls are the TOOL_CALL events between its timestamp and the session's next request. This is inferred from order.
+- **Precedence:** suspected_redundant (all calls are redundant per a waste finding) > recovery (the previous tool result failed) > verification (a test/build/lint command) > implementation (an edit or write) > exploration (reads, searches, other commands) > overhead (no call, or only plan/poll tools). A request with no timestamp, or in a session with no events, is unknown.
+- **Command kinds:** `cmd_kind` is a coarse kind (test/build/lint/install/vcs/other) computed at import from well-known tool names; the command text itself is still not stored. Data imported before `cmd_kind` existed counts shell commands as exploration until it is re-imported (`data rebuild`).
+- **Limits:** shares describe where known tokens went. They are not savings, and a category is a heuristic label, not ground truth.

@@ -70,6 +70,9 @@ test("profiler zooms and reconciles", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "Zoom path" })).toContainText("mix_storm_then_loop");
   await page.getByRole("navigation", { name: "Zoom path" }).getByRole("button").first().click();
   await expect(page.locator(".icicle button").first()).toContainText("all sessions");
+  const cats = page.getByRole("region", { name: "Where tokens went (primary category)" });
+  await expect(cats.getByRole("cell", { name: "Recovery" })).toBeVisible();
+  await expect(cats.getByRole("img")).toHaveAttribute("aria-label", /Exploration \d+%/);
 });
 
 test("waste inspector: evidence, original lines and a local label", async ({ page }) => {

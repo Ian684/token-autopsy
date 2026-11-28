@@ -386,6 +386,8 @@ export type WatchState = {
   last_event_id: number;
   recent: Tick[];
 };
+export type CategoryTotals = { requests: number; tokens: Tally; labelled_requests: number };
+export type AttributionResponse = { data: DataLabel; categories: Record<string, CategoryTotals>; total: CategoryTotals; basis: string[] };
 export type Settings = {
   data: DataLabel;
   retention_days: number | null;
@@ -513,6 +515,7 @@ export function client(token: string) {
     optimizePreview: (text: string, patch_ids: string[], session?: string) =>
       call<{ patch: StrategyPatch; text: string }>("/optimize/preview", { method: "POST", body: JSON.stringify({ text, patch_ids, session }) }),
     pareto: () => call<{ data: DataLabel; items: ArmPoint[] }>("/experiments/pareto"),
+    attribution: (f: Filters) => call<AttributionResponse>(`/attribution${qs(f)}`),
     settings: () => call<Settings>("/settings"),
     setSettings: (retention_days: number | null) => call<Settings>("/settings", { method: "PUT", body: JSON.stringify({ retention_days }) }),
     purge: (scope: PurgeScope, confirm_token?: string) =>

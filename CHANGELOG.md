@@ -7,6 +7,7 @@ Nothing has been released yet. Everything below is in the `Unreleased` section a
 ## [Unreleased]
 
 ### Added
+- **Primary category attribution:** every request gets exactly one category (exploration, implementation, verification, recovery, suspected redundant, overhead, unknown), and the categories add up to the total. Available as `usage --by-category`, `GET /api/v1/attribution` and on the Token Profiler page. Shell calls now store a coarse `cmd_kind`, never the command.
 - **Progress time view:** time to first pass, time to acceptance, and regression → recovery times (median, unrecovered count); unknown when timestamps are missing.
 - **Behavior Graph page:** an interactive graph per session with node and edge filters, observed/inferred edges, state cycles, and a jump from a node to its event in the session replay (`/sessions/ID?event=…`).
 - **AIR JSONL import and SDK:** `scan --agent air` imports canonical AIR v1 from any producer. The importer validates and scrubs it, and records keep their own provider. `agentdoctor-sdk` provides the schemas, constructors, `AirWriter`, the `LogConverter` trait, `check()` and an example converter (ADR-0024).

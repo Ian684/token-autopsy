@@ -68,7 +68,7 @@ Status key:
 
 | Item | Status |
 |---|---|
-| 6.1 Attribution tree, conservation, wall-time union | DONE (task level P3-05 TODO; primary category attribution such as exploration/implementation is TODO, G-05) |
+| 6.1 Attribution tree, conservation, wall-time union | DONE, incl. primary category attribution (G-05). Task level P3-05 TODO |
 | 6.2 Behaviour graph, SCC cycles | DONE (graph-backed evidence P4-11 TODO) |
 | 6.3 R01–R08 | DONE |
 | 6.4 Progress | DONE (incl. time-to-first-pass, time-to-acceptance and recovery times, G-06) |
