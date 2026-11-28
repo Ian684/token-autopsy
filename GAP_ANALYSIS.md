@@ -98,7 +98,7 @@ Status key:
 | Item | Status |
 |---|---|
 | Loopback, token, Host/Origin, CSP, no CORS, path confinement, no shell, cleared environment | DONE |
-| Report channel and supported versions in SECURITY.md | Policy DONE; channel needs the published repository (G-08, BLOCKED) |
+| Report channel and supported versions in SECURITY.md | DONE (private vulnerability reporting enabled, G-08) |
 | License list (allowlist, completeness test) | DONE (G-09) |
 | Dependency vulnerability scan | DONE: CI `cargo audit` + `pnpm audit --prod` pass (2026-11-28) |
 | Release checksums | DONE (SHA256SUMS on v0.1.0) |

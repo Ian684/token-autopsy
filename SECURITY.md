@@ -4,10 +4,10 @@
 | Version | Supported |
 |---|---|
 | Unreleased (`main` / source builds) | Fixes land on the latest commit only |
-| Releases | None yet. After 1.0, the latest minor release gets security fixes. |
+| 0.1.x (latest release) | Security fixes go into the next patch release |
 
 ## Reporting a vulnerability
-Please **do not open a public issue**. Use GitHub's private vulnerability reporting on the project repository (Security → Report a vulnerability). It will be enabled when the repository is published; until then the project is not distributed.
+Please **do not open a public issue**. Use GitHub's private vulnerability reporting: https://github.com/Ian684/token-autopsy/security/advisories/new (Security → Report a vulnerability).
 
 Include the version or commit, your OS, steps to reproduce, and the impact. Do not include real logs or secrets; a synthetic reproduction is enough. You should get an acknowledgement within 7 days. A fix or mitigation is targeted within 30 days for high-severity issues, and the advisory is published after the fix is released.
 

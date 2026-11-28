@@ -10,10 +10,10 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P0-01 | Environment check | L/L/M/L | Versions in STATUS | VERIFIED | STATUS.md |
 | P0-02 | Install toolchain | L/H/M/M | `cargo`, `pnpm` work | VERIFIED | rustc 1.100.0, pnpm 12.23.0 (user approved) |
 | P0-03 | Tracking docs | L/L/H/L | STATUS/TASKS/DECISIONS/ROADMAP exist | VERIFIED | repo root |
-| P0-04 | Name collision check | L/L/L/H | docs/release/NAMING.md | TODO | Name is a single const `APP` in crates/cli |
+| P0-04 | Name collision check | L/L/L/H | docs/release/NAMING.md | VERIFIED (2026-11-28) | Web search; renamed to token-autopsy (ADR-0026). No trademark search |
 | P0-05 | Related work + feature matrix (try ccusage etc.) | H/M/L/H | docs/research/RELATED_WORK.md | IN_PROGRESS | ccusage 20.1.2 tried on real data; agentprof, agent-usage-analyzer and AgentPProf not yet checked |
 | P0-06 | Adapter capability notes | M/H/M/M | observed/partial/unavailable per capability | VERIFIED | docs/adapters/observed-formats-2026-11.md; `token-autopsy doctor --json` → capabilities |
-| P0-07 | Threat model | L/H/L/M | SECURITY.md | IN_PROGRESS | Draft table; no report channel yet |
+| P0-07 | Threat model | L/H/L/M | SECURITY.md | VERIFIED (2026-11-29) | Threat table + private vulnerability reporting enabled (API: enabled=true) |
 | P0-08 | Synthetic fixtures + hand-computed expected | M/H/H/M | fixtures/expected, README arithmetic | VERIFIED | `cargo test -p token-autopsy-store golden_totals_match_hand_computed` |
 
 ## Phase 1 — Foundation
@@ -68,7 +68,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | G-05 | Primary category attribution (exploration / implementation / verification / recovery / overhead / unknown) | VERIFIED (2026-11-28): `primary_categories_are_exclusive_and_conserve_tokens`, `usage_by_category_conserves_the_total`, `cmd_kind` unit tests, Profiler E2E |
 | G-06 | Progress: time-to-first-pass, recovery time | VERIFIED (2026-11-28): `time_to_first_pass_acceptance_and_recovery`, CLI/API `time` field, Progress page KPIs, E2E |
 | G-07 | API: projects, reports, settings; OpenAPI document | VERIFIED (2026-11-28): `/projects`, `?project=` filter, `openapi_document_lists_exactly_the_router_paths`, `openapi_and_projects_are_served`, `projects_group_sessions_by_salted_cwd_and_filter_and_purge`, E2E project filter |
-| G-08 | SECURITY.md: report channel and supported versions | PARTIAL (2026-11-28): policy, scope and response times written; the channel (GitHub private reporting) needs the published repository → BLOCKED on publishing |
+| G-08 | SECURITY.md: report channel and supported versions | VERIFIED (2026-11-29): policy, supported versions, and GitHub private vulnerability reporting enabled |
 | G-09 | Dependency vulnerability and license audit (offline-capable `cargo` metadata check) | VERIFIED (2026-11-28): license list + allowlist + completeness test; CI audit job (`cargo audit`, `pnpm audit --prod`) passed on runs 46144611907 and 46152629763 |
 | G-10 | E7 robustness report (truncation, parallel, unknown events, both agents) | VERIFIED (2026-11-28): benchmarks/results/E7-robustness.{md,json}; gate `perturbed_logs_keep_totals_or_degrade_safely` (6 fixtures × 9 perturbations) |
 | G-11 | E8 performance: 1k/100k/1M events, RSS, p50/p95 | VERIFIED (2026-11-28): benchmarks/results/E8-perf.{md,json}; gate `thirty_thousand_events_import_and_query_quickly`; session list 45 s → 0.59 s at 1M after SQL aggregation (`usage_totals_sql_matches_rows`). Reference-machine run still open |
