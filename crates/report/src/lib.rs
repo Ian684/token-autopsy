@@ -7,6 +7,8 @@
 //! * The HTML is one self-contained file: inline CSS, inline SVG, no script,
 //!   no external resources, a restrictive CSP, and every text escaped.
 
+pub mod wrapped;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -235,6 +237,44 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,t
 td.n,th.n{text-align:right}.scroll{overflow-x:auto}svg{max-width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:6px}
 ul{margin:4px 0;padding-left:20px}code{font-family:ui-monospace,Consolas,monospace;white-space:nowrap}
 "#;
+
+/// Per-session CSV (RFC 4180, CRLF, formula-safe cells). Same pseudonyms
+/// as the HTML/JSON report; a leading comment row says DEMO or local.
+pub fn render_csv(r: &Report) -> String {
+    use wrapped::csv_row;
+    let mut s = csv_row(&[format!("# {} data, {}", r.data, r.generator)]);
+    s.push_str(&csv_row(
+        &[
+            "session",
+            "provider",
+            "requests",
+            "known_total_tokens",
+            "requests_with_unknown_usage",
+            "models",
+            "span_ms",
+            "tool_wall_ms",
+        ]
+        .map(String::from),
+    ));
+    for x in &r.sessions {
+        s.push_str(&csv_row(&[
+            x.session.clone(),
+            x.provider.clone(),
+            x.requests.to_string(),
+            x.total.known.to_string(),
+            x.total.unknown_count.to_string(),
+            x.models.join(" "),
+            x.timeline
+                .as_ref()
+                .and_then(|t| t.span_ms)
+                .map_or(String::new(), |v| v.to_string()),
+            x.timeline
+                .as_ref()
+                .map_or(String::new(), |t| t.tool_wall_ms.to_string()),
+        ]));
+    }
+    s
+}
 
 pub fn render_html(r: &Report) -> String {
     let mut h = String::new();

@@ -237,6 +237,9 @@ pub struct Q {
     q: Option<String>,
     limit: Option<usize>,
     cursor: Option<String>,
+    period: Option<String>,
+    date: Option<String>,
+    format: Option<String>,
 }
 
 fn day(s: &Option<String>) -> Result<Option<String>, ApiError> {
@@ -575,6 +578,93 @@ async fn rescan(State(st): State<AppState>) -> ApiResult {
     })
     .await?;
     Ok(Json(v))
+}
+
+fn download(body: Vec<u8>, content_type: &'static str, filename: Option<&str>) -> Response {
+    let mut res = (StatusCode::OK, body).into_response();
+    let h = res.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    if let Some(f) = filename
+        && let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{f}\""))
+    {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
+    res
+}
+
+fn not_found_if_empty(e: ApiError) -> ApiError {
+    if e.2.starts_with("no usage matches") {
+        ApiError(StatusCode::NOT_FOUND, "not_found", e.2)
+    } else {
+        e
+    }
+}
+
+/// Wrapped summary: `format=json` (default), `svg` or `png`. Aggregates only.
+async fn wrapped(State(st): State<AppState>, Query(q): Query<Q>) -> Result<Response, ApiError> {
+    use agentdoctor_report::wrapped::{PeriodKind, render_png, render_svg};
+    let kind = PeriodKind::parse(q.period.as_deref().unwrap_or("week"))
+        .ok_or_else(|| bad("period must be week, month or all"))?;
+    let date = day(&q.date)?;
+    let f = Filter {
+        session_id: None,
+        since: None,
+        until: None,
+        ..filter(&q)?
+    };
+    let format = q.format.clone().unwrap_or_else(|| "json".into());
+    if !matches!(format.as_str(), "json" | "svg" | "png") {
+        return Err(bad("format must be json, svg or png"));
+    }
+    let (demo, prices, version) = (st.demo, st.prices.clone(), st.version);
+    let w = with_store(&st, move |s| {
+        service::wrapped(
+            s,
+            &f,
+            kind,
+            date.as_deref(),
+            demo,
+            &prices,
+            format!("agentdoctor {version}"),
+        )
+    })
+    .await?;
+    Ok(match format.as_str() {
+        "svg" => download(render_svg(&w).into_bytes(), "image/svg+xml", None),
+        "png" => download(render_png(&w), "image/png", Some("agentdoctor-wrapped.png")),
+        _ => {
+            Json(serde_json::to_value(&w).map_err(|e| {
+                ApiError(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
+            })?)
+            .into_response()
+        }
+    })
+}
+
+/// Offline report download, always redacted: `format=html|json|csv`.
+async fn report(State(st): State<AppState>, Query(q): Query<Q>) -> Result<Response, ApiError> {
+    let f = filter(&q)?;
+    let format = q.format.clone().unwrap_or_else(|| "html".into());
+    let (ct, name): (&'static str, &str) = match format.as_str() {
+        "html" => ("text/html; charset=utf-8", "agentdoctor-report.html"),
+        "json" => ("application/json", "agentdoctor-report.json"),
+        "csv" => ("text/csv; charset=utf-8", "agentdoctor-report.csv"),
+        _ => return Err(bad("format must be html, json or csv")),
+    };
+    let (demo, prices, version) = (st.demo, st.prices.clone(), st.version);
+    let fmt = format.clone();
+    let body = with_store(&st, move |s| {
+        let r =
+            service::build_report(s, &f, demo, true, &prices, format!("agentdoctor {version}"))?;
+        Ok(match fmt.as_str() {
+            "html" => agentdoctor_report::render_html(&r),
+            "json" => serde_json::to_string_pretty(&r)?,
+            _ => agentdoctor_report::render_csv(&r),
+        })
+    })
+    .await
+    .map_err(not_found_if_empty)?;
+    Ok(download(body.into_bytes(), ct, Some(name)))
 }
 
 #[derive(Deserialize)]
@@ -1039,6 +1129,8 @@ pub fn router(state: AppState) -> Router {
         .route("/findings/{id}/feedback", post(feedback))
         .route("/scan", post(rescan))
         .route("/watch", get(watch_state).post(watch_set))
+        .route("/wrapped", get(wrapped))
+        .route("/reports", get(report))
         .route("/stream", get(event_stream))
         .route("/progress/specs", get(progress_specs))
         .route("/progress/{spec}", get(progress))

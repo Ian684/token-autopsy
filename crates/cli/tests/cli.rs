@@ -1106,3 +1106,59 @@ fn watch_needs_scan_then_imports_new_lines() {
     assert_eq!(usage["usage"]["total"]["known"], 15885);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn wrapped_card_formats_and_csv_report() {
+    let dir = tmpdir("wrapped");
+    let j = stdout_json(&run(&[
+        "wrapped", "--demo", "--period", "all", "--format", "json",
+    ]));
+    assert_eq!(j["data"], "DEMO");
+    let demo = stdout_json(&run(&["demo", "--json"]));
+    assert_eq!(
+        j["usage"]["total"], demo["usage"]["total"],
+        "same totals as demo"
+    );
+    let diag = stdout_json(&run(&[
+        "diagnose",
+        "--demo",
+        "--json",
+        "--min-confidence",
+        "low",
+    ]));
+    assert_eq!(j["findings"], diag["findings"].as_array().unwrap().len());
+
+    let png = dir.join("w.png");
+    let o = run(&[
+        "wrapped",
+        "--demo",
+        "--format",
+        "png",
+        "--out",
+        png.to_str().unwrap(),
+    ]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let b = std::fs::read(&png).unwrap();
+    assert_eq!(&b[..8], b"\x89PNG\r\n\x1a\n");
+    assert!(b.len() < 200_000, "compressed card, got {} bytes", b.len());
+    // PNG to stdout is refused.
+    assert_eq!(
+        run(&["wrapped", "--demo", "--format", "png"]).status.code(),
+        Some(1)
+    );
+    assert_eq!(run(&["wrapped", "--period", "year"]).status.code(), Some(2));
+
+    let text = run(&["wrapped", "--demo"]);
+    assert!(String::from_utf8_lossy(&text.stdout).contains("[DEMO data]"));
+
+    let csv = run(&["report", "--demo", "--format", "csv"]);
+    let csv = String::from_utf8(csv.stdout).unwrap();
+    assert!(csv.contains("\r\n") && csv.lines().nth(1).unwrap().starts_with("session,provider"));
+    let sum: u64 = csv
+        .lines()
+        .skip(2)
+        .map(|l| l.split(',').nth(3).unwrap().parse::<u64>().unwrap())
+        .sum();
+    assert_eq!(sum, demo["usage"]["total"]["known"].as_u64().unwrap());
+    std::fs::remove_dir_all(dir).unwrap();
+}

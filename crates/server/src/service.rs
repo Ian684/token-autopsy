@@ -400,3 +400,118 @@ pub fn capabilities() -> Value {
                   "tests": "unavailable", "state_snapshots": "unavailable"}
     })
 }
+
+/// Wrapped summary for one period. `anchor` = None means today (UTC), or
+/// for demo data the newest day in the data, so the demo is never empty.
+pub fn wrapped(
+    store: &Store,
+    f: &Filter,
+    kind: agentdoctor_report::wrapped::PeriodKind,
+    anchor: Option<&str>,
+    demo: bool,
+    prices: &PriceTable,
+    generator: String,
+) -> R<agentdoctor_report::wrapped::Wrapped> {
+    use agentdoctor_report::wrapped::{self as w, FindingLite};
+    let all = Filter {
+        since: None,
+        until: None,
+        ..f.clone()
+    };
+    let usages = store.usage_rows(&all)?;
+    let anchor_day = match anchor {
+        Some(a) => {
+            w::parse_day(a).ok_or_else(|| format!("expected a date like 2026-11-27, got {a:?}"))?
+        }
+        None if demo => usages
+            .iter()
+            .filter_map(|u| {
+                u.timestamp_utc
+                    .as_deref()
+                    .and_then(|t| t.get(..10))
+                    .and_then(w::parse_day)
+            })
+            .max()
+            .unwrap_or_else(w::today),
+        None => w::today(),
+    };
+    let (found, _) = run_diagnosis(store, &all)?;
+    let findings = found
+        .into_iter()
+        .map(|x| FindingLite {
+            rule_id: x.rule_id.to_owned(),
+            high_confidence: x.confidence_level == diagnose::Level::High,
+            day: x.time_window.0,
+        })
+        .collect();
+    Ok(w::build(w::Inputs {
+        generator,
+        demo,
+        kind,
+        anchor_day,
+        usages: &usages,
+        findings,
+        prices,
+    }))
+}
+
+/// Builds the offline report (HTML/JSON/CSV share it). Refuses an empty
+/// filter and a non-conserved attribution.
+pub fn build_report(
+    store: &Store,
+    f: &Filter,
+    demo: bool,
+    redact: bool,
+    prices: &PriceTable,
+    generator: String,
+) -> R<agentdoctor_report::Report> {
+    let filter_desc = format!(
+        "agent={} session={} since={} until={}",
+        f.provider.map_or("all", |p| p.as_str()),
+        if f.session_id.is_some() {
+            "selected"
+        } else {
+            "all"
+        },
+        f.since.as_deref().unwrap_or("-"),
+        f.until.as_deref().unwrap_or("-")
+    );
+    let usages = store.usage_rows(f)?;
+    if usages.is_empty() {
+        return Err("no usage matches this filter; nothing to report".into());
+    }
+    let cost = agentdoctor_analysis::pricing::summarize(prices, &usages);
+    let timelines = session_timelines(
+        store,
+        &Filter {
+            since: None,
+            until: None,
+            ..f.clone()
+        },
+        5 * 60_000,
+    )?
+    .into_iter()
+    .map(|(p, s, t)| ((p, s), t))
+    .collect();
+    let d = store.import_diagnostics()?;
+    let r = agentdoctor_report::build(agentdoctor_report::Inputs {
+        generator,
+        demo,
+        redact,
+        filter: filter_desc,
+        usages: &usages,
+        timelines,
+        cost: Some(cost),
+        import_health: json!({
+            "records_read_all_sources": d.records,
+            "corrupt_lines": d.corrupt_lines,
+            "oversized_lines": d.oversized_lines,
+            "repeated_emissions_skipped": d.duplicate_records,
+            "unknown_record_kinds": d.unknown_types.values().sum::<u64>(),
+        }),
+    });
+    if !r.reconciliation.conserved {
+        return Err("internal error: attribution not conserved; report not written".into());
+    }
+    Ok(r)
+}

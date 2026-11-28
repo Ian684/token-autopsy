@@ -29,6 +29,8 @@ Security:
 - `agentdoctor usage --cost [--since DAY] [--until DAY] [--prices FILE]`: an API-equivalent list-price estimate. It is exact decimal arithmetic. Unknown models, speeds, regions or cache-TTL splits are **N/A** and never guessed. Only verified Claude prices are built in (see [pricing/](pricing/README.md)).
 - `agentdoctor report [--format html|json] [--out FILE]`: one offline file with no script and no external resources. Session, turn and subagent IDs are replaced by pseudonyms by default (`--no-redact` turns this off).
 
+- `agentdoctor wrapped [--period week|month|all] [--format text|json|svg|png --out FILE]`: a period summary and a share card with aggregates only (no prompts, paths or session IDs). Try `agentdoctor wrapped --demo --format png --out card.png`. `report --format csv` gives a per-session CSV with formula-safe cells.
+
 - `agentdoctor diagnose [--session ID] [--min-confidence low|medium|high]`: waste findings R01–R06 (repeated reads and commands, failure loops, edit oscillation, context growth, failure storms). Each finding comes with evidence, counter-evidence and a stated confidence basis. Rules only count a repeat when nothing changed in between (no compaction, no relevant write, identical salted result fingerprint) and abstain when data is missing. On a 42-scenario **synthetic** set they reach precision 1.00 vs 0.26 for a count-only baseline. These scenarios share an author with the rules, so real-world accuracy is not yet measured ([details](benchmarks/results/E2-E5-synthetic.md)).
 
 - `agentdoctor graph [--session ID] [--format text|json|dot]`: a behaviour graph of tool calls, requests, file versions and error clusters. Every edge is marked observed or inferred and carries its evidence. It also reports **state cycles**, where the session went back to a state it had already been in, such as a change made, undone and redone ([how](docs/algorithms/behavior-graph.md)).
@@ -39,6 +41,8 @@ Security:
 - `agentdoctor benchmark plan|run|compare MANIFEST`: Agent Arena. It compares strategies on one frozen task, using a seeded interleaved schedule, all runs in the success-rate denominator, median/IQR and a bootstrap CI. The free **replay** runner measures recorded traces and never claims more than an observed trend. `agentdoctor benchmark demo` replays a bundled synthetic experiment in seconds. For real comparisons, `benchmark register` freezes the manifest; you run your own agent by hand, and `benchmark import runs.json` measures those sessions from your scanned logs. AgentDoctor never starts a model or needs an API key ([how](docs/algorithms/experiments.md)).
 
 ![Demo flame graph (synthetic data)](docs/images/demo-flamegraph.svg)
+
+![Wrapped share card (synthetic demo data)](docs/images/demo-wrapped.png)
 
 ## Cross-checked
 

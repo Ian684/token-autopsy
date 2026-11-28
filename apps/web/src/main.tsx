@@ -13,6 +13,7 @@ import { Prompt } from "./pages/Prompt";
 import { Arena } from "./pages/Arena";
 import { Optimize } from "./pages/Optimize";
 import { Live } from "./pages/Live";
+import { Reports } from "./pages/Reports";
 import "./styles.css";
 
 type Theme = "auto" | "light" | "dark";
@@ -26,6 +27,7 @@ const PAGES = [
   ["/prompt", "nav_prompt"],
   ["/arena", "nav_arena"],
   ["/optimize", "nav_optimize"],
+  ["/reports", "nav_reports"],
   ["/health", "nav_health"],
 ] as const;
 
@@ -47,6 +49,7 @@ function Shell(props: { lang: Lang; setLang: (l: Lang) => void; theme: Theme; se
       case "/arena": return <Arena />;
       case "/optimize": return <Optimize />;
       case "/live": return <Live />;
+      case "/reports": return <Reports />;
       default: return <Overview />;
     }
   })();

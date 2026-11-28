@@ -45,6 +45,7 @@ test("every page loads without errors", async ({ page }) => {
     ["Progress Inspector", "Progress Inspector"],
     ["Prompt Doctor", "Prompt Doctor"],
     ["Live Monitor", "Live Monitor"],
+    ["Reports & Wrapped", "Reports & Wrapped"],
     ["Overview", "Overview"],
   ]) {
     await page.getByRole("button", { name: nav, exact: true }).click();
@@ -109,6 +110,24 @@ test("live monitor: stream connects, watching is off and unavailable on demo dat
   await expect(page.getByRole("button", { name: "Start watching" })).toBeDisabled();
   await expect(page.getByText("Demo data cannot be watched.", { exact: false })).toBeVisible();
   await expect(page.getByText("No new activity yet.")).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("reports & wrapped: card decodes in the browser, CSV preview is redacted, downloads work", async ({ page }) => {
+  const problems = await open(page, "/reports");
+  await page.getByLabel("Period").selectOption("all");
+  const img = page.getByRole("img", { name: /Share card/ });
+  await expect(img).toBeVisible();
+  await expect.poll(() => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBe(1200);
+  expect(await img.evaluate((e) => (e as HTMLImageElement).naturalHeight)).toBe(630);
+  await expect(page.getByRole("cell", { name: "All time" })).toBeVisible();
+  await page.getByRole("button", { name: "Preview CSV" }).click();
+  const pre = page.getByLabel("Preview CSV", { exact: true }).last();
+  await expect(pre).toContainText("session,provider,requests");
+  await expect(pre).toContainText("session-1,");
+  await expect(pre).not.toContainText("syn-");
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PNG" }).click()]);
+  expect(dl.suggestedFilename()).toBe("agentdoctor-wrapped.png");
   expect(problems).toEqual([]);
 });
 
@@ -188,7 +207,7 @@ test("optimization lab: candidates from pasted text, preview, measured Pareto", 
 });
 test("no horizontal page scroll at phone width", async ({ page }) => {  await page.setViewportSize({ width: 375, height: 812 });
   await open(page);
-  for (const path of ["/", "/sessions", "/profiler", "/waste?min=high", "/health", "/progress", "/prompt", "/arena", "/optimize", "/live"]) {
+  for (const path of ["/", "/sessions", "/profiler", "/waste?min=high", "/health", "/progress", "/prompt", "/arena", "/optimize", "/live", "/reports"]) {
     await page.goto(`${base}${path}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

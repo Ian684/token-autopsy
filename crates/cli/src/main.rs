@@ -167,6 +167,27 @@ enum Cmd {
         #[arg(long)]
         demo: bool,
     },
+    /// A week, month or all-time summary and a share card (aggregates only).
+    Wrapped {
+        #[arg(long, value_enum, default_value = "week")]
+        period: PeriodArg,
+        /// Any day inside the period (default: today UTC; for --demo, the newest day).
+        #[arg(long, value_parser = parse_day)]
+        date: Option<String>,
+        #[arg(long, value_enum)]
+        agent: Option<Agent>,
+        #[arg(long, value_enum, default_value = "text")]
+        format: WrappedFormat,
+        /// Write to this file (required for png).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Extra price table (agentdoctor-prices/1 JSON).
+        #[arg(long)]
+        prices: Option<PathBuf>,
+        /// Use the bundled synthetic data instead of your database.
+        #[arg(long)]
+        demo: bool,
+    },
     /// Waste findings (R01–R06) with evidence, counter-evidence and confidence.
     Diagnose {
         #[arg(long, value_enum)]
@@ -456,63 +477,25 @@ fn run(cli: Cli) -> R<()> {
             } else {
                 open_db(&cli.db)?.0
             };
-            let filter_desc = format!(
-                "agent={} session={} since={} until={}",
-                agent.map_or("all", |a| match a {
-                    Agent::Codex => "codex",
-                    Agent::Claude => "claude",
-                }),
-                if session.is_some() { "selected" } else { "all" },
-                since.as_deref().unwrap_or("-"),
-                until.as_deref().unwrap_or("-")
-            );
             let f = Filter {
                 provider: agent.map(Agent::provider),
                 session_id: session,
                 since,
                 until,
             };
-            let usages = store.usage_rows(&f)?;
-            if usages.is_empty() {
-                return Err("no usage matches this filter; nothing to report".into());
-            }
             let table = price_table(prices.as_deref())?;
-            let cost = pricing::summarize(&table, &usages);
-            let timelines = session_timelines(
+            let r = agentdoctor_server::service::build_report(
                 &store,
-                &Filter {
-                    since: None,
-                    until: None,
-                    ..f.clone()
-                },
-                5 * 60_000,
-            )?
-            .into_iter()
-            .map(|(p, s, t)| ((p, s), t))
-            .collect();
-            let d = store.import_diagnostics()?;
-            let r = agentdoctor_report::build(agentdoctor_report::Inputs {
-                generator: format!("{APP} {}", env!("CARGO_PKG_VERSION")),
+                &f,
                 demo,
-                redact: !no_redact,
-                filter: filter_desc,
-                usages: &usages,
-                timelines,
-                cost: Some(cost),
-                import_health: json!({
-                    "records_read_all_sources": d.records,
-                    "corrupt_lines": d.corrupt_lines,
-                    "oversized_lines": d.oversized_lines,
-                    "repeated_emissions_skipped": d.duplicate_records,
-                    "unknown_record_kinds": d.unknown_types.values().sum::<u64>(),
-                }),
-            });
-            if !r.reconciliation.conserved {
-                return Err("internal error: attribution not conserved; report not written".into());
-            }
+                !no_redact,
+                &table,
+                format!("{APP} {}", env!("CARGO_PKG_VERSION")),
+            )?;
             let body = match format {
                 ReportFormat::Html => agentdoctor_report::render_html(&r),
                 ReportFormat::Json => serde_json::to_string_pretty(&r)?,
+                ReportFormat::Csv => agentdoctor_report::render_csv(&r),
             };
             match out {
                 Some(p) => {
@@ -520,6 +503,63 @@ fn run(cli: Cli) -> R<()> {
                     eprintln!("wrote {}", p.display());
                 }
                 None => print!("{body}"),
+            }
+            Ok(())
+        }
+        Cmd::Wrapped {
+            period,
+            date,
+            agent,
+            format,
+            out,
+            prices,
+            demo,
+        } => {
+            use agentdoctor_report::wrapped::{PeriodKind, render_png, render_svg};
+            let store = if demo {
+                demo_store()?.0
+            } else {
+                open_db(&cli.db)?.0
+            };
+            let kind = match period {
+                PeriodArg::Week => PeriodKind::Week,
+                PeriodArg::Month => PeriodKind::Month,
+                PeriodArg::All => PeriodKind::All,
+            };
+            let f = Filter {
+                provider: agent.map(Agent::provider),
+                ..Default::default()
+            };
+            let table = price_table(prices.as_deref())?;
+            let w = agentdoctor_server::service::wrapped(
+                &store,
+                &f,
+                kind,
+                date.as_deref(),
+                demo,
+                &table,
+                format!("{APP} {}", env!("CARGO_PKG_VERSION")),
+            )?;
+            let body: Vec<u8> = match format {
+                WrappedFormat::Json => serde_json::to_string_pretty(&w)?.into_bytes(),
+                WrappedFormat::Svg => render_svg(&w).into_bytes(),
+                WrappedFormat::Png => {
+                    if out.is_none() {
+                        return Err("--format png needs --out FILE.png".into());
+                    }
+                    render_png(&w)
+                }
+                WrappedFormat::Text => wrapped_text(&w).into_bytes(),
+            };
+            match out {
+                Some(p) => {
+                    std::fs::write(&p, body)?;
+                    eprintln!("wrote {}", p.display());
+                }
+                None => {
+                    use std::io::Write;
+                    std::io::stdout().write_all(&body)?;
+                }
             }
             Ok(())
         }
@@ -1263,9 +1303,25 @@ enum ConfArg {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum PeriodArg {
+    Week,
+    Month,
+    All,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum WrappedFormat {
+    Text,
+    Json,
+    Svg,
+    Png,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum ReportFormat {
     Html,
     Json,
+    Csv,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -2361,6 +2417,96 @@ fn labels_report_cmd(store: &Store, f: &Filter, compare: Option<&Path>, json: bo
         "\nThis measures precision only. Recall needs a separate pass over sessions without findings (see the rubric)."
     );
     Ok(())
+}
+
+fn wrapped_text(w: &agentdoctor_report::wrapped::Wrapped) -> String {
+    use agentdoctor_analysis::flamegraph::group;
+    use std::fmt::Write as _;
+    let mut s = String::new();
+    let period = match (&w.period.start, &w.period.end) {
+        (Some(a), Some(b)) => format!("{a} to {b} (UTC)"),
+        _ => "all time".into(),
+    };
+    let demo = if w.data == "DEMO" {
+        "  [DEMO data]"
+    } else {
+        ""
+    };
+    let _ = writeln!(s, "{APP} Wrapped: {period}{demo}");
+    let t = w.usage.total;
+    let unk = if t.unknown_count > 0 {
+        format!("  (+ {} requests with unknown usage)", t.unknown_count)
+    } else {
+        String::new()
+    };
+    let _ = writeln!(s, "  known tokens: {}{unk}", group(t.known));
+    let _ = writeln!(
+        s,
+        "  sessions: {}   requests: {}   active days: {}",
+        w.sessions, w.usage.requests, w.active_days
+    );
+    if let Some(prev) = w.previous_period_total {
+        let unk = if prev.unknown_count > 0 {
+            format!(" (+ {} unknown)", prev.unknown_count)
+        } else {
+            String::new()
+        };
+        let _ = writeln!(
+            s,
+            "  previous period: {} known tokens{unk}",
+            group(prev.known)
+        );
+    }
+    let share = w.cache_read_share.map_or("N/A".into(), |x| {
+        format!(
+            "{:.1}% (over {} requests)",
+            x * 100.0,
+            w.cache_share_basis_requests
+        )
+    });
+    let _ = writeln!(s, "  cache read share of input: {share}");
+    let cost = w.cost_usd_estimate.as_ref().map_or("N/A".into(), |c| {
+        format!(
+            "${c} ({} coverage, API-equivalent list price)",
+            w.cost_coverage
+        )
+    });
+    let _ = writeln!(s, "  estimated cost: {cost}");
+    if let Some(d) = &w.busiest_day {
+        let _ = writeln!(
+            s,
+            "  busiest day: {} ({} known tokens)",
+            d.day,
+            group(d.total.known)
+        );
+    }
+    if !w.top_models.is_empty() {
+        let m: Vec<String> = w
+            .top_models
+            .iter()
+            .map(|(m, n)| format!("{m} ({n})"))
+            .collect();
+        let _ = writeln!(s, "  top models: {}", m.join(", "));
+    }
+    let r: Vec<String> = w
+        .findings_by_rule
+        .iter()
+        .map(|(r, n)| format!("{r} x{n}"))
+        .collect();
+    let rules = if r.is_empty() {
+        String::new()
+    } else {
+        format!(": {}", r.join(", "))
+    };
+    let _ = writeln!(
+        s,
+        "  waste candidates: {} ({} high confidence){rules}",
+        w.findings, w.high_confidence_findings
+    );
+    for n in &w.notes {
+        let _ = writeln!(s, "  note: {n}");
+    }
+    s
 }
 
 fn parse_day(s: &str) -> Result<String, String> {

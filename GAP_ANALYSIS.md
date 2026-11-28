@@ -37,7 +37,7 @@ Status key:
 | Prompt Doctor | DONE | Read-only audit and preview without duplicates. "Possibly lost rule" is shown as the list of removable lines. |
 | Agent Arena | DONE (2026-11-28) | Results, comparisons, plan preview, free replay and manual-run import (P7-06/P7-07). |
 | Optimization Lab | DONE (2026-11-28) | Candidates, diffs, estimated Pareto front, preview, verification status, measured Pareto (P8-01…04). |
-| Reports & Wrapped | PARTIAL | HTML/JSON reports are redacted and offline. Missing: CSV (formula-safe), PNG share card, `wrapped`. |
+| Reports & Wrapped | DONE (2026-11-28) | Week/month/all summary, PNG/SVG share card (aggregates only), redacted HTML/JSON/CSV downloads with CSV preview (G-13, ADR-0022). |
 | Settings & Data Health | PARTIAL | Capabilities, authorized roots, diagnostics and rescan exist. Missing: retention, export/delete/rebuild, `data purge`. |
 | Global filters | PARTIAL | Agent and date filters live in the URL. Missing: project, model, session. |
 
@@ -84,10 +84,12 @@ Status key:
 | CLI: demo, scan, dashboard, sessions, diagnose, flamegraph, prompt audit, report, benchmark plan/run/compare, doctor | DONE |
 | CLI: optimize plan | DONE |
 | CLI: watch | DONE |
-| CLI: wrapped, data purge | TODO |
+| CLI: wrapped, `report --format csv` | DONE |
+| CLI: data purge | TODO |
 | API: health, capabilities, sessions, events, usage, flamegraph, graph, findings, progress, experiments | DONE |
 | API: stream (SSE), watch | DONE (G-04) |
-| API: projects, reports, settings, OpenAPI document | TODO (G-07) |
+| API: wrapped, reports (html/json/csv) | DONE (G-13) |
+| API: projects, settings, OpenAPI document | TODO (G-07) |
 | SQLite: derived tables (findings, requests) | ADJUST: recomputed from events instead of stored, which §7 explicitly allows ("衍生資料可重建") |
 
 ### §8 Security
@@ -144,4 +146,5 @@ Still waiting on the user (not blockers for coding):
 ## Progress log
 
 - 2026-11-28: P7-06, P7-07, P8-01…P8-04 and G-12 done (see TASKS.md).
-- 2026-11-28: G-04 / P2-06 done: `watch`, SSE `/stream`, Live Monitor. Next: G-13 Wrapped/CSV/PNG, then G-14 data purge and Settings.
+- 2026-11-28: G-04 / P2-06 done: `watch`, SSE `/stream`, Live Monitor. 
+- 2026-11-28: G-13 done: `wrapped`, CSV, PNG/SVG card, Reports & Wrapped page. Next: G-14 data purge and Settings.

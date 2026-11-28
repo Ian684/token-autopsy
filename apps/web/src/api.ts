@@ -363,6 +363,29 @@ export type WatchState = {
   last_event_id: number;
   recent: Tick[];
 };
+export type WrappedDay = { day: string; requests: number; total: Tally };
+export type Wrapped = {
+  schema: string;
+  data: DataLabel;
+  period: { kind: "week" | "month" | "all"; start: string | null; end: string | null };
+  sessions: number;
+  active_days: number;
+  usage: UsageTotals;
+  untimed_requests_excluded: number;
+  cache_read_share: number | null;
+  cache_share_basis_requests: number;
+  daily: WrappedDay[];
+  busiest_day: WrappedDay | null;
+  top_models: [string, number][];
+  findings: number;
+  high_confidence_findings: number;
+  findings_by_rule: [string, number][];
+  cost_usd_estimate: string | null;
+  cost_coverage: string;
+  previous_period_total: Tally | null;
+  notes: string[];
+};
+export type WrappedQuery = { agent?: string; period: string; date?: string };
 export type StreamEvent = { id: number | null; event: string; data: unknown };
 
 const KEY = "agentdoctor.token";
@@ -441,6 +464,17 @@ export function client(token: string) {
     optimizePreview: (text: string, patch_ids: string[], session?: string) =>
       call<{ patch: StrategyPatch; text: string }>("/optimize/preview", { method: "POST", body: JSON.stringify({ text, patch_ids, session }) }),
     pareto: () => call<{ data: DataLabel; items: ArmPoint[] }>("/experiments/pareto"),
+    wrapped: (q: WrappedQuery) => call<Wrapped>(`/wrapped${qs(q)}`),
+    /** Binary or text download (card images, reports) with the token in a header. */
+    blob: async (path: string): Promise<Blob> => {
+      const res = await fetch(`/api/v1${path}`, { headers: { Authorization: `Bearer ${token}` }, credentials: "omit", cache: "no-store" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new ApiError(res.status, body?.error?.code ?? "http_error", body?.error?.message ?? res.statusText);
+      }
+      return res.blob();
+    },
+    qs,
     watch: () => call<WatchState>("/watch"),
     setWatch: (watching: boolean) => call<WatchState>("/watch", { method: "POST", body: JSON.stringify({ watching }) }),
     /** Reads the SSE stream with fetch (so the token stays in a header, not

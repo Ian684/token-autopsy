@@ -13,6 +13,7 @@ agentdoctor-adapters.workspace = true
 agentdoctor-store.workspace = true
 agentdoctor-analysis.workspace = true
 agentdoctor-experiment.workspace = true
+agentdoctor-report.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }

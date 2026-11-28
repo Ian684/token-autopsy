@@ -95,6 +95,7 @@ dependencies = [
  "agentdoctor-air",
  "agentdoctor-analysis",
  "agentdoctor-experiment",
+ "agentdoctor-report",
  "agentdoctor-store",
  "axum",
  "futures-util",

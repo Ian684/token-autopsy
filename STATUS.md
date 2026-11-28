@@ -3,7 +3,13 @@
 _Last updated: 2026-11-28_
 
 ## Current phase
-Spec AGENTS.md v1.1 (see GAP_ANALYSIS.md). Phases 7 and 8 are done except the live-data experiments (P7-08, P8-05: need real tasks and runs the user executes by hand). Phase 9 has started: G-04 (watch, SSE, Live Monitor) is done. Next: the other V1.0 gaps (Wrapped/CSV, purge/settings, SDK, Behavior Graph page, E3/E7/E8, docs), then the remaining Phase 2–4 items. Waiting on the user: publishing authorization, the name check, optional real labels and manual runs.
+Spec AGENTS.md v1.1 (see GAP_ANALYSIS.md). Phases 7 and 8 are done except the live-data experiments (P7-08, P8-05: need real tasks and runs the user executes by hand). Phase 9 has started: G-04 (watch, SSE, Live Monitor) and G-13 (Wrapped, CSV, PNG card) are done. Next: the other V1.0 gaps (purge/settings, SDK, Behavior Graph page, E3/E7/E8, docs), then the remaining Phase 2–4 items. Waiting on the user: publishing authorization, the name check, optional real labels and manual runs.
+
+## Update 2026-11-28 (fifteenth round): G-13 Wrapped, CSV, PNG card
+- `agentdoctor wrapped --period week|month|all` (text/json/svg/png), `report --format csv` (formula-safe), `GET /api/v1/wrapped` and `GET /api/v1/reports` (always redacted).
+- PNG card from a shared layout with a built-in pixel font and deflate encoder (~50 KB, no image dependency; ADR-0022).
+- Reports & Wrapped page: period picker, localized summary, card preview, PNG/SVG/JSON and HTML/JSON/CSV downloads, CSV preview.
+- Cross-checks: wrapped totals = `/usage` and `demo`; findings = `diagnose`; CSV rows sum to the usage total; the browser decodes the PNG at 1200×630.
 
 ## Update 2026-11-28 (fourteenth round): G-04 watch + Live Monitor
 - `agentdoctor watch` polls the folders already allowed with `scan`; only changed files go to the incremental import (ADR-0021). `dashboard --watch` starts it inside the server.

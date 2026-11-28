@@ -699,3 +699,95 @@ async fn demo_cannot_be_watched() {
     assert_eq!(s, StatusCode::CONFLICT);
     assert_eq!(get_json(&a, "/api/v1/watch").await["available"], false);
 }
+
+async fn get_raw(app: &axum::Router, uri: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let res = app
+        .clone()
+        .oneshot(req("GET", uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let (s, h) = (res.status(), res.headers().clone());
+    (
+        s,
+        h,
+        res.into_body().collect().await.unwrap().to_bytes().to_vec(),
+    )
+}
+
+#[tokio::test]
+async fn wrapped_and_reports_are_aggregates_and_agree_with_usage() {
+    let a = app(false);
+    let usage = get_json(&a, "/api/v1/usage").await;
+    let w = get_json(&a, "/api/v1/wrapped?period=all").await;
+    assert_eq!(w["schema"], "agentdoctor-wrapped/1");
+    assert_eq!(
+        w["usage"]["total"], usage["usage"]["total"],
+        "same totals as /usage"
+    );
+    assert_eq!(w["usage"]["requests"], usage["usage"]["requests"]);
+    let findings = get_json(&a, "/api/v1/findings").await;
+    assert_eq!(w["findings"], findings["items"].as_array().unwrap().len());
+    let text = w.to_string();
+    for sid in ["syn-claude-0001", "syn-codex"] {
+        assert!(!text.contains(sid), "no session IDs in wrapped: {sid}");
+    }
+
+    let (s, h, svg) = get_raw(&a, "/api/v1/wrapped?period=all&format=svg").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(h[header::CONTENT_TYPE], "image/svg+xml");
+    let svg = String::from_utf8(svg).unwrap();
+    assert!(svg.starts_with("<svg") && !svg.contains("<script"));
+
+    let (s, h, png) = get_raw(&a, "/api/v1/wrapped?period=all&format=png").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(h[header::CONTENT_TYPE], "image/png");
+    assert!(
+        h[header::CONTENT_DISPOSITION]
+            .to_str()
+            .unwrap()
+            .starts_with("attachment")
+    );
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(&png[16..24], &[0, 0, 4, 176, 0, 0, 2, 118], "1200x630");
+
+    // A week with no data is empty, not an error; bad input is a 400.
+    let empty = get_json(&a, "/api/v1/wrapped?period=week&date=2001-01-01").await;
+    assert_eq!(empty["usage"]["requests"], 0);
+    assert_eq!(empty["daily"].as_array().unwrap().len(), 7);
+    let (s, _, _) = get_raw(&a, "/api/v1/wrapped?period=year").await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Reports: always redacted, formula-safe CSV.
+    let (s, h, csv) = get_raw(&a, "/api/v1/reports?format=csv").await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(
+        h[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/csv")
+    );
+    let csv = String::from_utf8(csv).unwrap();
+    assert!(
+        csv.contains("session-1,") && !csv.contains("syn-claude-0001"),
+        "{csv}"
+    );
+    let rows: u64 = csv
+        .lines()
+        .skip(2)
+        .map(|l| l.split(',').nth(3).unwrap().parse::<u64>().unwrap())
+        .sum();
+    assert_eq!(
+        rows,
+        usage["usage"]["total"]["known"].as_u64().unwrap(),
+        "CSV sums to /usage"
+    );
+    let (s, _, html) = get_raw(&a, "/api/v1/reports?format=html").await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(!String::from_utf8(html).unwrap().contains("<script"));
+    let (s, _, _) = get_raw(
+        &a,
+        "/api/v1/reports?format=csv&since=2001-01-01&until=2001-01-02",
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

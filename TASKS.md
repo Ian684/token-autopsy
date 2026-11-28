@@ -73,7 +73,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | G-10 | E7 robustness report (truncation, parallel, unknown events, both agents) | TODO |
 | G-11 | E8 performance: 1k/100k/1M events, RSS, p50/p95 | TODO |
 | G-12 | Test gate: no LLM/HTTP client in the product; `network: none` | VERIFIED: `crates/cli/tests/offline.rs` (lockfile deny-list; doctor reports `network`/`ai_api` none; demo without key variables) |
-| G-13 | Wrapped (`wrapped --period`), CSV export (formula-safe), PNG share card | TODO |
+| G-13 | Wrapped (`wrapped --period`), CSV export (formula-safe), PNG share card | VERIFIED (2026-11-28): `wrapped_card_formats_and_csv_report`, `wrapped_and_reports_are_aggregates_and_agree_with_usage`, report unit tests, E2E `reports & wrapped` (browser decodes the PNG) |
 | G-14 | `data purge` (preview + confirm, own data only), Settings: retention, rebuild | TODO |
 | G-15 | Behavior Graph page; Overview week/month; filters for project/model/session; profiler cost/time metrics | TODO |
 ## Phase 7 — Experiments (Agent Arena)

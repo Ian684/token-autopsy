@@ -36,6 +36,14 @@ Goals: I med · D high · T high · S high (numbers people can trust).
 **Unterminated final line:** consumed only when it parses as a complete JSON value at EOF (an object cannot be a strict prefix of another valid object). Otherwise it waits for the next import.
 Goals: I low · D high · T med · S med.
 
+## ADR-0022 · 2026-11-28 · Accepted
+**Wrapped, CSV and a PNG share card without an image library.**
+1. `wrapped` summarizes an ISO week (Mon–Sun), a calendar month or all time, in UTC days: known tokens plus the count of unknown-usage requests, sessions, active days, cache-read share (only over requests whose three input parts are known, with n), an API-list-price estimate (N/A when nothing is priced), the previous period, top models, and waste candidates by rule. It holds aggregates only: no session IDs, prompts, paths or repository names. Requests without a timestamp belong to no period and are counted in a note.
+2. The card is one layout (rectangles plus text runs) drawn twice: as SVG with escaped text, and as PNG with a built-in 5×7 pixel font, an 8-bit palette, and a single fixed-Huffman deflate block whose matches are byte runs. The card is about 50 KB and needs no image crate, font file or browser. The pixel font is Latin-only, so the card text is English; the page around it is localized. Correctness is checked by known CRC-32/Adler-32 values, Python's zlib (manually, during development) and the browser decoding it in E2E (`naturalWidth == 1200`).
+3. CSV (RFC 4180, CRLF) neutralizes cells that start with `= + - @`, tab or CR by prefixing `'`. Report downloads from the API are always redacted; only the CLI has `--no-redact`.
+4. Report building moved to `service::build_report`, so CLI and API produce the same files.
+
+Goals: I low · D med (own PNG/deflate encoder, period maths) · T high (no dependency) · S high (a share card is what people post).
 ## ADR-0021 · 2026-11-28 · Accepted
 **Watch by polling file sizes; Live Monitor over authenticated SSE.**
 1. `agentdoctor watch` and the Live Monitor re-list the folders already allowed with `scan` and stat each log file. Only a file whose size or modification time changed goes to the normal incremental import, so an appended line is imported once and nothing is double-counted. Polling is used instead of `notify` (OS file events): it behaves the same on Windows, macOS, Linux and network drives, adds no dependency, and the cost (one `stat` per file every 2 s) is small next to the import itself. `notify` can replace the poll loop later without changing the contract.
