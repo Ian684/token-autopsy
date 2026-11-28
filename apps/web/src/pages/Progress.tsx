@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { ProgressSeries } from "../api";
 import { Status, navigate, useApp, useAsync, useLoc } from "../app";
-import { fmtInt, fmtTime } from "../format";
+import { fmtInt, fmtMs, fmtTime } from "../format";
 
 const pctx = (x: number) => `${Math.round(x * 100)}%`;
 
@@ -77,6 +77,22 @@ function Report({ spec, session }: { spec: string; session: string }) {
                 <div className="card kpi">
                   <span className="muted small">{t("tokens_to_acc")}</span>
                   <span className="v">{d.observed.tokens.tokens_to_acceptance === null ? t("not_accepted") : fmtInt(d.observed.tokens.tokens_to_acceptance, locale)}</span>
+                </div>
+                <div className="card kpi">
+                  <span className="muted small">{t("time_first_pass")}</span>
+                  <span className="v">{d.observed.time.time_to_first_pass_ms === null ? t("unknown") : fmtMs(d.observed.time.time_to_first_pass_ms)}</span>
+                </div>
+                <div className="card kpi">
+                  <span className="muted small">{t("time_acceptance")}</span>
+                  <span className="v">{d.observed.time.time_to_acceptance_ms === null ? t("not_accepted") : fmtMs(d.observed.time.time_to_acceptance_ms)}</span>
+                </div>
+                <div className="card kpi">
+                  <span className="muted small">{t("recoveries")}</span>
+                  <span className="v">
+                    {d.observed.time.recoveries.length}
+                    {d.observed.time.median_recovery_ms !== null ? ` · ${t("median")} ${fmtMs(d.observed.time.median_recovery_ms)}` : ""}
+                    {d.observed.time.unrecovered_regressions ? ` · ${d.observed.time.unrecovered_regressions} ${t("unrecovered")}` : ""}
+                  </span>
                 </div>
                 <div className="card kpi">
                   <span className="muted small">{t("kpi_total")}</span>

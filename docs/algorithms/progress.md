@@ -45,3 +45,13 @@ See [benchmarks/results/E4-synthetic.md](../../benchmarks/results/E4-synthetic.m
 - `observe` needs the exact command the agent ran (whitespace-insensitive). A different spelling (e.g. `cargo test -q`) does not match; add it as its own check.
 - Logs imported before this version have no `command_fp`; rescan into a fresh database to fill them in.
 - Pass/fail from logs relies on the agent tool's error flag or exit code. A test runner that exits 0 on failure would look like a pass.
+
+## Time view (G-06)
+
+Computed per stream from the curve, in milliseconds from the session's first event:
+
+- **Time to first pass:** the first result where any check passed.
+- **Time to acceptance:** when every required check first passed at once.
+- **Recoveries:** each regression (a check going from pass to fail) is paired with the next pass of the same check; the recovery time is the gap between them. Regressions with no later pass are counted as unrecovered. The median is taken over the known recovery times.
+
+A missing timestamp makes the value unknown (`null`), never 0. A session that never passed has no time to first pass. Failure is not zero cost, so failed sessions are not averaged in as 0.

@@ -370,6 +370,12 @@ pub fn progress_report(store: &Store, spec_id: &str, session: Option<&str>) -> R
             "session": sid,
             "series": s,
             "tokens": pg::token_view(&s, &usage),
+            "time": pg::time_view(
+                &s,
+                rows.iter()
+                    .filter_map(|e| e.timestamp_utc.as_deref().and_then(agentdoctor_air::parse_rfc3339_ms))
+                    .min(),
+            ),
             "stalls": stalls,
             "checks_without_observe": unobservable,
         });

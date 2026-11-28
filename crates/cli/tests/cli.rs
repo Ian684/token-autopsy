@@ -749,6 +749,10 @@ fn progress_spec_runner_manual_and_observed() {
         r["observed"]["tokens"]["tokens_to_acceptance"].is_null(),
         "not accepted: no tokens-to-acceptance"
     );
+    // Never passed, never accepted: times are unknown (null), not 0.
+    let tv = &r["observed"]["time"];
+    assert!(tv["time_to_first_pass_ms"].is_null() && tv["time_to_acceptance_ms"].is_null());
+    assert_eq!(tv["unrecovered_regressions"], 0);
     // Runner: cli pass (1) + bad fail + slow unknown; npm/review never run by the runner.
     let run_s = &r["runner"];
     assert!((run_s["final_lower"].as_f64().unwrap() - 1.0 / 6.0).abs() < 1e-9);

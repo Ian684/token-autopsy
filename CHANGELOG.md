@@ -7,6 +7,7 @@ Nothing has been released yet. Everything below is in the `Unreleased` section a
 ## [Unreleased]
 
 ### Added
+- **Progress time view:** time to first pass, time to acceptance, and regression → recovery times (median, unrecovered count); unknown when timestamps are missing.
 - **Behavior Graph page:** an interactive graph per session with node and edge filters, observed/inferred edges, state cycles, and a jump from a node to its event in the session replay (`/sessions/ID?event=…`).
 - **AIR JSONL import and SDK:** `scan --agent air` imports canonical AIR v1 from any producer. The importer validates and scrubs it, and records keep their own provider. `agentdoctor-sdk` provides the schemas, constructors, `AirWriter`, the `LogConverter` trait, `check()` and an example converter (ADR-0024).
 - **License audit:** `docs/release/THIRD_PARTY_LICENSES.md`, an allowlist test, and CI `cargo audit` / `pnpm audit`.

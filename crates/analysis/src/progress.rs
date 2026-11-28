@@ -346,6 +346,79 @@ pub fn token_view(series: &Series, usage: &[(i64, Option<u64>)]) -> TokenView {
     v
 }
 
+/// Time view of one progress stream (AGENTS.md §6.4: time-to-first-pass,
+/// regression/recovery). Times are in ms from `start` (the session's first
+/// event). Anything that depends on a missing timestamp is `None` (unknown),
+/// never 0.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TimeView {
+    /// First result where any check passed.
+    pub time_to_first_pass_ms: Option<i64>,
+    /// When the acceptance condition first held (see `Series::accepted_at`).
+    pub time_to_acceptance_ms: Option<i64>,
+    pub recoveries: Vec<Recovery>,
+    /// Regressions with no later pass of the same check.
+    pub unrecovered_regressions: usize,
+    /// Median of the known recovery times.
+    pub median_recovery_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Recovery {
+    pub check_id: String,
+    pub regressed_at: Option<String>,
+    pub recovered_at: Option<String>,
+    /// `None` when either side has no timestamp.
+    pub recovery_ms: Option<i64>,
+    pub evidence: (String, String),
+}
+
+pub fn time_view(series: &Series, start_ms: Option<i64>) -> TimeView {
+    let ms = |at: &Option<String>| at.as_deref().and_then(agentdoctor_air::parse_rfc3339_ms);
+    let since = |t: Option<i64>| match (t, start_ms) {
+        (Some(t), Some(s)) => Some(t - s),
+        _ => None,
+    };
+    let first_pass = series.points.iter().find(|p| p.passed == Some(true));
+    let mut recoveries = Vec::new();
+    let mut unrecovered = 0;
+    for (i, p) in series.points.iter().enumerate() {
+        if !p.regression {
+            continue;
+        }
+        match series.points[i + 1..]
+            .iter()
+            .find(|q| q.check_id == p.check_id && q.passed == Some(true))
+        {
+            Some(q) => recoveries.push(Recovery {
+                check_id: p.check_id.clone(),
+                regressed_at: p.at.clone(),
+                recovered_at: q.at.clone(),
+                recovery_ms: match (ms(&p.at), ms(&q.at)) {
+                    (Some(a), Some(b)) => Some(b - a),
+                    _ => None,
+                },
+                evidence: (p.evidence.clone(), q.evidence.clone()),
+            }),
+            None => unrecovered += 1,
+        }
+    }
+    let mut known: Vec<i64> = recoveries.iter().filter_map(|r| r.recovery_ms).collect();
+    known.sort_unstable();
+    let median_recovery_ms = match known.len() {
+        0 => None,
+        n if n % 2 == 1 => Some(known[n / 2]),
+        n => Some((known[n / 2 - 1] + known[n / 2]) / 2),
+    };
+    TimeView {
+        time_to_first_pass_ms: first_pass.and_then(|p| since(ms(&p.at))),
+        time_to_acceptance_ms: since(ms(&series.accepted_at)),
+        recoveries,
+        unrecovered_regressions: unrecovered,
+        median_recovery_ms,
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct StallConfig {
     pub min_tokens: u64,
@@ -631,6 +704,42 @@ mod tests {
         // Never accepted → no tokens-to-acceptance (failure is not zero cost).
         let y = series(&s, &[res("build", Some(true), 1)]);
         assert_eq!(token_view(&y, &usage).tokens_to_acceptance, None);
+    }
+
+    #[test]
+    fn time_to_first_pass_acceptance_and_recovery() {
+        let s = spec(TWO);
+        let start = agentdoctor_air::parse_rfc3339_ms("2026-11-01T10:00:00Z");
+        let x = series(
+            &s,
+            &[
+                res("build", Some(false), 1),
+                res("build", Some(true), 2),  // first pass at +2 min
+                res("tests", Some(true), 4),  // accepted at +4 min
+                res("tests", Some(false), 5), // regression
+                res("tests", Some(true), 8),  // recovered after 3 min
+                res("build", Some(true), 9),
+                res("build", Some(false), 10), // regression, never recovered
+            ],
+        );
+        let v = time_view(&x, start);
+        assert_eq!(v.time_to_first_pass_ms, Some(2 * 60_000));
+        assert_eq!(v.time_to_acceptance_ms, Some(4 * 60_000));
+        assert_eq!(v.recoveries.len(), 1);
+        assert_eq!(v.recoveries[0].recovery_ms, Some(3 * 60_000));
+        assert_eq!(v.unrecovered_regressions, 1);
+        assert_eq!(v.median_recovery_ms, Some(3 * 60_000));
+        // No session start known: durations are unknown, not 0.
+        let u = time_view(&x, None);
+        assert_eq!(
+            (u.time_to_first_pass_ms, u.time_to_acceptance_ms),
+            (None, None)
+        );
+        assert_eq!(
+            u.median_recovery_ms,
+            Some(3 * 60_000),
+            "recovery needs no start"
+        );
     }
 
     #[test]

@@ -205,6 +205,13 @@ export type ProgressResponse = {
     session: string;
     series: ProgressSeries;
     tokens: { tokens_to_acceptance: number | null; requests_to_acceptance: number | null; tokens_total: number; unknown_requests_total: number };
+    time: {
+      time_to_first_pass_ms: number | null;
+      time_to_acceptance_ms: number | null;
+      recoveries: { check_id: string; regressed_at: string | null; recovered_at: string | null; recovery_ms: number | null }[];
+      unrecovered_regressions: number;
+      median_recovery_ms: number | null;
+    };
     stalls: Stall[];
     checks_without_observe: string[];
   };

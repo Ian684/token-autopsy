@@ -71,7 +71,7 @@ Status key:
 | 6.1 Attribution tree, conservation, wall-time union | DONE (task level P3-05 TODO; primary category attribution such as exploration/implementation is TODO, G-05) |
 | 6.2 Behaviour graph, SCC cycles | DONE (graph-backed evidence P4-11 TODO) |
 | 6.3 R01–R08 | DONE |
-| 6.4 Progress | DONE (time-to-first-pass and recovery metrics TODO, G-06) |
+| 6.4 Progress | DONE (incl. time-to-first-pass, time-to-acceptance and recovery times, G-06) |
 | 6.5 Arena: manifest, replay, comparisons | DONE |
 | 6.5 Manual live import | DONE (P7-06) |
 | 6.5 StrategyPatch | DONE (P8-01) |

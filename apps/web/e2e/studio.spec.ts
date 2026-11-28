@@ -178,6 +178,7 @@ test("progress inspector: demo spec, observed failures, bounds", async ({ page }
   await expect(observed.getByText("0% – 50%").first()).toBeVisible();
   await expect(observed.getByText("✗ fail")).toHaveCount(6);
   await expect(page.getByText("not accepted").first()).toBeVisible();
+  await expect(page.getByText("Time to first pass")).toBeVisible();
   await expect(page.locator("section", { hasText: "Trusted runner" }).getByText("No results in this stream.")).toBeVisible();
   expect(problems).toEqual([]);
 });

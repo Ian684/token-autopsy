@@ -2208,6 +2208,24 @@ fn progress_cmd(store: &Store, cmd: ProgressCmd) -> R<()> {
                     group(t["tokens_total"].as_u64().unwrap_or(0)),
                     t["unknown_requests_total"]
                 );
+                let tv = &o["time"];
+                let dur = |v: &serde_json::Value| {
+                    v.as_i64().map_or("unknown".to_owned(), |ms| {
+                        if ms < 60_000 {
+                            format!("{:.1}s", ms as f64 / 1000.0)
+                        } else {
+                            format!("{}m {:02}s", ms / 60_000, (ms % 60_000) / 1000)
+                        }
+                    })
+                };
+                println!(
+                    "  time to first pass: {}   time to acceptance: {}   recoveries: {} (median {}), unrecovered regressions: {}",
+                    dur(&tv["time_to_first_pass_ms"]),
+                    dur(&tv["time_to_acceptance_ms"]),
+                    tv["recoveries"].as_array().map_or(0, Vec::len),
+                    dur(&tv["median_recovery_ms"]),
+                    tv["unrecovered_regressions"]
+                );
                 for st in o["stalls"].as_array().into_iter().flatten() {
                     println!(
                         "  R08 progress stall ({} confidence): {} → {}, {} observations at {}–{}, {} tokens over {} requests",

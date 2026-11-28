@@ -66,7 +66,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | G-03 | Canonical AIR JSONL import (`scan --agent air`) | VERIFIED (2026-11-28): `air_normal` in every golden test (hand-computed), privacy scan, `scan_air_jsonl_from_any_producer` |
 | G-04 | `watch` (= P2-06) + SSE `/stream` + Live Monitor page | VERIFIED (2026-11-28): `watch_is_off_by_default_streams_ticks_and_stops`, `demo_cannot_be_watched`, E2E `live monitor` + 375px |
 | G-05 | Primary category attribution (exploration / implementation / verification / recovery / overhead / unknown) | TODO |
-| G-06 | Progress: time-to-first-pass, recovery time | TODO |
+| G-06 | Progress: time-to-first-pass, recovery time | VERIFIED (2026-11-28): `time_to_first_pass_acceptance_and_recovery`, CLI/API `time` field, Progress page KPIs, E2E |
 | G-07 | API: projects, reports, settings; OpenAPI document | TODO |
 | G-08 | SECURITY.md: report channel and supported versions | PARTIAL (2026-11-28): policy, scope and response times written; the channel (GitHub private reporting) needs the published repository → BLOCKED on publishing |
 | G-09 | Dependency vulnerability and license audit (offline-capable `cargo` metadata check) | PARTIAL (2026-11-28): license list + allowlist + completeness test VERIFIED (`third_party_license_list_covers_cargo_lock_and_is_allowed`); `cargo audit` / `pnpm audit` CI job added, unverified until pushed (BLOCKED on push) |
