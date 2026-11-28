@@ -1,5 +1,5 @@
 [package]
-name = "agentdoctor-analysis"
+name = "token-autopsy-analysis"
 description = "Token attribution tree, conservation checks and flame graph rendering."
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-agentdoctor-air.workspace = true
+token-autopsy-air.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

@@ -10,10 +10,10 @@
 
 use std::collections::BTreeMap;
 
-use agentdoctor_air::{Tally, Usage, UsageTotals};
-use agentdoctor_analysis::flamegraph::{escape, group};
-use agentdoctor_analysis::pricing::{self, PriceTable};
 use serde::Serialize;
+use token_autopsy_air::{Tally, Usage, UsageTotals};
+use token_autopsy_analysis::flamegraph::{escape, group};
+use token_autopsy_analysis::pricing::{self, PriceTable};
 
 // ---------- dates (UTC days) ----------
 
@@ -302,7 +302,7 @@ pub fn build(inp: Inputs) -> Wrapped {
     }
 
     Wrapped {
-        schema: "agentdoctor-wrapped/1",
+        schema: "token-autopsy-wrapped/1",
         generator: inp.generator,
         data: if inp.demo { "DEMO" } else { "local" },
         period: Period {
@@ -392,7 +392,7 @@ fn tally_text(t: Tally) -> String {
 fn layout(w: &Wrapped) -> Vec<Op> {
     let mut ops = vec![Op::Rect(0, 0, W as i32, H as i32, C::Bg)];
     let t = |x, y, s, c, text: &str, px: i32| Op::Text(x, y, s, c, fit(text, s, px));
-    ops.push(t(60, 44, 4, C::Fg, "AgentDoctor Wrapped", 700));
+    ops.push(t(60, 44, 4, C::Fg, "Token Autopsy Wrapped", 700));
     let period = match (&w.period.start, &w.period.end) {
         (Some(a), Some(b)) => format!(
             "{} {a} to {b} (UTC)",
@@ -504,7 +504,7 @@ fn layout(w: &Wrapped) -> Vec<Op> {
 /// The share card as SVG (1200×630), every text escaped.
 pub fn render_svg(w: &Wrapped) -> String {
     let mut s = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="AgentDoctor Wrapped">"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Token Autopsy Wrapped">"#
     );
     for op in layout(w) {
         match op {

@@ -1,5 +1,5 @@
 [package]
-name = "agentdoctor-report"
+name = "token-autopsy-report"
 description = "Offline, redacted-by-default reports (HTML/JSON)."
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-agentdoctor-air.workspace = true
-agentdoctor-analysis.workspace = true
+token-autopsy-air.workspace = true
+token-autopsy-analysis.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

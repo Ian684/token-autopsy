@@ -6,8 +6,8 @@
 Reproduce:
 
 ```
-cargo run -p agentdoctor-bench -- --export-arena    # regenerates fixtures/synthetic/arena (seed 2026)
-agentdoctor benchmark demo --json                   # or: benchmark run fixtures/synthetic/arena/manifest.json
+cargo run -p token-autopsy-bench -- --export-arena    # regenerates fixtures/synthetic/arena (seed 2026)
+token-autopsy benchmark demo --json                   # or: benchmark run fixtures/synthetic/arena/manifest.json
 ```
 
 Setup:

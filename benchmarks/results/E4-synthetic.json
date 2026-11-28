@@ -19,7 +19,7 @@
     "regressions_true": 3,
     "scenarios": 8
   },
-  "reproduce": "cargo run -p agentdoctor-bench --release -- --write",
+  "reproduce": "cargo run -p token-autopsy-bench --release -- --write",
   "rows": [
     {
       "acceptance_accepted": true,
@@ -118,5 +118,5 @@
       "truth_regressions": 1
     }
   ],
-  "spec": "{\"schema\":\"agentdoctor-acceptance/1\",\"task_id\":\"e4\",\"checks\":[\n {\"check_id\":\"build\",\"description\":\"cargo build succeeds\",\"weight\":1,\"required\":true,\"observe\":{\"command\":\"cargo build\"}},\n {\"check_id\":\"tests\",\"description\":\"cargo test succeeds\",\"weight\":1,\"required\":true,\"observe\":{\"command\":\"cargo test\"}}]}"
+  "spec": "{\"schema\":\"token-autopsy-acceptance/1\",\"task_id\":\"e4\",\"checks\":[\n {\"check_id\":\"build\",\"description\":\"cargo build succeeds\",\"weight\":1,\"required\":true,\"observe\":{\"command\":\"cargo build\"}},\n {\"check_id\":\"tests\",\"description\":\"cargo test succeeds\",\"weight\":1,\"required\":true,\"observe\":{\"command\":\"cargo test\"}}]}"
 }

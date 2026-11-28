@@ -1,6 +1,6 @@
 # 浪費發現標註準則（規則版本 0.1）
 
-目的：在**真實** session 上量測 agentdoctor 的發現有多少真的是浪費（精確率），讓評估不再只依賴規則作者自己寫的合成資料（AGENTS.md §9）。英文版 [labeling-rubric.md](labeling-rubric.md) 為準；兩者有出入時以英文版為主。
+目的：在**真實** session 上量測 token-autopsy 的發現有多少真的是浪費（精確率），讓評估不再只依賴規則作者自己寫的合成資料（AGENTS.md §9）。英文版 [labeling-rubric.md](labeling-rubric.md) 為準；兩者有出入時以英文版為主。
 
 ## 1. 你要回答的問題
 每個發現只回答一個問題：
@@ -32,23 +32,23 @@
 
 ## 3. 標註流程
 1. 重新掃描到你要標註的資料庫（指紋在匯入時才會計算）：
-   `agentdoctor scan --agent claude --allow`、`agentdoctor scan --agent codex --allow`
+   `token-autopsy scan --agent claude --allow`、`token-autopsy scan --agent codex --allow`
 2. 抽一批**盲標、分層**的樣本。依「規則 × 信心」分層，同一個 seed 會抽到同一批：
-   `agentdoctor diagnose --min-confidence low --sample 40 --seed 1 --blind`
+   `token-autopsy diagnose --min-confidence low --sample 40 --seed 1 --blind`
 3. 逐一查看證據。原始紀錄是當場從你的檔案讀出來的，不會被儲存：
-   `agentdoctor diagnose --explain ID --blind`
+   `token-autopsy diagnose --explain ID --blind`
    `[first]` 是第一次出現（視為必要），`[counted]` 是規則算作多餘的呼叫，`[context]` 是中間發生的其他事件。使用者訊息不顯示內容，只標出有一則訊息；需要時打開輸出裡寫的紀錄檔自己看。
-4. 標註：`agentdoctor diagnose --mark ID=accept|reject|ignore`。標籤只存在你本機的資料庫。
+4. 標註：`token-autopsy diagnose --mark ID=accept|reject|ignore`。標籤只存在你本機的資料庫。
 5. 用同一個 seed 重複第 2–4 步，直到樣本標完；已經標過的會自動跳過。想報告的每一層，目標是**至少 10 個判斷（accept＋reject）**，不足的一律標為探索性結果。
-6. 產生報告：`agentdoctor diagnose --labels-report`（加 `--json` 可看原始數字）。報告會列出每個「規則 × 信心」的精確率和 Wilson 95% 信賴區間。
+6. 產生報告：`token-autopsy diagnose --labels-report`（加 `--json` 可看原始數字）。報告會列出每個「規則 × 信心」的精確率和 Wilson 95% 信賴區間。
 
 時間：每個發現約 1–2 分鐘，40 個大約一小時。
 
 ## 4. 第二位標註者（一致性）
 發現 ID 只由規則、session 和事件內容決定，所以兩個資料庫掃描同一批紀錄會得到相同的 ID。
-1. 第二位標註者用自己的資料庫：`agentdoctor --db second.db scan … --allow`，再用同樣的 `--sample … --seed 1 --blind`、`--explain`、`--mark`。
+1. 第二位標註者用自己的資料庫：`token-autopsy --db second.db scan … --allow`，再用同樣的 `--sample … --seed 1 --blind`、`--explain`、`--mark`。
 2. 他不能看到第一位的標籤。
-3. 用 `agentdoctor diagnose --labels-report --compare-db second.db` 計算兩人都標過的發現的原始一致率和 Cohen's kappa。
+3. 用 `token-autopsy diagnose --labels-report --compare-db second.db` 計算兩人都標過的發現的原始一致率和 Cohen's kappa。
 4. kappa 要和精確率一起報告。兩人都標完*之後*才討論不一致的地方，第一位的標籤不會為了一致而修改。
 
 ## 5. 量得到與量不到的

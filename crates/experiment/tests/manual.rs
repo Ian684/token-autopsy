@@ -4,20 +4,20 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use agentdoctor_air::Provider;
-use agentdoctor_analysis::pricing::PriceTable;
-use agentdoctor_experiment::load;
-use agentdoctor_experiment::manual::{import, register};
-use agentdoctor_experiment::record::{compare_refs, run_and_record};
-use agentdoctor_experiment::replay::Status;
-use agentdoctor_store::Store;
+use token_autopsy_air::Provider;
+use token_autopsy_analysis::pricing::PriceTable;
+use token_autopsy_experiment::load;
+use token_autopsy_experiment::manual::{import, register};
+use token_autopsy_experiment::record::{compare_refs, run_and_record};
+use token_autopsy_experiment::replay::Status;
+use token_autopsy_store::Store;
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic/arena")
 }
 
 fn workdir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("agentdoctor-manual-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("token-autopsy-manual-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(d.join("traces")).unwrap();
     for f in ["manifest.json", "spec.json"] {
@@ -56,7 +56,7 @@ fn imported_runs_match_replay_and_missing_runs_count() {
     std::fs::write(
         dir.join("runs.json"),
         format!(
-            r#"{{"schema":"agentdoctor-runs/1","manifest":"manifest.json","provider":"claude_code","runs":[{}]}}"#,
+            r#"{{"schema":"token-autopsy-runs/1","manifest":"manifest.json","provider":"claude_code","runs":[{}]}}"#,
             runs.join(",")
         ),
     )
@@ -140,7 +140,7 @@ fn blocked_order_is_reported() {
     std::fs::write(
         dir.join("runs.json"),
         format!(
-            r#"{{"schema":"agentdoctor-runs/1","manifest":"manifest.json","provider":"claude_code","runs":[{}]}}"#,
+            r#"{{"schema":"token-autopsy-runs/1","manifest":"manifest.json","provider":"claude_code","runs":[{}]}}"#,
             runs.join(",")
         ),
     )
@@ -162,35 +162,35 @@ fn bad_runs_files_are_rejected() {
             "schema",
         ),
         (
-            r#"{"schema":"agentdoctor-runs/1","manifest":"manifest.json","runs":[{"arm_id":"Z","session_id":"s"}]}"#,
+            r#"{"schema":"token-autopsy-runs/1","manifest":"manifest.json","runs":[{"arm_id":"Z","session_id":"s"}]}"#,
             "no arm",
         ),
         (
-            r#"{"schema":"agentdoctor-runs/1","manifest":"manifest.json","runs":[{"arm_id":"A"}]}"#,
+            r#"{"schema":"token-autopsy-runs/1","manifest":"manifest.json","runs":[{"arm_id":"A"}]}"#,
             "exactly one",
         ),
         (
-            r#"{"schema":"agentdoctor-runs/1","manifest":"manifest.json","runs":[{"arm_id":"A","session_id":"s","trace":"t"}]}"#,
+            r#"{"schema":"token-autopsy-runs/1","manifest":"manifest.json","runs":[{"arm_id":"A","session_id":"s","trace":"t"}]}"#,
             "exactly one",
         ),
         (
-            r#"{"schema":"agentdoctor-runs/1","manifest":"manifest.json","runs":[{"arm_id":"A","session_id":"s"},{"arm_id":"B","session_id":"s"}]}"#,
+            r#"{"schema":"token-autopsy-runs/1","manifest":"manifest.json","runs":[{"arm_id":"A","session_id":"s"},{"arm_id":"B","session_id":"s"}]}"#,
             "twice",
         ),
         (
-            r#"{"schema":"agentdoctor-runs/1","manifest":"manifest.json","runs":[{"arm_id":"A","trace":"traces/A-01.jsonl"}]}"#,
+            r#"{"schema":"token-autopsy-runs/1","manifest":"manifest.json","runs":[{"arm_id":"A","trace":"traces/A-01.jsonl"}]}"#,
             "provider",
         ),
         (
-            r#"{"schema":"agentdoctor-runs/1","manifest":"manifest.json","runs":[{"arm_id":"A","session_id":"not-scanned"}]}"#,
+            r#"{"schema":"token-autopsy-runs/1","manifest":"manifest.json","runs":[{"arm_id":"A","session_id":"not-scanned"}]}"#,
             "not in the database",
         ),
         (
-            r#"{"schema":"agentdoctor-runs/1","manifest":"../manifest.json","runs":[{"arm_id":"A","session_id":"s"}]}"#,
+            r#"{"schema":"token-autopsy-runs/1","manifest":"../manifest.json","runs":[{"arm_id":"A","session_id":"s"}]}"#,
             "inside",
         ),
         (
-            r#"{"schema":"agentdoctor-runs/1","manifest":"manifest.json","provider":"claude_code","runs":[{"arm_id":"A","trace":"../x.jsonl"}]}"#,
+            r#"{"schema":"token-autopsy-runs/1","manifest":"manifest.json","provider":"claude_code","runs":[{"arm_id":"A","trace":"../x.jsonl"}]}"#,
             "inside",
         ),
     ];

@@ -3,7 +3,7 @@
 The raw numbers are in `E8-perf.json`. Reproduce them with:
 
 ```powershell
-cargo run --release -p agentdoctor-bench -- --perf --write
+cargo run --release -p token-autopsy-bench -- --perf --write
 ```
 
 The input is a synthetic Claude Code log, streamed from a generator. It cycles through sessions of 400 tool steps: reads, searches, edits, failing and passing `cargo test`, `git status`, and a compaction every 200 steps. The import goes into a SQLite file (WAL) in the temp folder, as for a user. Each query is run 20 times after the import (warm), and p50/p95 are taken over those runs.

@@ -6,13 +6,13 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use agentdoctor_adapters::fingerprint::norm_ws;
-use agentdoctor_air::{Provider, Usage, parse_rfc3339_ms};
-use agentdoctor_analysis::pricing::{self, PriceTable};
-use agentdoctor_analysis::progress::{self as pg, AcceptanceSpec, CheckResult};
-use agentdoctor_store::{Filter, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use token_autopsy_adapters::fingerprint::norm_ws;
+use token_autopsy_air::{Provider, Usage, parse_rfc3339_ms};
+use token_autopsy_analysis::pricing::{self, PriceTable};
+use token_autopsy_analysis::progress::{self as pg, AcceptanceSpec, CheckResult};
+use token_autopsy_store::{Filter, Store};
 
 use crate::{Loaded, Slot, resolve_inside, schedule};
 

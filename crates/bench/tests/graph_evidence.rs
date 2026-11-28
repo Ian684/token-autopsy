@@ -2,11 +2,11 @@
 //! behaviour graph raised, and checks that no finding outside R03/R04, or
 //! with counter-evidence, was touched.
 
-use agentdoctor_air::Provider;
-use agentdoctor_analysis::diagnose::{Config, DiagEvent, Level, diagnose_session};
-use agentdoctor_bench::run_all;
-use agentdoctor_store::{Filter, Store};
 use serde_json::json;
+use token_autopsy_air::Provider;
+use token_autopsy_analysis::diagnose::{Config, DiagEvent, Level, diagnose_session};
+use token_autopsy_bench::run_all;
+use token_autopsy_store::{Filter, Store};
 
 #[test]
 fn graph_evidence_only_raises_corroborated_r03_r04() {
@@ -62,8 +62,8 @@ fn step(
         "message":{"role":"user","content":[{"type":"tool_result","tool_use_id":id,"content":result,"is_error":err}]}}).to_string());
 }
 
-fn findings(text: &str, cfg: &Config) -> Vec<agentdoctor_analysis::diagnose::Finding> {
-    let dir = std::env::temp_dir().join(format!("agentdoctor-p411-{}", std::process::id()));
+fn findings(text: &str, cfg: &Config) -> Vec<token_autopsy_analysis::diagnose::Finding> {
+    let dir = std::env::temp_dir().join(format!("token-autopsy-p411-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("g.jsonl");
     std::fs::write(&path, text).unwrap();
@@ -89,7 +89,7 @@ fn findings(text: &str, cfg: &Config) -> Vec<agentdoctor_analysis::diagnose::Fin
     let rows = store.usage_rows(&f).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     if std::env::var("P411_DEBUG").is_ok() {
-        let g = agentdoctor_analysis::graph::build(&evs);
+        let g = token_autopsy_analysis::graph::build(&evs);
         eprintln!(
             "obs={} states={} cycles={:?}",
             g.summary.observations,
@@ -169,7 +169,7 @@ error[E0425]: cannot find value `y`",
             ..Config::default()
         },
     );
-    let r04 = |v: &[agentdoctor_analysis::diagnose::Finding]| {
+    let r04 = |v: &[token_autopsy_analysis::diagnose::Finding]| {
         v.iter()
             .find(|f| f.rule_id == "R04")
             .map(|f| f.confidence_level)

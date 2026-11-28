@@ -1,6 +1,6 @@
 # E4 progress: activity proxy vs acceptance evidence — synthetic only (2026-11-28)
 
-**Read this first.** The 8 scenarios (`crates/bench/src/scenarios.rs`, `e4()`) and the method share an author. This shows the method behaves as designed and that an activity proxy has predictable failure modes. It is not a measurement on real tasks. Reproduce: `cargo run -p agentdoctor-bench --release -- --write` (raw data in `E4-synthetic.json`; gate: `cargo test -p agentdoctor-bench`).
+**Read this first.** The 8 scenarios (`crates/bench/src/scenarios.rs`, `e4()`) and the method share an author. This shows the method behaves as designed and that an activity proxy has predictable failure modes. It is not a measurement on real tasks. Reproduce: `cargo run -p token-autopsy-bench --release -- --write` (raw data in `E4-synthetic.json`; gate: `cargo test -p token-autopsy-bench`).
 
 Spec: two required checks with equal weight, `cargo build` and `cargo test`, matched against the agent's own runs (`observe`).
 

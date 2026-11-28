@@ -10,7 +10,7 @@
 //!   `Cache-Control: no-store` on API responses;
 //! * GET never has side effects; the only writes are a local label and a
 //!   rescan or watch (on/off) of folders the user already authorized,
-//!   settings, and purge/rebuild of AgentDoctor's own rows (purge needs the
+//!   settings, and purge/rebuild of Token Autopsy's own rows (purge needs the
 //!   token from its preview). All writes are refused on demo data.
 //!
 //! The server runs in exactly one mode, DEMO or local, and every response
@@ -22,15 +22,13 @@ pub mod service;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
-use agentdoctor_air::Provider;
-use agentdoctor_analysis::diagnose::{self, Level};
-use agentdoctor_analysis::pricing::{self, PriceTable};
-use agentdoctor_analysis::{Metric, graph};
+use token_autopsy_air::Provider;
+use token_autopsy_analysis::diagnose::{self, Level};
+use token_autopsy_analysis::pricing::{self, PriceTable};
+use token_autopsy_analysis::{Metric, graph};
 
 /// A per-request measure for the flame graph (`None` = unknown).
-type Measure = Box<dyn Fn(&agentdoctor_air::Usage) -> Option<u64>>;
-use agentdoctor_store::purge::PurgeScope;
-use agentdoctor_store::{Filter, Store};
+type Measure = Box<dyn Fn(&token_autopsy_air::Usage) -> Option<u64>>;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -39,6 +37,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use token_autopsy_store::purge::PurgeScope;
+use token_autopsy_store::{Filter, Store};
 
 mod ui {
     include!(concat!(env!("OUT_DIR"), "/ui_assets.rs"));
@@ -256,7 +256,7 @@ fn day(s: &Option<String>) -> Result<Option<String>, ApiError> {
         None | Some("") => Ok(None),
         Some(d)
             if d.len() == 10
-                && agentdoctor_air::parse_rfc3339_ms(&format!("{d}T00:00:00Z")).is_some() =>
+                && token_autopsy_air::parse_rfc3339_ms(&format!("{d}T00:00:00Z")).is_some() =>
         {
             Ok(Some(d.to_owned()))
         }
@@ -416,8 +416,8 @@ async fn capabilities(State(st): State<AppState>) -> ApiResult {
         Ok(json!({
             "data": label,
             "version": version,
-            "air_schema": agentdoctor_air::SCHEMA_VERSION,
-            "adapters": { "codex": agentdoctor_adapters::codex::VERSION, "claude_code": agentdoctor_adapters::claude::VERSION, "air": agentdoctor_adapters::air::VERSION },
+            "air_schema": token_autopsy_air::SCHEMA_VERSION,
+            "adapters": { "codex": token_autopsy_adapters::codex::VERSION, "claude_code": token_autopsy_adapters::claude::VERSION, "air": token_autopsy_adapters::air::VERSION },
             "rule_version": diagnose::RULE_VERSION,
             "capabilities": service::capabilities(),
             "db_schema_version": s.schema_version()?,
@@ -517,7 +517,7 @@ async fn usage(State(st): State<AppState>, Query(q): Query<Q>) -> ApiResult {
     let prices = st.prices.clone();
     let v = with_store(&st, move |s| {
         let rows = s.usage_rows(&f)?;
-        let mut totals = agentdoctor_air::UsageTotals::default();
+        let mut totals = token_autopsy_air::UsageTotals::default();
         for u in &rows {
             totals.add(u);
         }
@@ -547,22 +547,22 @@ async fn flamegraph(State(st): State<AppState>, Query(q): Query<Q>) -> ApiResult
     let v = with_store(&st, move |s| {
         let rows = s.usage_rows(&f)?;
         let root = f.session_id.as_deref().map_or("all sessions".to_owned(), |x| format!("session {x}"));
-        let times = agentdoctor_analysis::measures::active_ms(&rows, 5 * 60_000);
+        let times = token_autopsy_analysis::measures::active_ms(&rows, 5 * 60_000);
         let measure: Measure = match (m, name.as_str()) {
             (Some(m), _) => Box::new(move |u| m.of(u)),
-            (None, "cost") => Box::new(move |u| agentdoctor_analysis::measures::cost_micro_usd(&prices, u)),
+            (None, "cost") => Box::new(move |u| token_autopsy_analysis::measures::cost_micro_usd(&prices, u)),
             _ => Box::new(move |u| times.get(&u.request_key).copied()),
         };
-        let mut tree = agentdoctor_analysis::build_tree_by(&rows, &*measure, &root);
+        let mut tree = token_autopsy_analysis::build_tree_by(&rows, &*measure, &root);
         if by_task {
             let links: std::collections::HashMap<String, String> = s
                 .task_links()?
                 .into_iter()
                 .map(|(t, p, sid)| (format!("{p}:{sid}"), t))
                 .collect();
-            tree = agentdoctor_analysis::group_by_task(tree, &|name| links.get(name).cloned());
+            tree = token_autopsy_analysis::group_by_task(tree, &|name| links.get(name).cloned());
         }
-        let rec = agentdoctor_analysis::reconcile_by(&tree, &rows, &*measure);
+        let rec = token_autopsy_analysis::reconcile_by(&tree, &rows, &*measure);
         if !rec.conserved {
             return Err("attribution not conserved".into());
         }
@@ -718,7 +718,7 @@ fn not_found_if_empty(e: ApiError) -> ApiError {
 
 /// Wrapped summary: `format=json` (default), `svg` or `png`. Aggregates only.
 async fn wrapped(State(st): State<AppState>, Query(q): Query<Q>) -> Result<Response, ApiError> {
-    use agentdoctor_report::wrapped::{PeriodKind, render_png, render_svg};
+    use token_autopsy_report::wrapped::{PeriodKind, render_png, render_svg};
     let kind = PeriodKind::parse(q.period.as_deref().unwrap_or("week"))
         .ok_or_else(|| bad("period must be week, month or all"))?;
     let date = day(&q.date)?;
@@ -741,13 +741,17 @@ async fn wrapped(State(st): State<AppState>, Query(q): Query<Q>) -> Result<Respo
             date.as_deref(),
             demo,
             &prices,
-            format!("agentdoctor {version}"),
+            format!("token-autopsy {version}"),
         )
     })
     .await?;
     Ok(match format.as_str() {
         "svg" => download(render_svg(&w).into_bytes(), "image/svg+xml", None),
-        "png" => download(render_png(&w), "image/png", Some("agentdoctor-wrapped.png")),
+        "png" => download(
+            render_png(&w),
+            "image/png",
+            Some("token-autopsy-wrapped.png"),
+        ),
         _ => {
             Json(serde_json::to_value(&w).map_err(|e| {
                 ApiError(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
@@ -762,20 +766,26 @@ async fn report(State(st): State<AppState>, Query(q): Query<Q>) -> Result<Respon
     let f = filter(&q)?;
     let format = q.format.clone().unwrap_or_else(|| "html".into());
     let (ct, name): (&'static str, &str) = match format.as_str() {
-        "html" => ("text/html; charset=utf-8", "agentdoctor-report.html"),
-        "json" => ("application/json", "agentdoctor-report.json"),
-        "csv" => ("text/csv; charset=utf-8", "agentdoctor-report.csv"),
+        "html" => ("text/html; charset=utf-8", "token-autopsy-report.html"),
+        "json" => ("application/json", "token-autopsy-report.json"),
+        "csv" => ("text/csv; charset=utf-8", "token-autopsy-report.csv"),
         _ => return Err(bad("format must be html, json or csv")),
     };
     let (demo, prices, version) = (st.demo, st.prices.clone(), st.version);
     let fmt = format.clone();
     let body = with_store(&st, move |s| {
-        let r =
-            service::build_report(s, &f, demo, true, &prices, format!("agentdoctor {version}"))?;
+        let r = service::build_report(
+            s,
+            &f,
+            demo,
+            true,
+            &prices,
+            format!("token-autopsy {version}"),
+        )?;
         Ok(match fmt.as_str() {
-            "html" => agentdoctor_report::render_html(&r),
+            "html" => token_autopsy_report::render_html(&r),
             "json" => serde_json::to_string_pretty(&r)?,
-            _ => agentdoctor_report::render_csv(&r),
+            _ => token_autopsy_report::render_csv(&r),
         })
     })
     .await
@@ -836,7 +846,7 @@ async fn settings_put(State(st): State<AppState>, Json(b): Json<SettingsBody>) -
     }
     with_store(&st, move |s| {
         s.set_retention_days(b.retention_days)?;
-        s.apply_retention(agentdoctor_store::purge::today_day())?;
+        s.apply_retention(token_autopsy_store::purge::today_day())?;
         Ok(())
     })
     .await?;
@@ -851,7 +861,7 @@ struct PurgeBody {
     confirm_token: Option<String>,
 }
 
-/// Preview (no token) or delete (token from the preview) AgentDoctor's own rows.
+/// Preview (no token) or delete (token from the preview) Token Autopsy's own rows.
 async fn data_purge(State(st): State<AppState>, Json(b): Json<PurgeBody>) -> ApiResult {
     refuse_demo(&st, "purge")?;
     b.scope.validate().map_err(bad)?;
@@ -996,7 +1006,7 @@ async fn experiments(State(st): State<AppState>) -> ApiResult {
 }
 
 async fn experiment_detail(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult {
-    use agentdoctor_experiment::record::{compare_refs, load_batch};
+    use token_autopsy_experiment::record::{compare_refs, load_batch};
     let label = st.label();
     let v = with_store(&st, move |s| {
         let b = load_batch(s, &id)?;
@@ -1038,8 +1048,8 @@ async fn manifests(State(st): State<AppState>) -> ApiResult {
         let mut items = Vec::new();
         for (id, _, body, created) in s.manifests()? {
             let record: Value = serde_json::from_str(&body)?;
-            let l = agentdoctor_experiment::Loaded::from_record(&id, &record)?;
-            let slots = agentdoctor_experiment::schedule(&l.manifest);
+            let l = token_autopsy_experiment::Loaded::from_record(&id, &record)?;
+            let slots = token_autopsy_experiment::schedule(&l.manifest);
             items.push(json!({
                 "manifest_id": id,
                 "registered_at_unix": created,
@@ -1063,7 +1073,7 @@ async fn manifest_replay(State(st): State<AppState>, Path(id): Path<String>) -> 
     let v = with_store(&st, move |s| {
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let (batch, runs) =
-            agentdoctor_experiment::record::replay_registered(s, &id, &prices, &cancel)?;
+            token_autopsy_experiment::record::replay_registered(s, &id, &prices, &cancel)?;
         Ok(json!({ "batch_id": batch, "runs": runs.len() }))
     })
     .await
@@ -1081,7 +1091,7 @@ async fn manifest_replay(State(st): State<AppState>, Path(id): Path<String>) -> 
 
 #[derive(Deserialize)]
 struct ImportBody {
-    runs: Vec<agentdoctor_experiment::manual::ManualRun>,
+    runs: Vec<token_autopsy_experiment::manual::ManualRun>,
 }
 
 /// Imports runs the user executed by hand, by session ID only (sessions
@@ -1099,8 +1109,8 @@ async fn manifest_import(
     }
     let prices = st.prices.clone();
     let v = with_store(&st, move |s| {
-        let l = agentdoctor_experiment::record::registered(s, &id)?;
-        let imp = agentdoctor_experiment::manual::import_sessions(s, &l, b.runs, &prices)?;
+        let l = token_autopsy_experiment::record::registered(s, &id)?;
+        let imp = token_autopsy_experiment::manual::import_sessions(s, &l, b.runs, &prices)?;
         Ok(json!({
             "batch_id": imp.batch_id,
             "runs": imp.runs.len(),
@@ -1122,7 +1132,7 @@ async fn manifest_import(
 async fn experiments_pareto(State(st): State<AppState>) -> ApiResult {
     let label = st.label();
     let v = with_store(&st, move |s| {
-        let pts = agentdoctor_experiment::optimize::pareto_points(s, &[])?;
+        let pts = token_autopsy_experiment::optimize::pareto_points(s, &[])?;
         Ok(json!({ "data": label, "items": pts }))
     })
     .await?;
@@ -1143,13 +1153,13 @@ struct OptBody {
 fn opt_candidates(
     s: &Store,
     b: &OptBody,
-) -> service::R<Vec<agentdoctor_experiment::optimize::StrategyPatch>> {
+) -> service::R<Vec<token_autopsy_experiment::optimize::StrategyPatch>> {
     let f = Filter {
         session_id: b.session.clone().filter(|x| !x.is_empty()),
         ..Default::default()
     };
     let (findings, bytes) = service::run_diagnosis(s, &f)?;
-    Ok(agentdoctor_experiment::optimize::candidates(
+    Ok(token_autopsy_experiment::optimize::candidates(
         &b.text, &findings, &bytes,
     ))
 }
@@ -1158,13 +1168,13 @@ fn opt_candidates(
 /// combinations (estimates), and the verification status of each candidate
 /// from Arena batches named `opt-<patch_id>`.
 async fn optimize_plan(State(st): State<AppState>, Json(b): Json<OptBody>) -> ApiResult {
-    if b.text.len() > agentdoctor_analysis::prompt::MAX_BYTES {
+    if b.text.len() > token_autopsy_analysis::prompt::MAX_BYTES {
         return Err(bad("text larger than 2 MiB"));
     }
     let label = st.label();
     let v = with_store(&st, move |s| {
         let cands = opt_candidates(s, &b)?;
-        let combos = agentdoctor_experiment::optimize::search(&cands, 2);
+        let combos = token_autopsy_experiment::optimize::search(&cands, 2);
         let batches = s.batches()?;
         let mut verification = serde_json::Map::new();
         for p in &cands {
@@ -1172,7 +1182,7 @@ async fn optimize_plan(State(st): State<AppState>, Json(b): Json<OptBody>) -> Ap
             let status = match batches.iter().rev().find(|x| x.experiment_id == exp) {
                 None => json!({ "status": "not tested" }),
                 Some(bt) => {
-                    match agentdoctor_experiment::record::compare_refs(
+                    match token_autopsy_experiment::record::compare_refs(
                         s,
                         Some(&format!("{}:A", bt.batch_id)),
                         Some(&format!("{}:B", bt.batch_id)),
@@ -1198,7 +1208,7 @@ async fn optimize_plan(State(st): State<AppState>, Json(b): Json<OptBody>) -> Ap
 
 /// The patched text for chosen candidates (preview only; nothing is written).
 async fn optimize_preview(State(st): State<AppState>, Json(b): Json<OptBody>) -> ApiResult {
-    if b.text.len() > agentdoctor_analysis::prompt::MAX_BYTES
+    if b.text.len() > token_autopsy_analysis::prompt::MAX_BYTES
         || b.patch_ids.is_empty()
         || b.patch_ids.len() > 16
     {
@@ -1206,7 +1216,7 @@ async fn optimize_preview(State(st): State<AppState>, Json(b): Json<OptBody>) ->
     }
     let v = with_store(&st, move |s| {
         let cands = opt_candidates(s, &b)?;
-        let chosen: Vec<&agentdoctor_experiment::optimize::StrategyPatch> = b
+        let chosen: Vec<&token_autopsy_experiment::optimize::StrategyPatch> = b
             .patch_ids
             .iter()
             .map(|id| {
@@ -1219,9 +1229,9 @@ async fn optimize_preview(State(st): State<AppState>, Json(b): Json<OptBody>) ->
         let p = if chosen.len() == 1 {
             chosen[0].clone()
         } else {
-            agentdoctor_experiment::optimize::combine(&b.text, &chosen)?
+            token_autopsy_experiment::optimize::combine(&b.text, &chosen)?
         };
-        let text = agentdoctor_experiment::optimize::apply(&b.text, &p)?;
+        let text = token_autopsy_experiment::optimize::apply(&b.text, &p)?;
         Ok(json!({ "patch": p, "text": text }))
     })
     .await
@@ -1241,7 +1251,7 @@ async fn experiment_compare(State(st): State<AppState>, Query(q): Query<CompareQ
     }
     let label = st.label();
     let v = with_store(&st, move |s| {
-        let c = agentdoctor_experiment::record::compare_refs(s, Some(&q.a), Some(&q.b))?;
+        let c = token_autopsy_experiment::record::compare_refs(s, Some(&q.a), Some(&q.b))?;
         let mut v = json!(c);
         v["data"] = json!(label);
         Ok(v)
@@ -1258,7 +1268,7 @@ struct AuditBody {
 
 /// Audits pasted text only. The API never opens files by path.
 async fn prompt_audit(State(st): State<AppState>, Json(b): Json<AuditBody>) -> ApiResult {
-    use agentdoctor_analysis::prompt;
+    use token_autopsy_analysis::prompt;
     if b.text.len() > prompt::MAX_BYTES {
         return Err(bad(format!("text larger than {} bytes", prompt::MAX_BYTES)));
     }
@@ -1291,7 +1301,7 @@ fn content_type(path: &str) -> &'static str {
     }
 }
 
-const NOT_BUILT: &str = "<!doctype html><meta charset=utf-8><title>agentdoctor</title>\
+const NOT_BUILT: &str = "<!doctype html><meta charset=utf-8><title>token-autopsy</title>\
 <p>The Web Studio was not built into this binary. Run <code>pnpm install &amp;&amp; pnpm build</code> in apps/web, \
 then rebuild. The API under /api/v1 works without it.</p>";
 

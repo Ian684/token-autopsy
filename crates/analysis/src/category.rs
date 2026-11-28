@@ -23,9 +23,9 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use agentdoctor_air::{Tally, Usage};
 use serde::Serialize;
 use serde_json::Value;
+use token_autopsy_air::{Tally, Usage};
 
 use crate::diagnose::DiagEvent;
 
@@ -55,7 +55,7 @@ pub struct Attribution {
 }
 
 fn ms(ts: &Option<String>) -> Option<i64> {
-    ts.as_deref().and_then(agentdoctor_air::parse_rfc3339_ms)
+    ts.as_deref().and_then(token_autopsy_air::parse_rfc3339_ms)
 }
 
 /// Labels and primary category for one request, given its calls and whether
@@ -220,8 +220,8 @@ pub fn attribute(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agentdoctor_air::{Provider, SourceMode, SourceRef};
     use serde_json::json;
+    use token_autopsy_air::{Provider, SourceMode, SourceRef};
 
     fn u(key: &str, sid: &str, minute: Option<u32>, total: Option<u64>) -> Usage {
         Usage {

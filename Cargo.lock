@@ -3,135 +3,6 @@
 version = 4
 
 [[package]]
-name = "agentdoctor"
-version = "0.0.1"
-dependencies = [
- "agentdoctor-adapters",
- "agentdoctor-air",
- "agentdoctor-analysis",
- "agentdoctor-experiment",
- "agentdoctor-report",
- "agentdoctor-server",
- "agentdoctor-store",
- "clap",
- "directories",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "agentdoctor-adapters"
-version = "0.0.1"
-dependencies = [
- "agentdoctor-air",
- "jsonschema",
- "regex",
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "agentdoctor-air"
-version = "0.0.1"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "agentdoctor-analysis"
-version = "0.0.1"
-dependencies = [
- "agentdoctor-air",
- "petgraph",
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "agentdoctor-bench"
-version = "0.0.1"
-dependencies = [
- "agentdoctor-adapters",
- "agentdoctor-air",
- "agentdoctor-analysis",
- "agentdoctor-experiment",
- "agentdoctor-store",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "agentdoctor-experiment"
-version = "0.0.1"
-dependencies = [
- "agentdoctor-adapters",
- "agentdoctor-air",
- "agentdoctor-analysis",
- "agentdoctor-store",
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "agentdoctor-report"
-version = "0.0.1"
-dependencies = [
- "agentdoctor-air",
- "agentdoctor-analysis",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "agentdoctor-sdk"
-version = "0.0.1"
-dependencies = [
- "agentdoctor-adapters",
- "agentdoctor-air",
- "agentdoctor-store",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "agentdoctor-server"
-version = "0.0.1"
-dependencies = [
- "agentdoctor-adapters",
- "agentdoctor-air",
- "agentdoctor-analysis",
- "agentdoctor-experiment",
- "agentdoctor-report",
- "agentdoctor-store",
- "axum",
- "futures-util",
- "http-body-util",
- "serde",
- "serde_json",
- "tokio",
- "tower",
-]
-
-[[package]]
-name = "agentdoctor-store"
-version = "0.0.1"
-dependencies = [
- "agentdoctor-adapters",
- "agentdoctor-air",
- "rusqlite",
- "ruzstd",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
-]
-
-[[package]]
 name = "ahash"
 version = "0.8.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1401,6 +1272,135 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "token-autopsy"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "directories",
+ "serde",
+ "serde_json",
+ "token-autopsy-adapters",
+ "token-autopsy-air",
+ "token-autopsy-analysis",
+ "token-autopsy-experiment",
+ "token-autopsy-report",
+ "token-autopsy-server",
+ "token-autopsy-store",
+ "tokio",
+]
+
+[[package]]
+name = "token-autopsy-adapters"
+version = "0.0.1"
+dependencies = [
+ "jsonschema",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "token-autopsy-air",
+]
+
+[[package]]
+name = "token-autopsy-air"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "token-autopsy-analysis"
+version = "0.0.1"
+dependencies = [
+ "petgraph",
+ "serde",
+ "serde_json",
+ "sha2",
+ "token-autopsy-air",
+]
+
+[[package]]
+name = "token-autopsy-bench"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "token-autopsy-adapters",
+ "token-autopsy-air",
+ "token-autopsy-analysis",
+ "token-autopsy-experiment",
+ "token-autopsy-store",
+]
+
+[[package]]
+name = "token-autopsy-experiment"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "token-autopsy-adapters",
+ "token-autopsy-air",
+ "token-autopsy-analysis",
+ "token-autopsy-store",
+]
+
+[[package]]
+name = "token-autopsy-report"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "token-autopsy-air",
+ "token-autopsy-analysis",
+]
+
+[[package]]
+name = "token-autopsy-sdk"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "token-autopsy-adapters",
+ "token-autopsy-air",
+ "token-autopsy-store",
+]
+
+[[package]]
+name = "token-autopsy-server"
+version = "0.0.1"
+dependencies = [
+ "axum",
+ "futures-util",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "token-autopsy-adapters",
+ "token-autopsy-air",
+ "token-autopsy-analysis",
+ "token-autopsy-experiment",
+ "token-autopsy-report",
+ "token-autopsy-store",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "token-autopsy-store"
+version = "0.0.1"
+dependencies = [
+ "rusqlite",
+ "ruzstd",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "token-autopsy-adapters",
+ "token-autopsy-air",
 ]
 
 [[package]]

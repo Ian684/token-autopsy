@@ -439,7 +439,7 @@ export type Wrapped = {
 export type WrappedQuery = { agent?: string; period: string; date?: string };
 export type StreamEvent = { id: number | null; event: string; data: unknown };
 
-const KEY = "agentdoctor.token";
+const KEY = "token-autopsy.token";
 
 /** Reads #token=… once, keeps it for this tab, and clears it from the URL. */
 export function takeToken(): string | null {

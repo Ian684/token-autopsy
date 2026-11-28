@@ -72,12 +72,12 @@ pub struct AcceptanceSpec {
 }
 
 impl AcceptanceSpec {
-    /// Parses and validates a spec file (`agentdoctor-acceptance/1` JSON).
+    /// Parses and validates a spec file (`token-autopsy-acceptance/1` JSON).
     pub fn parse(text: &str) -> Result<Self, String> {
         let s: AcceptanceSpec =
             serde_json::from_str(text).map_err(|e| format!("acceptance spec: {e}"))?;
-        if s.schema != "agentdoctor-acceptance/1" {
-            return Err("acceptance spec: schema must be \"agentdoctor-acceptance/1\"".into());
+        if s.schema != "token-autopsy-acceptance/1" {
+            return Err("acceptance spec: schema must be \"token-autopsy-acceptance/1\"".into());
         }
         if s.task_id.trim().is_empty() || s.task_id.len() > 128 {
             return Err("acceptance spec: task_id must be 1–128 characters".into());
@@ -317,7 +317,7 @@ pub fn token_view(series: &Series, usage: &[(i64, Option<u64>)]) -> TokenView {
     let accepted_ms = series
         .accepted_at
         .as_deref()
-        .and_then(agentdoctor_air::parse_rfc3339_ms);
+        .and_then(token_autopsy_air::parse_rfc3339_ms);
     let mut v = TokenView {
         tokens_to_acceptance: None,
         requests_to_acceptance: None,
@@ -374,7 +374,7 @@ pub struct Recovery {
 }
 
 pub fn time_view(series: &Series, start_ms: Option<i64>) -> TimeView {
-    let ms = |at: &Option<String>| at.as_deref().and_then(agentdoctor_air::parse_rfc3339_ms);
+    let ms = |at: &Option<String>| at.as_deref().and_then(token_autopsy_air::parse_rfc3339_ms);
     let since = |t: Option<i64>| match (t, start_ms) {
         (Some(t), Some(s)) => Some(t - s),
         _ => None,
@@ -468,7 +468,7 @@ pub fn stalls(
         .iter()
         .filter_map(|p| {
             p.at.as_deref()
-                .and_then(agentdoctor_air::parse_rfc3339_ms)
+                .and_then(token_autopsy_air::parse_rfc3339_ms)
                 .map(|t| (t, p))
         })
         .collect();
@@ -572,7 +572,7 @@ pub fn observed_results(
                         check_id: c.check_id.clone(),
                         passed,
                         at: at.clone(),
-                        at_ms: at.as_deref().and_then(agentdoctor_air::parse_rfc3339_ms),
+                        at_ms: at.as_deref().and_then(token_autopsy_air::parse_rfc3339_ms),
                         provenance: Provenance::Observed,
                         evidence: eid.clone(),
                     });
@@ -590,7 +590,7 @@ mod tests {
 
     fn spec(checks: &str) -> AcceptanceSpec {
         AcceptanceSpec::parse(&format!(
-            r#"{{"schema":"agentdoctor-acceptance/1","task_id":"t1","checks":{checks}}}"#
+            r#"{{"schema":"token-autopsy-acceptance/1","task_id":"t1","checks":{checks}}}"#
         ))
         .unwrap()
     }
@@ -600,7 +600,7 @@ mod tests {
         CheckResult {
             check_id: id.into(),
             passed,
-            at_ms: agentdoctor_air::parse_rfc3339_ms(&at),
+            at_ms: token_autopsy_air::parse_rfc3339_ms(&at),
             at: Some(at),
             provenance: Provenance::Observed,
             evidence: format!("e{minute}"),
@@ -614,13 +614,13 @@ mod tests {
     fn validation_rejects_bad_specs() {
         let bad = [
             r#"{"schema":"x","task_id":"t","checks":[{"check_id":"a","description":"","weight":1}]}"#,
-            r#"{"schema":"agentdoctor-acceptance/1","task_id":"","checks":[{"check_id":"a","description":"","weight":1}]}"#,
-            r#"{"schema":"agentdoctor-acceptance/1","task_id":"t","checks":[]}"#,
-            r#"{"schema":"agentdoctor-acceptance/1","task_id":"t","checks":[{"check_id":"a","description":"","weight":0}]}"#,
-            r#"{"schema":"agentdoctor-acceptance/1","task_id":"t","checks":[{"check_id":"a","description":"","weight":1},{"check_id":"a","description":"","weight":1}]}"#,
-            r#"{"schema":"agentdoctor-acceptance/1","task_id":"t","checks":[{"check_id":"a","description":"","weight":1,"runner":{"argv":[]}}]}"#,
-            r#"{"schema":"agentdoctor-acceptance/1","task_id":"t","checks":[{"check_id":"a","description":"","weight":1,"runner":{"argv":["x"],"cwd":"../up"}}]}"#,
-            r#"{"schema":"agentdoctor-acceptance/1","task_id":"t","checks":[{"check_id":"a","description":"","weight":1,"surprise":true}]}"#,
+            r#"{"schema":"token-autopsy-acceptance/1","task_id":"","checks":[{"check_id":"a","description":"","weight":1}]}"#,
+            r#"{"schema":"token-autopsy-acceptance/1","task_id":"t","checks":[]}"#,
+            r#"{"schema":"token-autopsy-acceptance/1","task_id":"t","checks":[{"check_id":"a","description":"","weight":0}]}"#,
+            r#"{"schema":"token-autopsy-acceptance/1","task_id":"t","checks":[{"check_id":"a","description":"","weight":1},{"check_id":"a","description":"","weight":1}]}"#,
+            r#"{"schema":"token-autopsy-acceptance/1","task_id":"t","checks":[{"check_id":"a","description":"","weight":1,"runner":{"argv":[]}}]}"#,
+            r#"{"schema":"token-autopsy-acceptance/1","task_id":"t","checks":[{"check_id":"a","description":"","weight":1,"runner":{"argv":["x"],"cwd":"../up"}}]}"#,
+            r#"{"schema":"token-autopsy-acceptance/1","task_id":"t","checks":[{"check_id":"a","description":"","weight":1,"surprise":true}]}"#,
         ];
         for b in bad {
             assert!(AcceptanceSpec::parse(b).is_err(), "{b}");
@@ -688,7 +688,7 @@ mod tests {
             &[res("build", Some(true), 1), res("tests", Some(true), 3)],
         );
         let t = |m: u32| {
-            agentdoctor_air::parse_rfc3339_ms(&format!("2026-11-01T10:{m:02}:00Z")).unwrap()
+            token_autopsy_air::parse_rfc3339_ms(&format!("2026-11-01T10:{m:02}:00Z")).unwrap()
         };
         let usage = vec![
             (t(0), Some(100)),
@@ -709,7 +709,7 @@ mod tests {
     #[test]
     fn time_to_first_pass_acceptance_and_recovery() {
         let s = spec(TWO);
-        let start = agentdoctor_air::parse_rfc3339_ms("2026-11-01T10:00:00Z");
+        let start = token_autopsy_air::parse_rfc3339_ms("2026-11-01T10:00:00Z");
         let x = series(
             &s,
             &[
@@ -755,7 +755,7 @@ mod tests {
             ],
         );
         let t = |m: u32| {
-            agentdoctor_air::parse_rfc3339_ms(&format!("2026-11-01T10:{m:02}:00Z")).unwrap()
+            token_autopsy_air::parse_rfc3339_ms(&format!("2026-11-01T10:{m:02}:00Z")).unwrap()
         };
         let usage: Vec<(i64, Option<u64>)> = (2..52).map(|m| (t(m), Some(30_000))).collect();
         let cfg = StallConfig::default();

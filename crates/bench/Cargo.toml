@@ -1,5 +1,5 @@
 [package]
-name = "agentdoctor-bench"
+name = "token-autopsy-bench"
 description = "Reproducible synthetic benchmarks (E2 detection, E5 ablation)."
 version.workspace = true
 edition.workspace = true
@@ -8,11 +8,11 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-agentdoctor-air.workspace = true
-agentdoctor-adapters.workspace = true
-agentdoctor-store.workspace = true
-agentdoctor-analysis.workspace = true
-agentdoctor-experiment.workspace = true
+token-autopsy-air.workspace = true
+token-autopsy-adapters.workspace = true
+token-autopsy-store.workspace = true
+token-autopsy-analysis.workspace = true
+token-autopsy-experiment.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

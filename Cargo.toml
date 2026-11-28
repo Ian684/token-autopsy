@@ -9,13 +9,13 @@ license = "Apache-2.0"
 rust-version = "1.85"
 
 [workspace.dependencies]
-agentdoctor-air = { path = "crates/air" }
-agentdoctor-adapters = { path = "crates/adapters" }
-agentdoctor-store = { path = "crates/store" }
-agentdoctor-analysis = { path = "crates/analysis" }
-agentdoctor-report = { path = "crates/report" }
-agentdoctor-experiment = { path = "crates/experiment" }
-agentdoctor-server = { path = "crates/server" }
+token-autopsy-air = { path = "crates/air" }
+token-autopsy-adapters = { path = "crates/adapters" }
+token-autopsy-store = { path = "crates/store" }
+token-autopsy-analysis = { path = "crates/analysis" }
+token-autopsy-report = { path = "crates/report" }
+token-autopsy-experiment = { path = "crates/experiment" }
+token-autopsy-server = { path = "crates/server" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.140"
 sha2 = "0.11"

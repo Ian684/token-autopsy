@@ -5,10 +5,10 @@
 
 use std::collections::BTreeMap;
 
-use agentdoctor_air::{Event, EventType, Provenance, Provider, SCHEMA_VERSION, SourceRef, Usage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use token_autopsy_air::{Event, EventType, Provenance, Provider, SCHEMA_VERSION, SourceRef, Usage};
 
 pub mod air;
 pub mod claude;
@@ -208,7 +208,7 @@ fn handle_line(
         timestamp: rec
             .get("timestamp")
             .and_then(Value::as_str)
-            .and_then(agentdoctor_air::to_utc),
+            .and_then(token_autopsy_air::to_utc),
     };
     adapter.parse_record(&rec, &ctx, state, out);
 }

@@ -59,7 +59,7 @@ function Shell(props: { lang: Lang; setLang: (l: Lang) => void; theme: Theme; se
   return (
     <div className="shell">
       <nav className="nav" aria-label="Main">
-        <div className="brand">agentdoctor</div>
+        <div className="brand">token-autopsy</div>
         <div className="tagline">{t("appTagline")}</div>
         {PAGES.map(([path, key]) => (
           <button key={path} aria-current={section === path ? "page" : undefined} onClick={() => navigate(path)}>
@@ -165,8 +165,8 @@ function ModelFilter({ value, onChange }: { value?: string; onChange: (v: string
 
 function Root() {
   const token = useMemo(takeToken, []);
-  const [lang0, saveLang] = prefs<Lang>("agentdoctor.lang", navigator.language.startsWith("zh") ? "zh-TW" : "en", ["en", "zh-TW"]);
-  const [theme0, saveTheme] = prefs<Theme>("agentdoctor.theme", "auto", ["auto", "light", "dark"]);
+  const [lang0, saveLang] = prefs<Lang>("token-autopsy.lang", navigator.language.startsWith("zh") ? "zh-TW" : "en", ["en", "zh-TW"]);
+  const [theme0, saveTheme] = prefs<Theme>("token-autopsy.theme", "auto", ["auto", "light", "dark"]);
   const [lang, setLang] = useState<Lang>(lang0);
   const [theme, setTheme] = useState<Theme>(theme0);
   useEffect(() => {
@@ -182,7 +182,7 @@ function Root() {
   if (!api) {
     return (
       <main className="content">
-        <h1>agentdoctor</h1>
+        <h1>token-autopsy</h1>
         <p>{translator(lang)("needToken")}</p>
       </main>
     );

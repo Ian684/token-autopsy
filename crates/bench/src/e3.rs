@@ -17,12 +17,12 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use agentdoctor_air::{Provider, Usage};
-use agentdoctor_analysis::category::attribute;
-use agentdoctor_analysis::diagnose::DiagEvent;
-use agentdoctor_analysis::{Metric, build_tree, graph, reconcile};
-use agentdoctor_store::{Filter, Store};
 use serde::Serialize;
+use token_autopsy_air::{Provider, Usage};
+use token_autopsy_analysis::category::attribute;
+use token_autopsy_analysis::diagnose::DiagEvent;
+use token_autopsy_analysis::{Metric, build_tree, graph, reconcile};
+use token_autopsy_store::{Filter, Store};
 
 #[derive(Debug, Serialize)]
 pub struct Row {
@@ -112,7 +112,7 @@ pub fn run(root: &std::path::Path) -> Vec<Row> {
             .expect("ingest");
         out.push(measure(rel, &store));
     }
-    let dir = std::env::temp_dir().join(format!("agentdoctor-e3-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("token-autopsy-e3-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let mut store = Store::open_in_memory().expect("store");
     for s in crate::scenarios::all() {

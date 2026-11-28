@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn bin() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_agentdoctor"))
+    Command::new(env!("CARGO_BIN_EXE_token-autopsy"))
 }
 
 fn tmpdir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("agentdoctor-cli-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("token-autopsy-cli-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -295,7 +295,7 @@ fn usage_cost_with_user_price_table_and_date_filter() {
     let prices = dir.join("p.json");
     std::fs::write(
         &prices,
-        r#"{"schema":"agentdoctor-prices/1","currency":"USD","unit":"per_million_tokens","source":"test","verified_on":"2026-11-27",
+        r#"{"schema":"token-autopsy-prices/1","currency":"USD","unit":"per_million_tokens","source":"test","verified_on":"2026-11-27",
             "models":[{"model":"claude-synthetic","input":"1","output":"2","cache_read":"0.1","cache_write_5m":"1.25","cache_write_1h":"2"},
                       {"model":"claude-synthetic-small","input":"1","output":"2","cache_read":"0.1","cache_write_5m":"1.25","cache_write_1h":"2"}],
             "geo_multipliers":{},"priced_speeds":[]}"#,
@@ -628,10 +628,10 @@ fn progress_spec_runner_manual_and_observed() {
         "--json",
     ]));
 
-    let exe = env!("CARGO_BIN_EXE_agentdoctor");
+    let exe = env!("CARGO_BIN_EXE_token-autopsy");
     let idle_db = dir.join("idle.db");
     let spec = serde_json::json!({
-        "schema": "agentdoctor-acceptance/1",
+        "schema": "token-autopsy-acceptance/1",
         "task_id": "demo-task",
         "checks": [
             {"check_id": "npm", "description": "npm test passes", "weight": 2, "required": true, "observe": {"command": "npm  test"}},
@@ -938,7 +938,7 @@ fn optimize_plan_apply_rollback_and_experiment() {
         2,
         "protected duplicate kept"
     );
-    assert!(new.contains("Efficiency (proposed by AgentDoctor)"));
+    assert!(new.contains("Efficiency (proposed by Token Autopsy)"));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
 
     // In place, then rollback; rollback refuses after a foreign edit.

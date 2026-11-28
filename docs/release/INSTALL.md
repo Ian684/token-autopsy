@@ -1,6 +1,6 @@
 # Install and uninstall
 
-AgentDoctor has not been released yet. No binaries, package-manager entries or `cargo install agentdoctor` from crates.io exist, so this page only describes building from source. It will gain release instructions when a release exists (TASK P5-08).
+Token Autopsy has not been released yet. No binaries, package-manager entries or `cargo install token-autopsy` from crates.io exist, so this page only describes building from source. It will gain release instructions when a release exists (TASK P5-08).
 
 ## Build from source
 
@@ -9,49 +9,49 @@ Requirements:
 - for the embedded Web Studio, Node 20+ and pnpm.
 
 ```powershell
-git clone <repository> agentdoctor
+git clone https://github.com/Ian684/token-autopsy.git
 ```
 
 ```powershell
-cd agentdoctor/apps/web; pnpm install --frozen-lockfile; pnpm build; cd ../..
+cd token-autopsy/apps/web; pnpm install --frozen-lockfile; pnpm build; cd ../..
 ```
 
 ```powershell
 cargo install --path crates/cli --locked
 ```
 
-This installs the `agentdoctor` binary into Cargo's bin folder (`~/.cargo/bin`). If you skip the web build, `dashboard` still serves the API but not the Web Studio.
+This installs the `token-autopsy` binary into Cargo's bin folder (`~/.cargo/bin`). If you skip the web build, `dashboard` still serves the API but not the Web Studio.
 
 Try it without reading any of your data:
 
 ```powershell
-agentdoctor demo
+token-autopsy demo
 ```
 
 ```powershell
-agentdoctor dashboard --demo
+token-autopsy dashboard --demo
 ```
 
 No API key, account or network connection is needed at any point.
 
 ## Where data lives
 
-`agentdoctor doctor` prints the database path. By default it is the OS data folder:
-- Windows: `%LOCALAPPDATA%\agentdoctor\agentdoctor\data\agentdoctor.db`
-- macOS: `~/Library/Application Support/dev.agentdoctor.agentdoctor/agentdoctor.db`
-- Linux: `$XDG_DATA_HOME/agentdoctor/agentdoctor.db`, usually `~/.local/share/agentdoctor/`
+`token-autopsy doctor` prints the database path. By default it is the OS data folder:
+- Windows: `%LOCALAPPDATA%\token-autopsy\token-autopsy\data\token-autopsy.db`
+- macOS: `~/Library/Application Support/dev.token-autopsy.token-autopsy/token-autopsy.db`
+- Linux: `$XDG_DATA_HOME/token-autopsy/token-autopsy.db`, usually `~/.local/share/token-autopsy/`
 
-You can override it with `--db FILE` or `AGENTDOCTOR_DB`. The database holds counts, event metadata, salted fingerprints, your labels, specs and experiments. It never holds prompts, tool arguments or outputs. Your agent log files are only read, never changed.
+You can override it with `--db FILE` or `TOKEN_AUTOPSY_DB`. The database holds counts, event metadata, salted fingerprints, your labels, specs and experiments. It never holds prompts, tool arguments or outputs. Your agent log files are only read, never changed.
 
 ## Uninstall
 
-1. Optionally delete AgentDoctor's data first. Run `agentdoctor data purge --everything` to see what would be deleted, then add `--yes` to delete exactly that. Your agent logs are not touched.
+1. Optionally delete Token Autopsy's data first. Run `token-autopsy data purge --everything` to see what would be deleted, then add `--yes` to delete exactly that. Your agent logs are not touched.
 2. Remove the binary:
 
    ```powershell
-   cargo uninstall agentdoctor
+   cargo uninstall token-autopsy
    ```
 
-3. Delete the database folder shown by `agentdoctor doctor`, including the `-wal` and `-shm` files next to the database.
+3. Delete the database folder shown by `token-autopsy doctor`, including the `-wal` and `-shm` files next to the database.
 
-AgentDoctor installs no services, hooks, scheduled tasks or global settings, so nothing else is left behind.
+Token Autopsy installs no services, hooks, scheduled tasks or global settings, so nothing else is left behind.

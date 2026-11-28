@@ -1,12 +1,12 @@
 //! Manual live import (AGENTS.md v1.1 §6.5, ADR-0020): the user runs their own
-//! agent CLI by hand, once per planned run, and AgentDoctor measures the
+//! agent CLI by hand, once per planned run, and Token Autopsy measures the
 //! resulting session logs with the same pipeline as replay. No model is ever
-//! started by AgentDoctor.
+//! started by Token Autopsy.
 //!
-//! Runs file (`agentdoctor-runs/1`), next to or below the manifest's folder:
+//! Runs file (`token-autopsy-runs/1`), next to or below the manifest's folder:
 //!
 //! ```json
-//! {"schema": "agentdoctor-runs/1", "manifest": "manifest.json",
+//! {"schema": "token-autopsy-runs/1", "manifest": "manifest.json",
 //!  "provider": "claude_code",
 //!  "runs": [{"arm_id": "A", "session_id": "…"},
 //!           {"arm_id": "B", "trace": "logs/b1.jsonl"}]}
@@ -19,17 +19,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use agentdoctor_air::Provider;
-use agentdoctor_analysis::pricing::PriceTable;
-use agentdoctor_store::{Filter, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use token_autopsy_air::Provider;
+use token_autopsy_analysis::pricing::PriceTable;
+use token_autopsy_store::{Filter, Store};
 
 use crate::record::manifest_record;
 use crate::replay::{RunResult, measure, to_json};
 use crate::{Loaded, Slot, load, now_rfc3339, resolve_inside};
 
-pub const RUNS_SCHEMA: &str = "agentdoctor-runs/1";
+pub const RUNS_SCHEMA: &str = "token-autopsy-runs/1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -209,7 +209,7 @@ fn import_runs(
             match store.event_count(&f) {
                 Ok(0) => {
                     return Err(format!(
-                        "session {sid} is not in the database (run `agentdoctor scan` first)"
+                        "session {sid} is not in the database (run `token-autopsy scan` first)"
                     ));
                 }
                 Ok(_) => measure(store, &f, loaded, &slot, prices),
@@ -248,7 +248,7 @@ fn import_runs(
     }
 
     // Was the manifest registered (stored) before the first run started?
-    let e = |x: agentdoctor_store::StoreError| x.to_string();
+    let e = |x: token_autopsy_store::StoreError| x.to_string();
     let registered_at = store.manifest_created_at(&loaded.manifest_id).map_err(e)?;
     let first_run = runs.iter().filter_map(|r| r.started_ms).min();
     let registered_before_runs =

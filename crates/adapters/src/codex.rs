@@ -6,8 +6,8 @@
 //! with an unchanged cumulative total. The canonical usage source is
 //! `event_msg/token_count` (ADR-0006).
 
-use agentdoctor_air::{EventType, Provider, SourceMode, Usage};
 use serde_json::{Value, json};
+use token_autopsy_air::{EventType, Provider, SourceMode, Usage};
 
 use crate::{
     Adapter, AdapterState, EventSpec, Output, RecordCtx, SessionInfo, count_unknown, fingerprint,

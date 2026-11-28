@@ -4,7 +4,7 @@
 #[test]
 fn attribution_levels_conserve_and_report_coverage() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let rows = agentdoctor_bench::e3::run(&root);
+    let rows = token_autopsy_bench::e3::run(&root);
     assert_eq!(rows.len(), 7);
     for r in &rows {
         assert!(r.tree_conserved, "{}: tree not conserved", r.dataset);

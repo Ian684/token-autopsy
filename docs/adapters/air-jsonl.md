@@ -1,13 +1,13 @@
 # Canonical AIR JSONL and the SDK
 
-Any tool can feed AgentDoctor by writing **AIR v1 JSONL**. Typical producers are another agent's exporter, a script, or a converter built with `crates/sdk`. AgentDoctor never loads third-party code; it only reads these files.
+Any tool can feed Token Autopsy by writing **AIR v1 JSONL**. Typical producers are another agent's exporter, a script, or a converter built with `crates/sdk`. Token Autopsy never loads third-party code; it only reads these files.
 
 ```powershell
-agentdoctor scan --agent air --path DIR --allow
+token-autopsy scan --agent air --path DIR --allow
 ```
 
 ```powershell
-agentdoctor usage --agent air
+token-autopsy usage --agent air
 ```
 
 ## Format
@@ -58,7 +58,7 @@ The rules are tested on `fixtures/synthetic/air/normal.jsonl` against the hand-c
 Example: `crates/sdk/examples/toy_adapter.rs` converts a made-up log where input *includes* cached input. It splits the two only when both are known.
 
 ```powershell
-cargo run -p agentdoctor-sdk --example toy_adapter -- toy.log > out/toy.air.jsonl
+cargo run -p token-autopsy-sdk --example toy_adapter -- toy.log > out/toy.air.jsonl
 ```
 
 `crates/sdk/tests/toy_roundtrip.rs` runs that converter and imports the result into the store. It checks the hand-computed totals, the unknown counts and that a re-import adds nothing.

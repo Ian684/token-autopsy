@@ -1,6 +1,6 @@
-# Contributing to AgentDoctor
+# Contributing to Token Autopsy
 
-Thanks for helping. AgentDoctor is a local-first profiler for AI coding agents. Correctness, privacy and reproducibility come before features.
+Thanks for helping. Token Autopsy is a local-first profiler for AI coding agents. Correctness, privacy and reproducibility come before features.
 
 ## Ground rules
 

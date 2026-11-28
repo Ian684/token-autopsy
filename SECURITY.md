@@ -11,7 +11,7 @@ Please **do not open a public issue**. Use GitHub's private vulnerability report
 
 Include the version or commit, your OS, steps to reproduce, and the impact. Do not include real logs or secrets; a synthetic reproduction is enough. You should get an acknowledgement within 7 days. A fix or mitigation is targeted within 30 days for high-severity issues, and the advisory is published after the fix is released.
 
-In scope: anything that lets another local user, a web page or a crafted log file read data, run code, write outside the database, or make AgentDoctor send data anywhere. Out of scope: attacks that already require full control of the user's account.
+In scope: anything that lets another local user, a web page or a crafted log file read data, run code, write outside the database, or make Token Autopsy send data anywhere. Out of scope: attacks that already require full control of the user's account.
 
 ## Threat model (draft, 2026-11-27)
 
@@ -39,5 +39,5 @@ In scope: anything that lets another local user, a web page or a crafted log fil
 | Exports (report, wrapped card) | Secret leakage, CSV formula injection, scripts in SVG/HTML | Reports are redacted by default (always, from the API); the card has aggregates only; CSV cells starting with `= + - @`, tab or CR get a leading `'`; SVG/HTML text is escaped and has no script; downloads happen only on click | Implemented; `csv_cells_are_formula_safe`, `wrapped_and_reports_are_aggregates_and_agree_with_usage` |
 
 ## Dependencies
-- Third-party licenses: [docs/release/THIRD_PARTY_LICENSES.md](docs/release/THIRD_PARTY_LICENSES.md), regenerated with `cargo run -p agentdoctor-bench -- --licenses`. A test fails when `Cargo.lock` has an unlisted package or a license outside the allowlist.
+- Third-party licenses: [docs/release/THIRD_PARTY_LICENSES.md](docs/release/THIRD_PARTY_LICENSES.md), regenerated with `cargo run -p token-autopsy-bench -- --licenses`. A test fails when `Cargo.lock` has an unlisted package or a license outside the allowlist.
 - Known vulnerabilities: CI runs `cargo audit` and `pnpm audit --prod`. The product itself never downloads anything.

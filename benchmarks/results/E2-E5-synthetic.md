@@ -1,8 +1,8 @@
 # E2 detection and E5 ablation — synthetic only (2026-11-27)
 
-**Read this first.** All 42 scenarios were written by the same author as the rules (`crates/bench/src/scenarios.rs`). The labels were fixed before the first run, but the scenarios still encode the author's own idea of waste. These results show that the rules **behave as specified** and that state-awareness removes the false positives a count-only baseline produces. They do **not** show accuracy on real sessions. Real-data precision and recall are BLOCKED until real findings are labelled (`agentdoctor diagnose --mark`).
+**Read this first.** All 42 scenarios were written by the same author as the rules (`crates/bench/src/scenarios.rs`). The labels were fixed before the first run, but the scenarios still encode the author's own idea of waste. These results show that the rules **behave as specified** and that state-awareness removes the false positives a count-only baseline produces. They do **not** show accuracy on real sessions. Real-data precision and recall are BLOCKED until real findings are labelled (`token-autopsy diagnose --mark`).
 
-Reproduce: `cargo run -p agentdoctor-bench --release -- --write` (raw numbers in `E2-E5-synthetic.json`; regression gate: `cargo test -p agentdoctor-bench`).
+Reproduce: `cargo run -p token-autopsy-bench --release -- --write` (raw numbers in `E2-E5-synthetic.json`; regression gate: `cargo test -p token-autopsy-bench`).
 
 ## Data
 42 Claude-Code-format traces run through the real pipeline (JSONL → adapter → SQLite → rules): 8 for R01, 8 for R02, 6 for R03, 5 for R04, 3 for R05, 4 for R06, 4 healthy sessions and 4 mixed. They include hard negatives (re-read after edit or compaction, paging through a file, the same command in different directories, tests re-run after edits, changing errors, progressive edits, large but flat context), candidates (polling, single undo, undo after a user message, retries with backoff, context growth) and deliberately incomplete data (no results logged, no error text). 21 scenarios are holdout. No thresholds were tuned on any of them: the defaults are AGENTS.md §6.3's starting values.

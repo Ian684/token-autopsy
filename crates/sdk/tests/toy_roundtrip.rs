@@ -5,9 +5,9 @@
 #[allow(dead_code)]
 mod toy;
 
-use agentdoctor_air::Provider;
-use agentdoctor_sdk::{AirWriter, check, convert};
-use agentdoctor_store::{Filter, Store};
+use token_autopsy_air::Provider;
+use token_autopsy_sdk::{AirWriter, check, convert};
+use token_autopsy_store::{Filter, Store};
 
 const TOY: &str = "# timestamp,session,model,input,cached_input,output
 2026-11-05T10:00:00Z,toy-1,toy-model,1200,1000,80
@@ -31,7 +31,7 @@ fn toy_log_imports_with_hand_computed_totals() {
     let r = check(&text);
     assert_eq!((r.events, r.usage, r.diagnostics.corrupt_lines), (2, 3, 0));
 
-    let dir = std::env::temp_dir().join(format!("agentdoctor-sdk-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("token-autopsy-sdk-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("toy.air.jsonl");

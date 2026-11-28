@@ -13,8 +13,8 @@
 
 use std::collections::BTreeMap;
 
-use agentdoctor_air::Usage;
 use serde::Serialize;
+use token_autopsy_air::Usage;
 
 pub mod category;
 pub mod diagnose;
@@ -302,7 +302,7 @@ pub fn reconcile_by(
 mod tests {
     #[test]
     fn grouping_by_task_keeps_conservation() {
-        use agentdoctor_air::{Provider, SourceMode, SourceRef};
+        use token_autopsy_air::{Provider, SourceMode, SourceRef};
         let u = |k: &str, sid: &str, v: u64| Usage {
             request_key: k.into(),
             provider: Provider::Codex,
@@ -347,7 +347,7 @@ mod tests {
     }
 
     use super::*;
-    use agentdoctor_air::{Provider, SourceMode, SourceRef};
+    use token_autopsy_air::{Provider, SourceMode, SourceRef};
 
     /// Small deterministic PRNG so the property test needs no extra crate.
     struct Lcg(u64);

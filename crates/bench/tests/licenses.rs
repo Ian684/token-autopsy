@@ -2,7 +2,7 @@
 
 #[test]
 fn third_party_license_list_covers_cargo_lock_and_is_allowed() {
-    use agentdoctor_bench::licenses::{allowed, lock_packages};
+    use token_autopsy_bench::licenses::{allowed, lock_packages};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let lock = std::fs::read_to_string(root.join("Cargo.lock")).unwrap();
     let list: serde_json::Value = serde_json::from_str(
@@ -30,7 +30,7 @@ fn third_party_license_list_covers_cargo_lock_and_is_allowed() {
         .collect();
     assert!(
         missing.is_empty(),
-        "run `cargo run -p agentdoctor-bench -- --licenses`; not listed: {missing:?}"
+        "run `cargo run -p token-autopsy-bench -- --licenses`; not listed: {missing:?}"
     );
     for ((n, v), l) in &listed {
         assert!(allowed(l), "{n} {v}: {l}");

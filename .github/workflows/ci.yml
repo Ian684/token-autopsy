@@ -38,7 +38,7 @@ jobs:
         shell: pwsh
         run: ./scripts/check.ps1
       - name: smoke (demo)
-        run: cargo run --release -p agentdoctor -- demo --json
+        run: cargo run --release -p token-autopsy -- demo --json
   audit:
     # Known-vulnerability scan (needs the network for the advisory databases,
     # so it runs in CI, not in the offline local check).

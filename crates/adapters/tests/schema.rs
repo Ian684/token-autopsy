@@ -4,9 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use agentdoctor_adapters::{AdapterState, Output, adapter_for, parse_chunk};
-use agentdoctor_air::{Event, Provider, Usage};
 use serde_json::Value;
+use token_autopsy_adapters::{AdapterState, Output, adapter_for, parse_chunk};
+use token_autopsy_air::{Event, Provider, Usage};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

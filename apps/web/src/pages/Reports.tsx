@@ -95,9 +95,9 @@ export function Reports() {
         <Status a={w}>{(d) => <Summary w={d} />}</Status>
         {img ? <img className="card-img" src={img} alt={t("card_alt")} /> : <p className="muted small">{t("loading")}</p>}
         <div className="toolbar">
-          <button className="btn" onClick={() => download(cardPath("png"), "agentdoctor-wrapped.png")}>{t("download_png")}</button>
-          <button className="btn" onClick={() => download(cardPath("svg"), "agentdoctor-wrapped.svg")}>{t("download_svg")}</button>
-          <button className="btn" onClick={() => download(cardPath("json"), "agentdoctor-wrapped.json")}>{t("download_json")}</button>
+          <button className="btn" onClick={() => download(cardPath("png"), "token-autopsy-wrapped.png")}>{t("download_png")}</button>
+          <button className="btn" onClick={() => download(cardPath("svg"), "token-autopsy-wrapped.svg")}>{t("download_svg")}</button>
+          <button className="btn" onClick={() => download(cardPath("json"), "token-autopsy-wrapped.json")}>{t("download_json")}</button>
         </div>
         <p className="muted small">{t("card_note")}</p>
       </section>
@@ -106,9 +106,9 @@ export function Reports() {
         <h2>{t("rep_downloads")}</h2>
         <p className="muted small">{t("rep_redacted")}</p>
         <div className="toolbar">
-          <button className="btn" onClick={() => download(reportPath("html"), "agentdoctor-report.html")}>HTML</button>
-          <button className="btn" onClick={() => download(reportPath("json"), "agentdoctor-report.json")}>JSON</button>
-          <button className="btn" onClick={() => download(reportPath("csv"), "agentdoctor-report.csv")}>CSV</button>
+          <button className="btn" onClick={() => download(reportPath("html"), "token-autopsy-report.html")}>HTML</button>
+          <button className="btn" onClick={() => download(reportPath("json"), "token-autopsy-report.json")}>JSON</button>
+          <button className="btn" onClick={() => download(reportPath("csv"), "token-autopsy-report.csv")}>CSV</button>
           <button className="btn" onClick={showCsv}>{t("rep_preview_csv")}</button>
         </div>
         {preview !== null && (

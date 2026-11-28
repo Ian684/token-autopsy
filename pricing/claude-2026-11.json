@@ -1,5 +1,5 @@
 {
-  "schema": "agentdoctor-prices/1",
+  "schema": "token-autopsy-prices/1",
   "currency": "USD",
   "unit": "per_million_tokens",
   "source": "Anthropic first-party Claude API list prices as given in the Claude API reference bundled with Claude Code (claude-api skill 2.1.330): current-models table (cached 2026-11-03) and the per-model pricing notes in its model-migration guide.",

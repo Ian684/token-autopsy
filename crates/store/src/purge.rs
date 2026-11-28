@@ -1,4 +1,4 @@
-//! Deleting AgentDoctor's own data (AGENTS.md §3 Settings & Data Health,
+//! Deleting Token Autopsy's own data (AGENTS.md §3 Settings & Data Health,
 //! §7 `data purge`): preview, then confirm, in one transaction.
 //!
 //! * Only rows in this database are deleted. Source logs are never touched.
@@ -11,10 +11,10 @@
 //!   (without that, a re-scan would skip them). Purging one session or
 //!   rows before a date keeps the cursors: those rows stay deleted.
 
-use agentdoctor_adapters::hex_digest;
-use agentdoctor_air::Provider;
 use rusqlite::{Transaction, params};
 use serde::Serialize;
+use token_autopsy_adapters::hex_digest;
+use token_autopsy_air::Provider;
 
 use crate::{Result, Store, StoreError};
 
@@ -92,7 +92,7 @@ impl PurgeScope {
         };
         if let Some(d) = &self.before {
             let ok = d.len() == 10
-                && agentdoctor_air::parse_rfc3339_ms(&format!("{d}T00:00:00Z")).is_some();
+                && token_autopsy_air::parse_rfc3339_ms(&format!("{d}T00:00:00Z")).is_some();
             if !ok {
                 return Err(format!(
                     "before: expected a date like 2026-11-27, got {d:?}"
@@ -159,7 +159,7 @@ impl Store {
         let tx = self.conn.transaction()?;
         let counts = run(&tx, scope, p)?;
         tx.rollback()?;
-        let mut notes = vec!["Only AgentDoctor's own database rows are deleted; your agent log files are never touched.".to_owned()];
+        let mut notes = vec!["Only Token Autopsy's own database rows are deleted; your agent log files are never touched.".to_owned()];
         if counts.cursors_forgotten > 0 {
             notes.push("The next scan imports the affected log files again from the start.".into());
         } else if counts.events + counts.usage > 0 {

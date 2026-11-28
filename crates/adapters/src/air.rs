@@ -17,8 +17,8 @@
 //! * usage that breaks AIR invariants (reasoning larger than output) is
 //!   kept but flagged, never silently fixed.
 
-use agentdoctor_air::{Event, Provider, Usage};
 use serde_json::{Map, Value};
+use token_autopsy_air::{Event, Provider, Usage};
 
 use crate::{Adapter, AdapterState, Output, RecordCtx, SessionInfo, source_ref};
 
@@ -122,11 +122,14 @@ impl Adapter for AirAdapter {
                     {
                         u.quality_flags.push("reasoning_exceeds_output".into());
                     }
-                    if u.source_mode != agentdoctor_air::SourceMode::Delta {
+                    if u.source_mode != token_autopsy_air::SourceMode::Delta {
                         // A cumulative/snapshot record cannot be summed per request.
                         u.quality_flags.push("air_non_delta_usage".into());
                     }
-                    u.timestamp_utc = u.timestamp_utc.as_deref().and_then(agentdoctor_air::to_utc);
+                    u.timestamp_utc = u
+                        .timestamp_utc
+                        .as_deref()
+                        .and_then(token_autopsy_air::to_utc);
                     u.source_ref = source_ref(ctx);
                     u.quality_flags.push("imported_air".into());
                     out.usages.push(u);
@@ -168,7 +171,10 @@ impl Adapter for AirAdapter {
                     {
                         e.project_id = Some(crate::hex_digest(p.as_bytes())[..16].to_owned());
                     }
-                    e.timestamp_utc = e.timestamp_utc.as_deref().and_then(agentdoctor_air::to_utc);
+                    e.timestamp_utc = e
+                        .timestamp_utc
+                        .as_deref()
+                        .and_then(token_autopsy_air::to_utc);
                     e.source_ref = source_ref(ctx);
                     if e.parent_session_id.is_some() {
                         out.sessions.push(SessionInfo {

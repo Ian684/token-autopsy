@@ -16,7 +16,7 @@ async function open(page: Page, path = "/") {
   });
   await page.addInitScript(() => {
     try {
-      localStorage.setItem("agentdoctor.lang", "en");
+      localStorage.setItem("token-autopsy.lang", "en");
     } catch {
       /* ignore */
     }
@@ -142,7 +142,7 @@ test("reports & wrapped: card decodes in the browser, CSV preview is redacted, d
   await expect(pre).toContainText("session-1,");
   await expect(pre).not.toContainText("syn-");
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PNG" }).click()]);
-  expect(dl.suggestedFilename()).toBe("agentdoctor-wrapped.png");
+  expect(dl.suggestedFilename()).toBe("token-autopsy-wrapped.png");
   expect(problems).toEqual([]);
 });
 
@@ -273,7 +273,7 @@ test("without a token the page explains what to do and reads no data", async ({ 
     if (r.url().includes("/api/")) apiCalls++;
   });
   await page.goto(`${base}/`);
-  await expect(page.getByText(/agentdoctor dashboard/)).toBeVisible();
+  await expect(page.getByText(/token-autopsy dashboard/)).toBeVisible();
   expect(apiCalls).toBe(0);
   await ctx.close();
 });

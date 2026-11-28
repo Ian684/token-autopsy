@@ -32,7 +32,7 @@ A request whose turn is not known goes under an explicit `(unattributed)` frame,
 
 ## Primary categories (G-05)
 
-Code: `crates/analysis/src/category.rs`. CLI: `agentdoctor usage --by-category`. API: `GET /api/v1/attribution`. Web: the Token Profiler page.
+Code: `crates/analysis/src/category.rs`. CLI: `token-autopsy usage --by-category`. API: `GET /api/v1/attribution`. Web: the Token Profiler page.
 
 Every request gets exactly one primary category, so the category totals add up to the filter's total, both known tokens and unknown requests (tested). A request can also carry secondary labels, which overlap and are only for search.
 
@@ -50,6 +50,6 @@ The flame graph can use two non-token measures. Both are per request and additiv
 
 ## Task level (P3-05)
 
-Logs carry no stable task identity: a Codex `task_started` is a turn, not a task. So tasks are defined by the user, who links sessions to a task ID with `agentdoctor task link TASK --session ID`, typically an acceptance spec's `task_id`.
+Logs carry no stable task identity: a Codex `task_started` is a turn, not a task. So tasks are defined by the user, who links sessions to a task ID with `token-autopsy task link TASK --session ID`, typically an acceptance spec's `task_id`.
 
 With `group=task`, the tree becomes root → task → session → turn → [subagent] → request. Sessions without a link go under an explicit `(no task)` frame. Frames are only regrouped, so the conservation checks still hold.

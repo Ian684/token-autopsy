@@ -1,12 +1,12 @@
 //! E7 robustness gate: perturbed fixtures behave as documented in
 //! `crates/bench/src/e7.rs`.
 
-use agentdoctor_bench::e7::{Outcome, run};
+use token_autopsy_bench::e7::{Outcome, run};
 
 #[test]
 fn perturbed_logs_keep_totals_or_degrade_safely() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let dir = std::env::temp_dir().join(format!("agentdoctor-e7-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("token-autopsy-e7-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let all = run(&root, &dir);

@@ -24,7 +24,7 @@ Invoke-Step 'fmt'    { cargo fmt --all -- --check }
 Invoke-Step 'clippy' { cargo clippy --workspace --all-targets -- -D warnings }
 Invoke-Step 'test'   { cargo test --workspace }
 if ($web -and $env:SKIP_E2E -ne '1') {
-    Invoke-Step 'release build' { cargo build --release -p agentdoctor }
+    Invoke-Step 'release build' { cargo build --release -p token-autopsy }
     Push-Location apps/web
     Invoke-Step 'web e2e (real binary, demo data)' { pnpm e2e }
     Pop-Location

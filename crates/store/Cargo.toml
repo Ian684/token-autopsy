@@ -1,5 +1,5 @@
 [package]
-name = "agentdoctor-store"
+name = "token-autopsy-store"
 description = "SQLite store with incremental, idempotent import."
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-agentdoctor-air.workspace = true
-agentdoctor-adapters.workspace = true
+token-autopsy-air.workspace = true
+token-autopsy-adapters.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

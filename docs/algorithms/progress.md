@@ -1,13 +1,13 @@
 # Progress-aware analysis (AGENTS.md §6.4)
 
-Code: `crates/analysis/src/progress.rs`. CLI: `agentdoctor progress …`.
+Code: `crates/analysis/src/progress.rs`. CLI: `token-autopsy progress …`.
 
 ## Acceptance spec
-A JSON file (`agentdoctor-acceptance/1`) that the user writes. Example:
+A JSON file (`token-autopsy-acceptance/1`) that the user writes. Example:
 
 ```json
 {
-  "schema": "agentdoctor-acceptance/1",
+  "schema": "token-autopsy-acceptance/1",
   "task_id": "fix-login",
   "baseline": "git:4af5597",
   "checks": [
@@ -27,8 +27,8 @@ A JSON file (`agentdoctor-acceptance/1`) that the user writes. Example:
 | Stream | Source | How |
 |---|---|---|
 | observed | the agent's own runs in a session | Each exec call carries `command_fp = salted hash(whitespace-normalized command)`. A check's `observe.command` is hashed with the same database salt and matched. Pass = the expected exit code if one is set, otherwise "the log did not mark an error". An expected exit code with none logged → **unknown** |
-| runner | `agentdoctor progress run SPEC --repo DIR --yes` | Commands are shown first and run only with `--yes`. There is no shell (argv), the environment is cleared except PATH/TEMP/HOME and similar (no API keys), stdin/out/err are null (output is not stored), and a timeout applies; a timeout counts as **unknown** |
-| manual | `agentdoctor progress mark SPEC CHECK pass|fail|unknown` | the user's own judgement |
+| runner | `token-autopsy progress run SPEC --repo DIR --yes` | Commands are shown first and run only with `--yes`. There is no shell (argv), the environment is cleared except PATH/TEMP/HOME and similar (no API keys), stdin/out/err are null (output is not stored), and a timeout applies; a timeout counts as **unknown** |
+| manual | `token-autopsy progress mark SPEC CHECK pass|fail|unknown` | the user's own judgement |
 
 ## Measures
 - **Bounds:** `lower = passed weight / total`, `upper = (passed + unknown) / total`. With no spec, no percentage is shown, and a stream with no results shows "no results".

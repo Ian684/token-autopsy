@@ -20,7 +20,7 @@
       "weight": 3
     }
   ],
-  "schema": "agentdoctor-acceptance/1",
+  "schema": "token-autopsy-acceptance/1",
   "source": "synthetic (crates/bench/src/scenarios.rs arena())",
   "task_id": "arena-demo"
 }

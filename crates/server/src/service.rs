@@ -4,13 +4,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use agentdoctor_air::{Provider, UsageTotals};
-use agentdoctor_analysis::diagnose::{self, Config as DiagConfig, DiagEvent, Finding};
-use agentdoctor_analysis::pricing::PriceTable;
-use agentdoctor_analysis::timeline::{self, TimedEvent, Timeline};
-use agentdoctor_store::{EventRow, Filter, Store};
 use serde::Serialize;
 use serde_json::{Value, json};
+use token_autopsy_air::{Provider, UsageTotals};
+use token_autopsy_analysis::diagnose::{self, Config as DiagConfig, DiagEvent, Finding};
+use token_autopsy_analysis::pricing::PriceTable;
+use token_autopsy_analysis::timeline::{self, TimedEvent, Timeline};
+use token_autopsy_store::{EventRow, Filter, Store};
 
 pub type R<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -127,7 +127,7 @@ pub fn one_line(s: &str, max: usize) -> String {
 
 /// Human view of the log record behind one event (display only, never stored).
 pub fn render_record(line: &str, event_id: &str) -> String {
-    use agentdoctor_adapters::fingerprint::result_text;
+    use token_autopsy_adapters::fingerprint::result_text;
     let Ok(rec) = serde_json::from_str::<Value>(line) else {
         return "(record could not be parsed)".into();
     };
@@ -264,11 +264,11 @@ pub fn explain(store: &Store, f: &Filter, id: &str) -> R<Explained> {
 pub fn load_spec(
     store: &Store,
     spec_id: &str,
-) -> R<agentdoctor_analysis::progress::AcceptanceSpec> {
+) -> R<token_autopsy_analysis::progress::AcceptanceSpec> {
     let body = store
         .spec_body(spec_id)?
         .ok_or_else(|| format!("no acceptance spec {spec_id} (see `progress spec list`)"))?;
-    Ok(agentdoctor_analysis::progress::AcceptanceSpec::parse(
+    Ok(token_autopsy_analysis::progress::AcceptanceSpec::parse(
         &body,
     )?)
 }
@@ -277,8 +277,8 @@ pub fn load_spec(
 /// runner and manual results, plus tokens-to-acceptance and R08 stalls for
 /// the observed curve.
 pub fn progress_report(store: &Store, spec_id: &str, session: Option<&str>) -> R<Value> {
-    use agentdoctor_adapters::fingerprint::norm_ws;
-    use agentdoctor_analysis::progress::{self as pg, CheckResult, Provenance, StallConfig};
+    use token_autopsy_adapters::fingerprint::norm_ws;
+    use token_autopsy_analysis::progress::{self as pg, CheckResult, Provenance, StallConfig};
     let spec = load_spec(store, spec_id)?;
     let stored = store.results(spec_id)?;
     let to_results = |prov: &str, p: Provenance| -> Vec<CheckResult> {
@@ -289,7 +289,7 @@ pub fn progress_report(store: &Store, spec_id: &str, session: Option<&str>) -> R
                 check_id: r.check_id.clone(),
                 passed: r.passed,
                 at: Some(r.at.clone()),
-                at_ms: agentdoctor_air::parse_rfc3339_ms(&r.at),
+                at_ms: token_autopsy_air::parse_rfc3339_ms(&r.at),
                 provenance: p,
                 evidence: format!("{prov}:{}", r.id),
             })
@@ -344,7 +344,7 @@ pub fn progress_report(store: &Store, spec_id: &str, session: Option<&str>) -> R
             .filter_map(|e| {
                 e.timestamp_utc
                     .as_deref()
-                    .and_then(agentdoctor_air::parse_rfc3339_ms)
+                    .and_then(token_autopsy_air::parse_rfc3339_ms)
             })
             .collect();
         let results = pg::observed_results(&spec, &fps, &evs);
@@ -355,7 +355,7 @@ pub fn progress_report(store: &Store, spec_id: &str, session: Option<&str>) -> R
             .filter_map(|u| {
                 u.timestamp_utc
                     .as_deref()
-                    .and_then(agentdoctor_air::parse_rfc3339_ms)
+                    .and_then(token_autopsy_air::parse_rfc3339_ms)
                     .map(|t| (t, u.total()))
             })
             .collect();
@@ -373,7 +373,7 @@ pub fn progress_report(store: &Store, spec_id: &str, session: Option<&str>) -> R
             "time": pg::time_view(
                 &s,
                 rows.iter()
-                    .filter_map(|e| e.timestamp_utc.as_deref().and_then(agentdoctor_air::parse_rfc3339_ms))
+                    .filter_map(|e| e.timestamp_utc.as_deref().and_then(token_autopsy_air::parse_rfc3339_ms))
                     .min(),
             ),
             "stalls": stalls,
@@ -416,13 +416,13 @@ pub fn capabilities() -> Value {
 pub fn wrapped(
     store: &Store,
     f: &Filter,
-    kind: agentdoctor_report::wrapped::PeriodKind,
+    kind: token_autopsy_report::wrapped::PeriodKind,
     anchor: Option<&str>,
     demo: bool,
     prices: &PriceTable,
     generator: String,
-) -> R<agentdoctor_report::wrapped::Wrapped> {
-    use agentdoctor_report::wrapped::{self as w, FindingLite};
+) -> R<token_autopsy_report::wrapped::Wrapped> {
+    use token_autopsy_report::wrapped::{self as w, FindingLite};
     let all = Filter {
         since: None,
         until: None,
@@ -474,7 +474,7 @@ pub fn build_report(
     redact: bool,
     prices: &PriceTable,
     generator: String,
-) -> R<agentdoctor_report::Report> {
+) -> R<token_autopsy_report::Report> {
     let filter_desc = format!(
         "agent={} session={} since={} until={}",
         f.provider.map_or("all", |p| p.as_str()),
@@ -490,7 +490,7 @@ pub fn build_report(
     if usages.is_empty() {
         return Err("no usage matches this filter; nothing to report".into());
     }
-    let cost = agentdoctor_analysis::pricing::summarize(prices, &usages);
+    let cost = token_autopsy_analysis::pricing::summarize(prices, &usages);
     let timelines = session_timelines(
         store,
         &Filter {
@@ -504,7 +504,7 @@ pub fn build_report(
     .map(|(p, s, t)| ((p, s), t))
     .collect();
     let d = store.import_diagnostics()?;
-    let r = agentdoctor_report::build(agentdoctor_report::Inputs {
+    let r = token_autopsy_report::build(token_autopsy_report::Inputs {
         generator,
         demo,
         redact,
@@ -528,12 +528,14 @@ pub fn build_report(
 
 /// Re-reads every folder the user authorized from the CLI (incremental),
 /// then applies the retention setting. Returns (files, failures, report, retention-deleted rows).
-pub fn rescan_authorized(store: &mut Store) -> R<(u64, u64, agentdoctor_store::ImportReport, u64)> {
-    let mut total = agentdoctor_store::ImportReport::default();
+pub fn rescan_authorized(
+    store: &mut Store,
+) -> R<(u64, u64, token_autopsy_store::ImportReport, u64)> {
+    let mut total = token_autopsy_store::ImportReport::default();
     let (mut files, mut failures) = (0, 0);
     for (prov, root) in store.authorized_roots()? {
         let provider = Provider::parse(&prov);
-        let Ok(list) = agentdoctor_store::discover(Path::new(&root)) else {
+        let Ok(list) = token_autopsy_store::discover(Path::new(&root)) else {
             failures += 1;
             continue;
         };
@@ -546,14 +548,14 @@ pub fn rescan_authorized(store: &mut Store) -> R<(u64, u64, agentdoctor_store::I
         }
     }
     let retained = store
-        .apply_retention(agentdoctor_store::purge::today_day())?
+        .apply_retention(token_autopsy_store::purge::today_day())?
         .map_or(0, |c| c.events + c.usage);
     Ok((files, failures, total, retained))
 }
 
 /// Primary category attribution for the filter (exploration, implementation,
 /// verification, recovery, suspected redundant, overhead, unknown).
-pub fn categories(store: &Store, f: &Filter) -> R<agentdoctor_analysis::category::Attribution> {
+pub fn categories(store: &Store, f: &Filter) -> R<token_autopsy_analysis::category::Attribution> {
     let usages = store.usage_rows(f)?;
     let ev_filter = Filter {
         since: None,
@@ -569,7 +571,7 @@ pub fn categories(store: &Store, f: &Filter) -> R<agentdoctor_analysis::category
         .iter()
         .flat_map(|x| x.redundant_event_ids.iter().map(String::as_str))
         .collect();
-    Ok(agentdoctor_analysis::category::attribute(
+    Ok(token_autopsy_analysis::category::attribute(
         &usages, &events, &redundant,
     ))
 }

@@ -14,10 +14,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use agentdoctor_air::{Usage, parse_rfc3339_ms};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use token_autopsy_air::{Usage, parse_rfc3339_ms};
 
 pub const RULE_VERSION: &str = "0.1";
 

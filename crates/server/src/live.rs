@@ -14,12 +14,12 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use agentdoctor_analysis::diagnose::Level;
-use agentdoctor_store::watch::Watcher;
-use agentdoctor_store::{Filter, Store};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use futures_util::stream::{self, Stream, StreamExt};
 use serde_json::{Value, json};
+use token_autopsy_analysis::diagnose::Level;
+use token_autopsy_store::watch::Watcher;
+use token_autopsy_store::{Filter, Store};
 use tokio::sync::broadcast;
 
 use crate::{AppState, service};
@@ -111,7 +111,7 @@ impl Live {
 }
 
 fn now_utc() -> String {
-    agentdoctor_experiment::now_rfc3339()
+    token_autopsy_experiment::now_rfc3339()
 }
 
 /// Starts the watcher. No-op when it already runs.

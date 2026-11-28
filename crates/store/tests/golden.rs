@@ -3,9 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use agentdoctor_air::Provider;
-use agentdoctor_store::{Filter, Store};
 use serde_json::Value;
+use token_autopsy_air::Provider;
+use token_autopsy_store::{Filter, Store};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -23,7 +23,7 @@ fn expected(name: &str) -> Value {
 }
 
 fn tmpdir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("agentdoctor-test-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("token-autopsy-test-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -117,7 +117,7 @@ fn per_session_and_global_sums_agree() {
         store.ingest_file(provider, &fixture(rel)).unwrap();
     }
     let global = store.usage_totals(&Filter::default()).unwrap();
-    let mut sum = agentdoctor_air::UsageTotals::default();
+    let mut sum = token_autopsy_air::UsageTotals::default();
     for s in store.sessions(&Filter::default()).unwrap() {
         sum.merge(&s.usage);
     }
@@ -219,7 +219,7 @@ fn oversized_line_is_skipped_and_following_lines_still_count() {
     let split = normal.iter().position(|&b| b == b'\n').unwrap() + 1;
     let mut data = normal[..split].to_vec();
     data.extend_from_slice(b"{\"type\":\"compacted\",\"payload\":{\"message\":\"");
-    data.resize(data.len() + agentdoctor_adapters::MAX_LINE_BYTES, b'x');
+    data.resize(data.len() + token_autopsy_adapters::MAX_LINE_BYTES, b'x');
     data.extend_from_slice(b"\"}}\n");
     data.extend_from_slice(&normal[split..]);
     std::fs::write(&target, &data).unwrap();
@@ -380,7 +380,7 @@ fn corrupt_archive_fails_cleanly() {
     let mut store = Store::open_in_memory().unwrap();
     assert!(store.ingest_file(Provider::Codex, &p).is_err());
     assert_eq!(store.usage_totals(&Filter::default()).unwrap().requests, 0);
-    let listed = agentdoctor_store::discover(&dir).unwrap();
+    let listed = token_autopsy_store::discover(&dir).unwrap();
     assert_eq!(listed.len(), 1, "discover lists .jsonl.zst");
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -423,7 +423,7 @@ fn private_content_is_not_stored() {
 
 #[test]
 fn watcher_imports_appended_lines_once() {
-    use agentdoctor_store::watch::Watcher;
+    use token_autopsy_store::watch::Watcher;
     for (provider, rel, name) in cases() {
         let dir = tmpdir(&format!("watch-{name}"));
         let target = dir.join("live.jsonl");
@@ -470,7 +470,7 @@ fn watcher_imports_appended_lines_once() {
 
 #[test]
 fn watcher_reports_truncation_as_reset() {
-    use agentdoctor_store::watch::Watcher;
+    use token_autopsy_store::watch::Watcher;
     let (provider, rel, _) = cases()[0];
     let dir = tmpdir("watch-reset");
     let target = dir.join("live.jsonl");
@@ -521,7 +521,7 @@ fn requests(store: &Store, p: Option<Provider>) -> u64 {
 
 #[test]
 fn purge_by_agent_previews_exactly_and_rescan_restores() {
-    use agentdoctor_store::purge::PurgeScope;
+    use token_autopsy_store::purge::PurgeScope;
     let (mut store, dir) = two_agents("purge-agent");
     let codex = requests(&store, Some(Provider::Codex));
     let claude = requests(&store, Some(Provider::ClaudeCode));
@@ -555,7 +555,7 @@ fn purge_by_agent_previews_exactly_and_rescan_restores() {
 
 #[test]
 fn purge_session_stays_deleted_and_stale_token_is_refused() {
-    use agentdoctor_store::purge::PurgeScope;
+    use token_autopsy_store::purge::PurgeScope;
     let (mut store, dir) = two_agents("purge-session");
     let sid = store
         .sessions(&Filter {
@@ -602,7 +602,7 @@ fn purge_session_stays_deleted_and_stale_token_is_refused() {
 
 #[test]
 fn purge_before_date_retention_and_everything() {
-    use agentdoctor_store::purge::{PurgeScope, day_string};
+    use token_autopsy_store::purge::{PurgeScope, day_string};
     let (mut store, dir) = two_agents("purge-before");
     // Nothing is older than 1970-01-02; everything is older than 2999-01-01.
     let early = PurgeScope {
@@ -708,7 +708,7 @@ fn usage_totals_sql_matches_rows() {
             session_id: Some(s.session_id.clone()),
             ..Default::default()
         };
-        let mut by_provider = agentdoctor_air::UsageTotals::default();
+        let mut by_provider = token_autopsy_air::UsageTotals::default();
         for u in store
             .usage_rows(&f)
             .unwrap()
@@ -735,7 +735,7 @@ fn usage_totals_sql_matches_rows() {
 
 #[test]
 fn projects_group_sessions_by_salted_cwd_and_filter_and_purge() {
-    use agentdoctor_store::purge::PurgeScope;
+    use token_autopsy_store::purge::PurgeScope;
     let mut store = Store::open_in_memory().unwrap();
     // waste.jsonl: every record has cwd "/work/repo" (one project).
     store
@@ -834,7 +834,7 @@ fn model_filter_restricts_usage_and_sessions() {
         .filter(|u| u.model.is_none())
         .count() as u64;
     assert_eq!(total + unmodelled, all.requests);
-    let mut sum = agentdoctor_air::UsageTotals::default();
+    let mut sum = token_autopsy_air::UsageTotals::default();
     for (m, n) in &models {
         let f = Filter {
             model: Some(m.clone()),

@@ -1,10 +1,10 @@
-//! Dependency license audit (AGENTS.md §8: "licenses"). `agentdoctor-bench
+//! Dependency license audit (AGENTS.md §8: "licenses"). `token-autopsy-bench
 //! --licenses` writes `docs/release/THIRD_PARTY_LICENSES.{json,md}` from
 //! `cargo metadata` and `pnpm licenses list --prod`; a test checks that the
 //! committed list covers every package in `Cargo.lock` and that every
 //! license expression is satisfiable with the allowlist below.
 
-/// Licenses compatible with distributing AgentDoctor under Apache-2.0.
+/// Licenses compatible with distributing Token Autopsy under Apache-2.0.
 /// MPL-2.0 is file-level copyleft: fine for unmodified dependencies.
 pub const ALLOWED: &[&str] = &[
     "MIT",

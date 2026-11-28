@@ -7,13 +7,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const STATE_FILE = join(here, ".server.json");
 
 function binary(): string {
-  if (process.env.AGENTDOCTOR_BIN) return process.env.AGENTDOCTOR_BIN;
-  const exe = process.platform === "win32" ? "agentdoctor.exe" : "agentdoctor";
+  if (process.env.TOKEN_AUTOPSY_BIN) return process.env.TOKEN_AUTOPSY_BIN;
+  const exe = process.platform === "win32" ? "token-autopsy.exe" : "token-autopsy";
   for (const profile of ["release", "debug"]) {
     const p = join(here, "..", "..", "..", "target", profile, exe);
     if (existsSync(p)) return p;
   }
-  throw new Error("agentdoctor binary not found; run `cargo build --release -p agentdoctor` first");
+  throw new Error("token-autopsy binary not found; run `cargo build --release -p token-autopsy` first");
 }
 
 /** Starts the demo dashboard on a free port and records its URL + token. */

@@ -15,7 +15,7 @@
     "window_events": 100,
     "window_ms": 1800000
   },
-  "data": "synthetic only (agentdoctor-bench scenarios, same author as the rules)",
+  "data": "synthetic only (token-autopsy-bench scenarios, same author as the rules)",
   "e2": [
     {
       "method": "state-aware, high confidence",
@@ -837,7 +837,7 @@
     }
   ],
   "experiment": "E2 detection + E5 ablation",
-  "reproduce": "cargo run -p agentdoctor-bench --release -- --write",
+  "reproduce": "cargo run -p token-autopsy-bench --release -- --write",
   "scenarios": [
     {
       "candidate": [],

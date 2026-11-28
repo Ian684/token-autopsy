@@ -1061,7 +1061,7 @@ pub struct E4Scenario {
     pub jsonl: String,
 }
 
-pub const E4_SPEC: &str = r#"{"schema":"agentdoctor-acceptance/1","task_id":"e4","checks":[
+pub const E4_SPEC: &str = r#"{"schema":"token-autopsy-acceptance/1","task_id":"e4","checks":[
  {"check_id":"build","description":"cargo build succeeds","weight":1,"required":true,"observe":{"command":"cargo build"}},
  {"check_id":"tests","description":"cargo test succeeds","weight":1,"required":true,"observe":{"command":"cargo test"}}]}"#;
 
@@ -1250,7 +1250,7 @@ pub fn e4() -> Vec<E4Scenario> {
 
 // ---------------- E6 replay: Arena demo traces ----------------
 
-pub const ARENA_SPEC: &str = r#"{"schema":"agentdoctor-acceptance/1","task_id":"arena-demo","baseline":"synthetic-baseline-0001","source":"synthetic (crates/bench/src/scenarios.rs arena())","checks":[
+pub const ARENA_SPEC: &str = r#"{"schema":"token-autopsy-acceptance/1","task_id":"arena-demo","baseline":"synthetic-baseline-0001","source":"synthetic (crates/bench/src/scenarios.rs arena())","checks":[
  {"check_id":"build","description":"cargo build succeeds","weight":1,"required":true,"observe":{"command":"cargo build"}},
  {"check_id":"tests","description":"cargo test succeeds","weight":3,"required":true,"observe":{"command":"cargo test"}}]}"#;
 
@@ -1259,7 +1259,7 @@ pub const ARENA_SPEC: &str = r#"{"schema":"agentdoctor-acceptance/1","task_id":"
 /// runs. The difference is written into the generator, so a replay of these
 /// traces checks the Arena machinery, never whether a strategy works.
 pub fn arena(repeats: u32, seed: u64) -> Vec<(&'static str, u32, String)> {
-    use agentdoctor_experiment::Rng;
+    use token_autopsy_experiment::Rng;
     let mut rng = Rng::new(seed);
     let mut out = Vec::new();
     for arm in ["A", "B"] {

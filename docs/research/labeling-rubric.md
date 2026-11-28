@@ -1,6 +1,6 @@
 # Labelling rubric for waste findings (rule version 0.1)
 
-Purpose: measure how often agentdoctor's findings on **real** sessions are actually waste (precision), so that results do not rest only on synthetic data written by the rules' author (AGENTS.md §9). A Traditional Chinese version is in [labeling-rubric.zh-TW.md](labeling-rubric.zh-TW.md). If the two differ, this English file is the reference.
+Purpose: measure how often token-autopsy's findings on **real** sessions are actually waste (precision), so that results do not rest only on synthetic data written by the rules' author (AGENTS.md §9). A Traditional Chinese version is in [labeling-rubric.zh-TW.md](labeling-rubric.zh-TW.md). If the two differ, this English file is the reference.
 
 ## 1. The question you answer
 For each finding, answer one question:
@@ -32,30 +32,30 @@ Rules for applying this:
 
 ## 3. Procedure
 1. Rescan into the database you will label (fingerprints are computed at import):
-   `agentdoctor scan --agent claude --allow` and `agentdoctor scan --agent codex --allow`.
+   `token-autopsy scan --agent claude --allow` and `token-autopsy scan --agent codex --allow`.
 2. Draw a **blind, stratified** sample. Strata are rule × confidence, and the same seed gives the same sample:
-   `agentdoctor diagnose --min-confidence low --sample 40 --seed 1 --blind`
+   `token-autopsy diagnose --min-confidence low --sample 40 --seed 1 --blind`
 3. For each finding, open the evidence, which shows the original log lines read live from your files and never stored:
-   `agentdoctor diagnose --explain ID --blind`
+   `token-autopsy diagnose --explain ID --blind`
    `[first]` is the first occurrence (assumed necessary), `[counted]` marks what the rule counts as redundant, and `[context]` is everything in between. User messages are not shown, only that one happened. If you need them, open the log file named in the output.
-4. Label: `agentdoctor diagnose --mark ID=accept|reject|ignore`. Labels stay in your local database.
+4. Label: `token-autopsy diagnose --mark ID=accept|reject|ignore`. Labels stay in your local database.
 5. Repeat steps 2–4 with the same seed until the sample is exhausted; the sample skips already-labelled findings. Aim for at least **10 judged (accept + reject) per stratum** you want to report. Fewer than that is reported as exploratory.
-6. Report: `agentdoctor diagnose --labels-report` (add `--json` for the raw numbers). It shows precision per rule × confidence with a Wilson 95% interval.
+6. Report: `token-autopsy diagnose --labels-report` (add `--json` for the raw numbers). It shows precision per rule × confidence with a Wilson 95% interval.
 
 Time budget: about 1–2 minutes per finding, so a 40-finding sample takes roughly an hour.
 
 ## 4. Second annotator (agreement)
 Finding IDs depend only on the rule, session and event contents, so two databases scanning the same logs produce the same IDs.
-1. The second person uses their own database: `agentdoctor --db second.db scan … --allow`, then the same `--sample … --seed 1 --blind`, `--explain`, `--mark`.
+1. The second person uses their own database: `token-autopsy --db second.db scan … --allow`, then the same `--sample … --seed 1 --blind`, `--explain`, `--mark`.
 2. They must not see the first person's labels.
-3. `agentdoctor diagnose --labels-report --compare-db second.db` reports raw agreement and Cohen's kappa over the findings both people labelled.
+3. `token-autopsy diagnose --labels-report --compare-db second.db` reports raw agreement and Cohen's kappa over the findings both people labelled.
 4. Report kappa next to precision. Disagreements are discussed *after* both have finished; the first person's labels are not changed to match.
 
 ## 5. What is and is not measured
 - Finding labels measure **precision**. **Recall** (missed waste) needs a separate pass over sessions that have **no** findings:
-  1. `agentdoctor diagnose --recall-sample N --seed S` draws a seeded sample of unreviewed sessions without findings.
+  1. `token-autopsy diagnose --recall-sample N --seed S` draws a seeded sample of unreviewed sessions without findings.
   2. Open each session in the Session Explorer or with `timeline --session ID`, and look for waste of any rule.
-  3. Record the result with `agentdoctor diagnose --review ID=none` or `--review ID=R01,R03`.
+  3. Record the result with `token-autopsy diagnose --review ID=none` or `--review ID=R01,R03`.
   4. `--labels-report` then shows the miss rate (sessions with missed waste ÷ reviewed sessions, Wilson 95% interval) and which rules were missed.
 
   The miss rate bounds recall but is not recall itself, because sessions with findings can also hide missed waste. Report it with the sample size.

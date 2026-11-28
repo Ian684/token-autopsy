@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://agentdoctor.invalid/schemas/air-v1.usage.schema.json",
+  "$id": "https://token-autopsy.invalid/schemas/air-v1.usage.schema.json",
   "title": "AIR v1 Usage",
   "description": "Token usage of one model request in mutually exclusive parts. null means UNKNOWN, never zero. reasoning_subset is a subset of output_total and must not be added to totals. input_total = input_uncached + input_cache_read + input_cache_write only when all three are non-null.",
   "type": "object",

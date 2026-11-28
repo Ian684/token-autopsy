@@ -2,11 +2,11 @@
 
 use std::collections::HashSet;
 
-use agentdoctor_air::Provider;
-use agentdoctor_analysis::diagnose::DiagEvent;
-use agentdoctor_analysis::graph::{self, BehaviorGraph, EdgeKind, NodeKind};
-use agentdoctor_bench::scenarios;
-use agentdoctor_store::{Filter, Store};
+use token_autopsy_air::Provider;
+use token_autopsy_analysis::diagnose::DiagEvent;
+use token_autopsy_analysis::graph::{self, BehaviorGraph, EdgeKind, NodeKind};
+use token_autopsy_bench::scenarios;
+use token_autopsy_store::{Filter, Store};
 
 fn session(name: &str) -> (Vec<DiagEvent>, BehaviorGraph) {
     let s = scenarios::all()
@@ -17,7 +17,7 @@ fn session(name: &str) -> (Vec<DiagEvent>, BehaviorGraph) {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let k = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!(
-        "agentdoctor-graph-{}-{k}-{name}",
+        "token-autopsy-graph-{}-{k}-{name}",
         std::process::id()
     ));
     std::fs::create_dir_all(&dir).unwrap();

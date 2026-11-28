@@ -832,7 +832,7 @@
       "version": "1.0.23"
     }
   ],
-  "schema": "agentdoctor-licenses/1",
+  "schema": "token-autopsy-licenses/1",
   "web_runtime": [
     {
       "license": "MIT",

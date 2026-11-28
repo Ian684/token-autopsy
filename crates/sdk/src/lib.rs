@@ -1,14 +1,14 @@
-//! AgentDoctor SDK (AGENTS.md §4: versioned JSON schemas, a Rust trait and
+//! Token Autopsy SDK (AGENTS.md §4: versioned JSON schemas, a Rust trait and
 //! an adapter example).
 //!
 //! Integrations work by **writing canonical AIR v1 JSONL**, which
-//! `agentdoctor scan --agent air --path DIR --allow` imports. AgentDoctor
+//! `token-autopsy scan --agent air --path DIR --allow` imports. Token Autopsy
 //! never loads third-party code: a converter runs on its own, and its output
 //! is plain data that the importer validates and scrubs (see
-//! `agentdoctor_adapters::air`).
+//! `token_autopsy_adapters::air`).
 //!
 //! ```no_run
-//! use agentdoctor_sdk::{AirWriter, Provider, usage};
+//! use token_autopsy_sdk::{AirWriter, Provider, usage};
 //! let mut w = AirWriter::new(std::io::stdout());
 //! let mut u = usage(Provider::Other, "session-1", "request-1");
 //! u.input_uncached = Some(120);
@@ -29,10 +29,10 @@
 
 use std::io::Write;
 
-pub use agentdoctor_air::{
+use serde_json::{Map, Value, json};
+pub use token_autopsy_air::{
     Event, EventType, Provenance, Provider, SCHEMA_VERSION, SourceMode, SourceRef, Usage,
 };
-use serde_json::{Map, Value, json};
 
 /// JSON Schema of an AIR v1 event (draft 2020-12).
 pub const EVENT_SCHEMA: &str = include_str!("../../../schemas/air-v1.event.schema.json");
@@ -188,22 +188,22 @@ pub fn convert<C: LogConverter, W: Write>(
     Ok((lines, w.written - before, failed))
 }
 
-/// What the AgentDoctor importer would make of an AIR JSONL text. It runs
+/// What the Token Autopsy importer would make of an AIR JSONL text. It runs
 /// the real importer in memory, without a database.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct CheckReport {
     pub events: usize,
     pub usage: usize,
     pub sessions_with_parent: usize,
-    pub diagnostics: agentdoctor_adapters::Diagnostics,
+    pub diagnostics: token_autopsy_adapters::Diagnostics,
     pub flagged: std::collections::BTreeMap<String, u64>,
 }
 
 pub fn check(text: &str) -> CheckReport {
-    let adapter = agentdoctor_adapters::air::AirAdapter;
-    let mut state = agentdoctor_adapters::AdapterState::default();
-    let mut out = agentdoctor_adapters::Output::default();
-    agentdoctor_adapters::parse_chunk(
+    let adapter = token_autopsy_adapters::air::AirAdapter;
+    let mut state = token_autopsy_adapters::AdapterState::default();
+    let mut out = token_autopsy_adapters::Output::default();
+    token_autopsy_adapters::parse_chunk(
         &adapter,
         text.as_bytes(),
         0,

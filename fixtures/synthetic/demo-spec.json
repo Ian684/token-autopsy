@@ -1,5 +1,5 @@
 {
-  "schema": "agentdoctor-acceptance/1",
+  "schema": "token-autopsy-acceptance/1",
   "task_id": "demo-fix-tests",
   "source": "synthetic demo spec (fixtures/synthetic/demo-spec.json)",
   "checks": [

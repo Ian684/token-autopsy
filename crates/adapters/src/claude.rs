@@ -6,8 +6,8 @@
 //! `input_tokens` is uncached input; cache read/creation are separate parts;
 //! `output_tokens_details.thinking_tokens` is a subset of `output_tokens`.
 
-use agentdoctor_air::{EventType, Provider, SourceMode, Usage};
 use serde_json::{Value, json};
+use token_autopsy_air::{EventType, Provider, SourceMode, Usage};
 
 use crate::{
     Adapter, AdapterState, EventSpec, Output, RecordCtx, SessionInfo, count_unknown, fingerprint,

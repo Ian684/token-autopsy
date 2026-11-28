@@ -5,10 +5,10 @@
 //! where `input` INCLUDES `cached_input` (as some providers report it) and
 //! an empty field means "not reported".
 //!
-//! Run: `cargo run -p agentdoctor-sdk --example toy_adapter -- toy.log > out/toy.air.jsonl`
-//! then `agentdoctor scan --agent air --path out --allow`.
+//! Run: `cargo run -p token-autopsy-sdk --example toy_adapter -- toy.log > out/toy.air.jsonl`
+//! then `token-autopsy scan --agent air --path out --allow`.
 
-use agentdoctor_sdk::{
+use token_autopsy_sdk::{
     AirRecord, AirWriter, EventType, LogConverter, Provider, convert, event, usage,
 };
 

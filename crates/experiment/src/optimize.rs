@@ -16,13 +16,13 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use agentdoctor_analysis::diagnose::Finding;
-use agentdoctor_analysis::prompt::{self, estimate_tokens};
-use agentdoctor_store::Store;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use token_autopsy_analysis::diagnose::Finding;
+use token_autopsy_analysis::prompt::{self, estimate_tokens};
+use token_autopsy_store::Store;
 
-pub const HEADING: &str = "## Efficiency (proposed by AgentDoctor)";
+pub const HEADING: &str = "## Efficiency (proposed by Token Autopsy)";
 
 /// Words that mark a line as protected: it may never be removed.
 const PROTECTED: &[&str] = &[
@@ -79,7 +79,7 @@ pub fn is_protected(line: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum PatchOp {
-    /// Append lines under the AgentDoctor heading (created if missing).
+    /// Append lines under the Token Autopsy heading (created if missing).
     Append { lines: Vec<String> },
     /// Remove one line (1-based) whose text must still be exactly `text`.
     RemoveLine { line: usize, text: String },
@@ -262,12 +262,12 @@ pub fn candidates(
                     "{} {} finding(s) in the analysed sessions ({} high confidence)",
                     fs.len(),
                     t.rule,
-                    fs.iter().filter(|f| f.confidence_level == agentdoctor_analysis::diagnose::Level::High).count()
+                    fs.iter().filter(|f| f.confidence_level == token_autopsy_analysis::diagnose::Level::High).count()
                 ),
                 rule_ids: vec![t.rule.into()],
                 finding_ids: fs.iter().map(|f| f.finding_id.clone()).collect(),
                 must_not_change: MUST_NOT_CHANGE.iter().map(|s| (*s).to_owned()).collect(),
-                rollback: "apply writes a copy (or keeps FILE.agentdoctor-orig for --in-place); `optimize rollback` restores the original after checking nothing else changed".into(),
+                rollback: "apply writes a copy (or keeps FILE.token-autopsy-orig for --in-place); `optimize rollback` restores the original after checking nothing else changed".into(),
                 hypothesis: format!("{} (to be tested with an Arena experiment)", t.hypothesis),
                 estimated_affected_tokens: affected,
                 instruction_token_delta: added as i64,
@@ -308,7 +308,7 @@ pub fn candidates(
                 rule_ids: vec!["R07".into()],
                 finding_ids: vec![],
                 must_not_change: MUST_NOT_CHANGE.iter().map(|s| (*s).to_owned()).collect(),
-                rollback: "apply writes a copy (or keeps FILE.agentdoctor-orig for --in-place); `optimize rollback` restores the original".into(),
+                rollback: "apply writes a copy (or keeps FILE.token-autopsy-orig for --in-place); `optimize rollback` restores the original".into(),
                 hypothesis: "a shorter instruction file with the same rules (an exact duplicate carries no extra rule)".into(),
                 estimated_affected_tokens: 0,
                 instruction_token_delta: -(saved as i64),
@@ -406,7 +406,7 @@ fn apply_unchecked(text: &str, ops: &[PatchOp]) -> Result<String, String> {
             out.push(String::new());
             out.push(HEADING.to_owned());
         }
-        // Insert at the end of the AgentDoctor section.
+        // Insert at the end of the Token Autopsy section.
         let start = out.iter().position(|l| l == HEADING).expect("present");
         let end = out[start + 1..]
             .iter()

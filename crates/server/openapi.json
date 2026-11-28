@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "AgentDoctor local API",
+    "title": "Token Autopsy local API",
     "version": "1",
-    "description": "Loopback-only API of the AgentDoctor Web Studio. Every call needs `Authorization: Bearer <token>` (printed by `agentdoctor dashboard`, new on every start). Host must be the loopback address; a foreign Origin is refused; no CORS. GET never has side effects. Unknown values are reported as unknown, never 0. Every response says whether it is DEMO or local data."
+    "description": "Loopback-only API of the Token Autopsy Web Studio. Every call needs `Authorization: Bearer <token>` (printed by `token-autopsy dashboard`, new on every start). Host must be the loopback address; a foreign Origin is refused; no CORS. GET never has side effects. Unknown values are reported as unknown, never 0. Every response says whether it is DEMO or local data."
   },
   "servers": [
     {
@@ -268,7 +268,7 @@
     },
     "/tasks": {
       "get": {
-        "summary": "User-defined tasks (linked with `agentdoctor task link`) and their sessions",
+        "summary": "User-defined tasks (linked with `token-autopsy task link`) and their sessions",
         "tags": [
           "data"
         ],

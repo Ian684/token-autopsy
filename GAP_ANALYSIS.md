@@ -125,7 +125,7 @@ Status key:
 
 ## 3. Re-prioritized remaining work (sequential, single Agent)
 
-1. **P7-06** Manual live import: an `agentdoctor-runs/1` file that lists runs the user did by hand, each pointing at the agent's own session log. The logs are ingested and measured by the same pipeline. `benchmark import` stores them with runner `live-manual`.
+1. **P7-06** Manual live import: an `token-autopsy-runs/1` file that lists runs the user did by hand, each pointing at the agent's own session log. The logs are ingested and measured by the same pipeline. `benchmark import` stores them with runner `live-manual`.
 2. **P7-07** Arena page: plan preview of stored manifests, plus starting a replay or import from the UI, limited to manifests registered from the CLI. The API never takes paths.
 3. **Phase 8**: StrategyPatch (rule-based, from findings), constrained candidate search over replay, Pareto front, preview/apply/rollback on a copy, and the Optimization Lab page.
 4. **Phase 9**:

@@ -2,14 +2,14 @@
 //! ~30k events must import and answer warm queries far inside generous
 //! limits on any CI machine (debug build). The limits catch
 //! order-of-magnitude regressions such as an accidental O(n²) path; real
-//! numbers are measured by `agentdoctor-bench --perf` (E8).
+//! numbers are measured by `token-autopsy-bench --perf` (E8).
 
 #[test]
 fn thirty_thousand_events_import_and_query_quickly() {
-    let dir = std::env::temp_dir().join(format!("agentdoctor-perf-gate-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("token-autopsy-perf-gate-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let r = agentdoctor_bench::perf::run(&dir, 20_000, 5).unwrap();
+    let r = token_autopsy_bench::perf::run(&dir, 20_000, 5).unwrap();
     assert!(r.events >= 25_000, "{} events", r.events);
     assert!(
         r.import_seconds < 60.0,

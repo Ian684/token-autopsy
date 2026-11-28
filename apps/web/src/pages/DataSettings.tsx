@@ -6,7 +6,7 @@ import { fmtInt } from "../format";
 type Kind = "agent" | "session" | "before" | "all" | "everything";
 
 /** Retention, purge (preview → delete exactly that) and rebuild. Only
- * AgentDoctor's own rows change; log files are never touched. */
+ * Token Autopsy's own rows change; log files are never touched. */
 export function DataSettings() {
   const { api, t, locale, data } = useApp();
   const s = useAsync(() => api.settings(), []);

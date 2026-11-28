@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-// E2E runs against the real binary (`agentdoctor dashboard --demo`), started in
+// E2E runs against the real binary (`token-autopsy dashboard --demo`), started in
 // e2e/global-setup.ts. Locally it drives the system Edge (no browser download);
 // in CI it uses Playwright's Chromium (`playwright install chromium`).
 const channel = process.env.PW_CHANNEL ?? (process.platform === "win32" && !process.env.CI ? "msedge" : undefined);

@@ -1,5 +1,5 @@
 [package]
-name = "agentdoctor-experiment"
+name = "token-autopsy-experiment"
 description = "Agent Arena: experiment manifests, replay runner and comparisons (AGENTS.md §6.5)."
 version.workspace = true
 edition.workspace = true
@@ -7,10 +7,10 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-agentdoctor-air.workspace = true
-agentdoctor-adapters.workspace = true
-agentdoctor-store.workspace = true
-agentdoctor-analysis.workspace = true
+token-autopsy-air.workspace = true
+token-autopsy-adapters.workspace = true
+token-autopsy-store.workspace = true
+token-autopsy-analysis.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

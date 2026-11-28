@@ -1,14 +1,14 @@
-//! `agentdoctor optimize …`: rule-based StrategyPatch candidates for an
+//! `token-autopsy optimize …`: rule-based StrategyPatch candidates for an
 //! instruction file, with preview / apply / rollback (AGENTS.md §6.5–6.6).
 //! Nothing is applied without an explicit `apply`; the original is never
 //! overwritten without a backup.
 
 use std::path::{Path, PathBuf};
 
-use agentdoctor_experiment::optimize::{self, StrategyPatch, candidates, search};
-use agentdoctor_store::Filter;
 use clap::Subcommand;
 use serde_json::json;
+use token_autopsy_experiment::optimize::{self, StrategyPatch, candidates, search};
+use token_autopsy_store::Filter;
 
 use crate::R;
 
@@ -32,7 +32,7 @@ pub enum OptCmd {
         json: bool,
     },
     /// Apply one or more patches (by ID from `plan`). Writes to --out, or with
-    /// --in-place keeps FILE.agentdoctor-orig for rollback.
+    /// --in-place keeps FILE.token-autopsy-orig for rollback.
     Apply {
         #[arg(long)]
         file: PathBuf,
@@ -47,7 +47,7 @@ pub enum OptCmd {
         #[arg(long)]
         demo: bool,
     },
-    /// Restore FILE from FILE.agentdoctor-orig, only if FILE is unchanged since apply.
+    /// Restore FILE from FILE.token-autopsy-orig, only if FILE is unchanged since apply.
     Rollback {
         #[arg(long)]
         file: PathBuf,
@@ -102,7 +102,7 @@ fn plan_for(
         session_id: session.map(str::to_owned),
         ..Default::default()
     };
-    let (findings, bytes) = agentdoctor_server::service::run_diagnosis(&store, &f)?;
+    let (findings, bytes) = token_autopsy_server::service::run_diagnosis(&store, &f)?;
     Ok((text.clone(), candidates(&text, &findings, &bytes)))
 }
 
@@ -125,13 +125,13 @@ fn pick(text: &str, cands: &[StrategyPatch], ids: &[String]) -> R<StrategyPatch>
 
 fn backup_path(file: &Path) -> PathBuf {
     let mut s = file.as_os_str().to_owned();
-    s.push(".agentdoctor-orig");
+    s.push(".token-autopsy-orig");
     PathBuf::from(s)
 }
 
 fn applied_marker(file: &Path) -> PathBuf {
     let mut s = file.as_os_str().to_owned();
-    s.push(".agentdoctor-applied");
+    s.push(".token-autopsy-applied");
     PathBuf::from(s)
 }
 
@@ -285,7 +285,7 @@ pub fn opt_cmd(db: &Option<PathBuf>, cmd: OptCmd) -> R<()> {
             let p = pick(&text, &cands, &patches)?;
             let new = optimize::apply(&text, &p)?;
             let spec_text = read_file(&spec)?;
-            let s = agentdoctor_analysis::progress::AcceptanceSpec::parse(&spec_text)?;
+            let s = token_autopsy_analysis::progress::AcceptanceSpec::parse(&spec_text)?;
             if out_dir.exists() {
                 return Err(format!("{} already exists", out_dir.display()).into());
             }
@@ -302,7 +302,7 @@ pub fn opt_cmd(db: &Option<PathBuf>, cmd: OptCmd) -> R<()> {
                 serde_json::to_string_pretty(&p)?,
             )?;
             let manifest = json!({
-                "schema": "agentdoctor-experiment/1",
+                "schema": "token-autopsy-experiment/1",
                 "experiment_id": format!("opt-{}", p.patch_id),
                 "hypothesis": p.hypothesis,
                 "task": {"task_id": s.task_id, "baseline": baseline, "acceptance": "spec.json"},
@@ -320,9 +320,9 @@ pub fn opt_cmd(db: &Option<PathBuf>, cmd: OptCmd) -> R<()> {
             });
             let mp = out_dir.join("manifest.json");
             std::fs::write(&mp, serde_json::to_string_pretty(&manifest)?)?;
-            agentdoctor_experiment::load(&mp)?; // validates the folder as written
+            token_autopsy_experiment::load(&mp)?; // validates the folder as written
             println!(
-                "wrote {}:\n  manifest.json, spec.json, patch.json, baseline-{name}, candidate-{name}\nNext: edit agent.name, run `agentdoctor benchmark register {}`, then run each planned run by hand (order from `benchmark plan`) and import the sessions with `benchmark import`.",
+                "wrote {}:\n  manifest.json, spec.json, patch.json, baseline-{name}, candidate-{name}\nNext: edit agent.name, run `token-autopsy benchmark register {}`, then run each planned run by hand (order from `benchmark plan`) and import the sessions with `benchmark import`.",
                 out_dir.display(),
                 mp.display()
             );

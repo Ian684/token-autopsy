@@ -14,7 +14,7 @@ echo "==> clippy"; cargo clippy --workspace --all-targets -- -D warnings
 echo "==> test";   cargo test --workspace
 if [ "$web" = 1 ] && [ "${SKIP_E2E:-0}" != 1 ]; then
   echo "==> e2e"
-  cargo build --release -p agentdoctor
+  cargo build --release -p token-autopsy
   (cd apps/web && pnpm e2e)
 fi
 echo "All checks passed."

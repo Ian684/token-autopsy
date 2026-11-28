@@ -4,13 +4,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use agentdoctor_air::Provider;
-use agentdoctor_analysis::pricing::PriceTable;
-use agentdoctor_experiment::compare::Verdict;
-use agentdoctor_experiment::record::{compare_refs, load_batch, run_and_record};
-use agentdoctor_experiment::replay::Status;
-use agentdoctor_experiment::{load, schedule};
-use agentdoctor_store::{Filter, Store};
+use token_autopsy_air::Provider;
+use token_autopsy_analysis::pricing::PriceTable;
+use token_autopsy_experiment::compare::Verdict;
+use token_autopsy_experiment::record::{compare_refs, load_batch, run_and_record};
+use token_autopsy_experiment::replay::Status;
+use token_autopsy_experiment::{load, schedule};
+use token_autopsy_store::{Filter, Store};
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic/arena")
@@ -18,7 +18,8 @@ fn fixture() -> PathBuf {
 
 /// Copies the fixture into a fresh temp folder that tests may modify.
 fn copy_fixture(tag: &str) -> PathBuf {
-    let dst = std::env::temp_dir().join(format!("agentdoctor-arena-{tag}-{}", std::process::id()));
+    let dst =
+        std::env::temp_dir().join(format!("token-autopsy-arena-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dst);
     std::fs::create_dir_all(dst.join("traces")).unwrap();
     for e in std::fs::read_dir(fixture()).unwrap() {
@@ -34,7 +35,7 @@ fn copy_fixture(tag: &str) -> PathBuf {
     dst
 }
 
-fn count(runs: &[agentdoctor_experiment::replay::RunResult], arm: &str, st: Status) -> usize {
+fn count(runs: &[token_autopsy_experiment::replay::RunResult], arm: &str, st: Status) -> usize {
     runs.iter()
         .filter(|r| r.arm_id == arm && r.status == st)
         .count()

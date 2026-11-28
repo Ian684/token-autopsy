@@ -1,6 +1,6 @@
 # Optimizer (AGENTS.md §6.5 StrategyPatch, §6.6)
 
-Code: `crates/experiment/src/optimize.rs`. CLI: `agentdoctor optimize …`, `agentdoctor benchmark pareto`. Web: Optimization Lab.
+Code: `crates/experiment/src/optimize.rs`. CLI: `token-autopsy optimize …`, `token-autopsy benchmark pareto`. Web: Optimization Lab.
 
 ## Candidates come from local rules only
 
@@ -17,7 +17,7 @@ No model and no API are involved. Each waste rule that fired in the analysed ses
 | R08 | `verify_in_small_steps` | run the relevant acceptance check after each step |
 | R07 | `remove_exact_duplicates` | remove exact duplicate lines (from the Prompt Doctor audit) |
 
-A template is skipped when the file already contains the same instruction. Appended lines go under one heading: `## Efficiency (proposed by AgentDoctor)`.
+A template is skipped when the file already contains the same instruction. Appended lines go under one heading: `## Efficiency (proposed by Token Autopsy)`.
 
 ## StrategyPatch
 
@@ -52,7 +52,7 @@ Every patch records:
 
 - `optimize plan` is a dry run and changes nothing.
 - `optimize apply --out COPY` writes a new file and leaves the original untouched.
-- `optimize apply --in-place` keeps `FILE.agentdoctor-orig` plus a marker holding the hash of the applied text.
+- `optimize apply --in-place` keeps `FILE.token-autopsy-orig` plus a marker holding the hash of the applied text.
 - `optimize rollback` restores the original **only if the file still has that hash**, so it never overwrites edits made after the apply.
 - The Web page only previews; it never writes files.
 

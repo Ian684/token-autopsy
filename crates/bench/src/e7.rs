@@ -15,10 +15,10 @@
 
 use std::path::Path;
 
-use agentdoctor_air::Provider;
-use agentdoctor_analysis::diagnose::{Config, DiagEvent, diagnose_session};
-use agentdoctor_store::{Filter, Store};
 use serde::Serialize;
+use token_autopsy_air::Provider;
+use token_autopsy_analysis::diagnose::{Config, DiagEvent, diagnose_session};
+use token_autopsy_store::{Filter, Store};
 
 pub const PERTURBATIONS: [&str; 9] = [
     "clean",
@@ -81,7 +81,7 @@ pub fn perturb(text: &str, kind: &str) -> String {
                 .collect(),
         ),
         "oversized_line" => {
-            let big = format!("{{\"type\":\"x\",\"pad\":\"{}\"}}", "a".repeat(agentdoctor_adapters::MAX_LINE_BYTES + 16));
+            let big = format!("{{\"type\":\"x\",\"pad\":\"{}\"}}", "a".repeat(token_autopsy_adapters::MAX_LINE_BYTES + 16));
             let mut v: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
             v.insert(v.len() / 2, big);
             join(v)

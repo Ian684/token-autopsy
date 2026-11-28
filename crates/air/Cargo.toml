@@ -1,5 +1,5 @@
 [package]
-name = "agentdoctor-air"
+name = "token-autopsy-air"
 description = "Agent Intermediate Representation (AIR v1): canonical observed events and token usage."
 version.workspace = true
 edition.workspace = true

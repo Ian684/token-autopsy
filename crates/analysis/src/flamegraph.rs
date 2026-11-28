@@ -263,7 +263,7 @@ pub fn render_text(tree: &Frame, metric: Metric, rec: &Reconciliation) -> String
 mod tests {
     use super::*;
     use crate::{build_tree, reconcile};
-    use agentdoctor_air::{Provider, SourceMode, SourceRef, Usage};
+    use token_autopsy_air::{Provider, SourceMode, SourceRef, Usage};
 
     fn u(key: &str, model: &str, out: Option<u64>) -> Usage {
         Usage {

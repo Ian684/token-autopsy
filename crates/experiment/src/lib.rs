@@ -46,11 +46,11 @@ pub fn now_rfc3339() -> String {
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
-use agentdoctor_analysis::progress::AcceptanceSpec;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use token_autopsy_analysis::progress::AcceptanceSpec;
 
-pub const SCHEMA: &str = "agentdoctor-experiment/1";
+pub const SCHEMA: &str = "token-autopsy-experiment/1";
 const MAX_MANIFEST: u64 = 1024 * 1024;
 const MAX_TRACE: u64 = 256 * 1024 * 1024;
 
@@ -519,7 +519,7 @@ mod tests {
 
     pub(crate) fn manifest_json(repeats: u32) -> String {
         format!(
-            r#"{{"schema":"agentdoctor-experiment/1","experiment_id":"t","task":{{"task_id":"x","baseline":"abc","acceptance":"spec.json"}},
+            r#"{{"schema":"token-autopsy-experiment/1","experiment_id":"t","task":{{"task_id":"x","baseline":"abc","acceptance":"spec.json"}},
             "agent":{{"name":"claude-code"}},"arms":[{{"arm_id":"A","role":"baseline","strategy":"orig"}},{{"arm_id":"B","role":"candidate","strategy":"new"}}],
             "repeats":{repeats},"seed":3}}"#
         )

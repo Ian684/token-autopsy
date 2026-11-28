@@ -41,7 +41,7 @@ export function Health() {
               <section className="card">
                 <h2>{t("versions")}</h2>
                 <p className="small mono">
-                  agentdoctor {c.version} · AIR {c.air_schema} · DB schema v{c.db_schema_version} · rules {c.rule_version} ·{" "}
+                  token-autopsy {c.version} · AIR {c.air_schema} · DB schema v{c.db_schema_version} · rules {c.rule_version} ·{" "}
                   {Object.entries(c.adapters).map(([k, v]) => `${k} ${v}`).join(" · ")}
                 </p>
                 <p className="small"><b>{t("network")}:</b> {c.network}</p>

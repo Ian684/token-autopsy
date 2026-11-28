@@ -1,12 +1,12 @@
 //! Regression gate on the synthetic set (AGENTS.md §9 initial thresholds).
 //! Synthetic-only: this guards behaviour, it does not prove real-world accuracy.
 
-use agentdoctor_analysis::diagnose::Config;
-use agentdoctor_bench::{Mode, run_all, scenarios, score, unknown_violations};
+use token_autopsy_analysis::diagnose::Config;
+use token_autopsy_bench::{Mode, run_all, scenarios, score, unknown_violations};
 
 #[test]
 fn e4_acceptance_evidence_matches_truth() {
-    let rows = agentdoctor_bench::run_e4();
+    let rows = token_autopsy_bench::run_e4();
     assert!(rows.len() >= 8);
     for r in &rows {
         assert_eq!(r.acceptance_final, r.truth_final, "{}", r.scenario);
@@ -17,8 +17,8 @@ fn e4_acceptance_evidence_matches_truth() {
             r.scenario
         );
     }
-    let acc = agentdoctor_bench::score_e4(&rows, true);
-    let proxy = agentdoctor_bench::score_e4(&rows, false);
+    let acc = token_autopsy_bench::score_e4(&rows, true);
+    let proxy = token_autopsy_bench::score_e4(&rows, false);
     assert_eq!(acc.invented_values, 0);
     assert_eq!(acc.false_done, 0);
     assert!(

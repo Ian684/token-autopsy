@@ -11,12 +11,12 @@ use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use agentdoctor_adapters::{
-    AdapterState, Diagnostics, MAX_LINE_BYTES, Output, adapter_for, hex_digest, parse_chunk,
-};
-use agentdoctor_air::{Provider, SourceMode, SourceRef, Usage, UsageTotals};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
+use token_autopsy_adapters::{
+    AdapterState, Diagnostics, MAX_LINE_BYTES, Output, adapter_for, hex_digest, parse_chunk,
+};
+use token_autopsy_air::{Provider, SourceMode, SourceRef, Usage, UsageTotals};
 
 pub mod purge;
 pub mod watch;
@@ -348,8 +348,8 @@ fn totals_from_row(r: &rusqlite::Row, at: usize) -> rusqlite::Result<UsageTotals
     let n = |i: usize| -> rusqlite::Result<u64> {
         Ok(r.get::<_, Option<i64>>(at + i)?.unwrap_or(0).max(0) as u64)
     };
-    let t = |i: usize| -> rusqlite::Result<agentdoctor_air::Tally> {
-        Ok(agentdoctor_air::Tally {
+    let t = |i: usize| -> rusqlite::Result<token_autopsy_air::Tally> {
+        Ok(token_autopsy_air::Tally {
             known: n(i)?,
             unknown_count: n(i + 1)?,
         })
@@ -407,7 +407,7 @@ impl Store {
     /// Salted fingerprint with this database's salt (for matching user-given
     /// commands against stored fingerprints; the salt itself never leaves).
     pub fn fingerprint(&self, kind: &str, parts: &[&str]) -> String {
-        agentdoctor_adapters::fingerprint::fp(&self.salt, kind, parts)
+        token_autopsy_adapters::fingerprint::fp(&self.salt, kind, parts)
     }
 
     // ---- acceptance specs ----

@@ -12,12 +12,12 @@ pub mod wrapped;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use agentdoctor_air::{Tally, Usage, UsageTotals};
-use agentdoctor_analysis::flamegraph::{escape, group, render_svg};
-use agentdoctor_analysis::pricing::CostSummary;
-use agentdoctor_analysis::timeline::Timeline;
-use agentdoctor_analysis::{Metric, Reconciliation, build_tree, reconcile};
 use serde::Serialize;
+use token_autopsy_air::{Tally, Usage, UsageTotals};
+use token_autopsy_analysis::flamegraph::{escape, group, render_svg};
+use token_autopsy_analysis::pricing::CostSummary;
+use token_autopsy_analysis::timeline::Timeline;
+use token_autopsy_analysis::{Metric, Reconciliation, build_tree, reconcile};
 
 /// Replaces identifiers with report-local pseudonyms (first-seen order).
 pub fn pseudonymize(usages: &[Usage]) -> (Vec<Usage>, BTreeMap<String, String>) {
@@ -64,7 +64,7 @@ pub fn pseudonymize(usages: &[Usage]) -> (Vec<Usage>, BTreeMap<String, String>) 
             turn_id,
             agent_id,
             request_key: format!("request-{}", i + 1),
-            source_ref: agentdoctor_air::SourceRef {
+            source_ref: token_autopsy_air::SourceRef {
                 source_id: "redacted".into(),
                 record_offset: None,
                 record_id: None,
@@ -184,7 +184,7 @@ pub fn build(inp: Inputs) -> Report {
     sessions.sort_by(|a, b| a.session.cmp(&b.session));
 
     Report {
-        schema: "agentdoctor-report/1",
+        schema: "token-autopsy-report/1",
         generator: inp.generator,
         data: if inp.demo { "DEMO".into() } else { "local".into() },
         redacted: inp.redact,
@@ -456,7 +456,7 @@ Conservation check: <b>{}</b> (tree {} = direct sum {}); {} requests with unknow
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agentdoctor_air::{Provider, SourceMode, SourceRef};
+    use token_autopsy_air::{Provider, SourceMode, SourceRef};
 
     fn u(sid: &str, turn: Option<&str>, key: &str, ts: &str, model: &str) -> Usage {
         Usage {
@@ -517,7 +517,7 @@ mod tests {
     fn redacted_report_contains_no_real_identifiers_and_no_script() {
         let us = sample();
         let r = build(Inputs {
-            generator: "agentdoctor test".into(),
+            generator: "token-autopsy test".into(),
             demo: false,
             redact: true,
             filter: "all".into(),

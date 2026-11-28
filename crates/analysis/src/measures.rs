@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use agentdoctor_air::Usage;
+use token_autopsy_air::Usage;
 
 use crate::pricing::PriceTable;
 
@@ -27,7 +27,7 @@ pub fn active_ms(usages: &[Usage], cap_ms: i64) -> HashMap<String, u64> {
         if let Some(t) = u
             .timestamp_utc
             .as_deref()
-            .and_then(agentdoctor_air::parse_rfc3339_ms)
+            .and_then(token_autopsy_air::parse_rfc3339_ms)
         {
             by.entry((u.provider.as_str(), u.session_id.as_str()))
                 .or_default()
@@ -48,7 +48,7 @@ pub fn active_ms(usages: &[Usage], cap_ms: i64) -> HashMap<String, u64> {
 mod tests {
     use super::*;
     use crate::{build_tree_by, reconcile_by};
-    use agentdoctor_air::{Provider, SourceMode, SourceRef};
+    use token_autopsy_air::{Provider, SourceMode, SourceRef};
 
     fn u(key: &str, sid: &str, ts: Option<&str>) -> Usage {
         Usage {

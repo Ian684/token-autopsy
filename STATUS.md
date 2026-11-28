@@ -46,13 +46,13 @@ Open, needing the user:
 - Retention runs after scan, rescan and watch polls. The Settings & Data Health page has a data management section.
 
 ## Update 2026-11-28 (fifteenth round): G-13 Wrapped, CSV, PNG card
-- `agentdoctor wrapped --period week|month|all` (text/json/svg/png), `report --format csv` (formula-safe), `GET /api/v1/wrapped` and `GET /api/v1/reports` (always redacted).
+- `token-autopsy wrapped --period week|month|all` (text/json/svg/png), `report --format csv` (formula-safe), `GET /api/v1/wrapped` and `GET /api/v1/reports` (always redacted).
 - PNG card from a shared layout with a built-in pixel font and deflate encoder (~50 KB, no image dependency; ADR-0022).
 - Reports & Wrapped page: period picker, localized summary, card preview, PNG/SVG/JSON and HTML/JSON/CSV downloads, CSV preview.
 - Cross-checks: wrapped totals = `/usage` and `demo`; findings = `diagnose`; CSV rows sum to the usage total; the browser decodes the PNG at 1200×630.
 
 ## Update 2026-11-28 (fourteenth round): G-04 watch + Live Monitor
-- `agentdoctor watch` polls the folders already allowed with `scan`; only changed files go to the incremental import (ADR-0021). `dashboard --watch` starts it inside the server.
+- `token-autopsy watch` polls the folders already allowed with `scan`; only changed files go to the incremental import (ADR-0021). `dashboard --watch` starts it inside the server.
 - `GET /api/v1/stream` (SSE, bearer token, event ids, `Last-Event-ID` resume, `reset` on gaps) and `GET/POST /api/v1/watch` (off by default, refused on demo data).
 - Live Monitor page: start/pause, connection state, sessions with new activity (active/idle), per-poll log with truncation/corrupt/failed/vanished counts, waste hints linked to the Waste Inspector. en + zh-TW.
 - Tests: store watcher (append, no re-read, removal, truncation), CLI watch, API stream end-to-end, demo refusal, E2E page + 375px.
@@ -60,7 +60,7 @@ Open, needing the user:
 ## Update 2026-11-28 (thirteenth round): spec v1.1 migration, manual live import, Optimizer
 - **AGENTS.md v1.1** installed (single Agent, no extra AI API). GAP_ANALYSIS.md lists every requirement as done / partial / todo / adjusted; ADR-0020 records the compatible adjustments. Nothing was rebuilt.
 - **G-12:** a test gate shows the product has no HTTP client or LLM crate, and `doctor` reports `network: none` and `ai_api: none`.
-- **P7-06 manual live import** (`benchmark register` / `benchmark import`, `agentdoctor-runs/1`, DB migration 8). It measures the user's own scanned sessions with the replay pipeline.
+- **P7-06 manual live import** (`benchmark register` / `benchmark import`, `token-autopsy-runs/1`, DB migration 8). It measures the user's own scanned sessions with the replay pipeline.
   - Planned runs that were not imported stay in the denominator.
   - The gate counts as pre-registered only if the manifest was registered before the first run.
   - A blocked (non-interleaved) run order is reported.
@@ -71,10 +71,10 @@ Open, needing the user:
   - `optimize plan/apply/rollback/experiment`, `benchmark pareto`, and the Optimization Lab page.
 - Context: Codex was building another project (E:\Codex\ConfigWitness) on the same E: disk, which slowed builds a lot. It never touched this repo (checked).
 ## Update 2026-11-28 (twelfth round): Phase 7 Agent Arena (replay)
-- New crate `agentdoctor-experiment` and DB migration 7. Manifests are validated, every input is digested into the manifest ID, and paths are confined to the manifest folder. The schedule is seeded and interleaved.
+- New crate `token-autopsy-experiment` and DB migration 7. Manifests are validated, every input is digested into the manifest ID, and paths are confined to the manifest folder. The schedule is seeded and interleaved.
 - Replay runner: a fresh store per run; limits apply at request boundaries (censored runs); a batch budget and cancellation are supported; every run is kept.
 - Comparison: success rate over all runs with a Wilson CI; median/IQR; bootstrap CI; savings only when quality is maintained. A replay never yields more than an "observed trend".
-- `agentdoctor benchmark plan/run/runs/show/compare/demo`. Read-only API `/experiments…` and a Web **Agent Arena** page.
+- `token-autopsy benchmark plan/run/runs/show/compare/demo`. Read-only API `/experiments…` and a Web **Agent Arena** page.
 - E6 replay on 24 synthetic traces: benchmarks/results/E6-replay-synthetic.md. It checks the machinery only.
 - Full `scripts/check.ps1` passes, including 13 E2E tests. Fixed a layout bug found by the 375 px test: the content grid column now has `minmax(0, 1fr)`.
 - Not done: the live runner (P7-06, needs design plus per-batch quota approval), starting runs from the Web page (P7-07), and real E6 (P7-08, BLOCKED).
@@ -85,8 +85,8 @@ Open, needing the user:
 - Phase 6 is done except P6-08 (≥12 real reproducible tasks).
 
 ## Update 2026-11-28 (tenth round): Phase 6 progress + R07/R08
-- `agentdoctor progress add-spec/specs/run/mark/show`: frozen acceptance specs and lower/upper bounds; observed, runner and manual streams kept separate; regressions; tokens-to-acceptance; R08 stalls.
-- `agentdoctor prompt audit FILE`: read-only R07 audit. AGENTS.md itself is clean.
+- `token-autopsy progress add-spec/specs/run/mark/show`: frozen acceptance specs and lower/upper bounds; observed, runner and manual streams kept separate; regressions; tokens-to-acceptance; R08 stalls.
+- `token-autopsy prompt audit FILE`: read-only R07 audit. AGENTS.md itself is clean.
 - E4 (synthetic): acceptance evidence has 0 false "done", while an edit-count proxy has 5 and misses every regression.
 - Rust tests pass; commits on feat/v0.1-foundation.
 
@@ -96,7 +96,7 @@ Open, needing the user:
 - Standing authorizations recorded (ADR-0017).
 
 ## Update 2026-11-27 (eighth round): Phase 5 Web Studio
-- `agentdoctor dashboard [--demo]`: loopback API (axum) plus an embedded React Web Studio with Overview, Sessions/replay, Token Profiler, Waste Inspector and Data Health; en / zh-TW, light/dark, responsive.
+- `token-autopsy dashboard [--demo]`: loopback API (axum) plus an embedded React Web Studio with Overview, Sessions/replay, Token Profiler, Waste Inspector and Data Health; en / zh-TW, light/dark, responsive.
 - Security implemented and tested: token in the URL fragment, Host/Origin checks, no CORS, CSP, no-store.
 - CLI and API share one service module, so their numbers are identical (tested).
 - Verified by hand in the browser: every page, labelling, explain, replay, 375 px width, no console errors.
@@ -104,7 +104,7 @@ Open, needing the user:
 - Not done: eslint, automated E2E, release packaging (needs authorization).
 
 ## Update 2026-11-27 (seventh round): behaviour graph
-- `agentdoctor graph`: tool calls, requests, file versions, error clusters, user messages, compactions. Observed and inferred edges each carry evidence event IDs. State cycles come from iterative SCC.
+- `token-autopsy graph`: tool calls, requests, file versions, error clusters, user messages, compactions. Observed and inferred edges each carry evidence event IDs. State cycles come from iterative SCC.
 - Bug found by the large-session test: a recursive SCC overflowed the stack, fixed by switching to Kosaraju.
 - Real run: 259 sessions / 16,562 calls in 0.3 s; 30 cycles in 18 sessions (unlabelled).
 - `scripts/check.ps1` → exit 0; 69 tests.
@@ -119,7 +119,7 @@ Open, needing the user:
 
 ## Update 2026-11-27 (fifth round): Phase 4 diagnostics
 - Salted fingerprints in both adapters (DB migration 5: salt + local labels table).
-- Rules R01–R06 with evidence, counter-evidence and confidence basis; `agentdoctor diagnose` (labels via `--mark`). The demo now includes 3 labelled waste scenarios.
+- Rules R01–R06 with evidence, counter-evidence and confidence basis; `token-autopsy diagnose` (labels via `--mark`). The demo now includes 3 labelled waste scenarios.
 - 42-scenario synthetic benchmark through the full pipeline. State-aware high-confidence P/R 1.00/1.00 vs naive 0.26/1.00; E5 ablation measured. **Same-author caveat:** no real-data accuracy yet.
 - Real smoke run: 13 high, 34 medium, 135 low findings. This led to the `shell_command` mapping fix and to hiding low confidence by default; thresholds unchanged.
 - `scripts/check.ps1` → exit 0; 62 tests.
@@ -134,26 +134,26 @@ Open, needing the user:
 
 ## Update 2026-11-27 (third round): E1 cross-check vs ccusage
 - With the user's approval, ccusage 20.1.2 was installed in an isolated scratch folder and run offline with telemetry disabled.
-- The comparison found three real gaps in agentdoctor, all fixed and tested: compressed `.jsonl.zst` logs (281 of 316 Codex files), the `archived_sessions` folder, and record-only Codex requests (`token_usage_record`, ADR-0010).
+- The comparison found three real gaps in token-autopsy, all fixed and tested: compressed `.jsonl.zst` logs (281 of 316 Codex files), the `archived_sessions` folder, and record-only Codex requests (`token_usage_record`, ADR-0010).
 - Final result: Codex 47/47 days and Claude 14/14 closed days are equal on every comparable field. Report: benchmarks/results/E1-ccusage-2026-11-27.md (no absolute user totals stored).
 - DB schema v3 (`import_cursors.complete`).
 
 ## Update 2026-11-27 (second round)
 - P2-05: the 4 real lines over 8 MiB contain no usage (Codex `compacted` ×2, Claude `user` ×2). Line limit raised to 32 MiB.
 - P1-06: AIR JSON Schemas in `schemas/`, validated against all fixture output.
-- P3: `agentdoctor flamegraph`, with conservation enforced before printing. DB migration 2 (`usage.turn_id`), with a v1→v2 upgrade test.
+- P3: `token-autopsy flamegraph`, with conservation enforced before printing. DB migration 2 (`usage.turn_id`), with a v1→v2 upgrade test.
 - `scripts/check.ps1` → exit 0; 34 tests (air 5, adapters 3+2, analysis 5, store 11, cli 2+6).
 
 ## Last runnable version
 Workspace `0.0.1`, uncommitted (git initialized, no commits by policy).
-- `cargo build --release -p agentdoctor` → `target/release/agentdoctor.exe`
-- `agentdoctor demo` → synthetic analysis in ~130 ms (Windows, release build).
+- `cargo build --release -p token-autopsy` → `target/release/token-autopsy.exe`
+- `token-autopsy demo` → synthetic analysis in ~130 ms (Windows, release build).
 
 ## Verification (2026-11-27, Windows 11, rustc 1.100.0)
 | Command | Result |
 |---|---|
 | `scripts/check.ps1` (fmt --check, clippy -D warnings, test --workspace) | exit 0; 22 tests passed (air 5, adapters 3, store 8, cli 2+4) |
-| `agentdoctor demo` | totals equal the hand-computed fixtures/expected (19,845 known + 2 unknown) |
+| `token-autopsy demo` | totals equal the hand-computed fixtures/expected (19,845 known + 2 unknown) |
 | Robustness scan of the user's real logs into a throwaway DB (aggregates only, DB deleted) | Codex: 34 files / 328 MB / 1.3 s, 4241 requests, 0 failures, 0 corrupt, 0 unknown kinds, 40 repeated emissions removed, 2 oversized lines. Claude Code: 9 files / 177 MB / 0.8 s, 1998 requests, 3049 duplicate lines removed, 1 stream update, 0 failures, 2 oversized lines. Codex rescan 0.11 s, nothing added. |
 
 This is not a benchmark. The machine spec was not recorded, and the E8 gates need the reference machine.

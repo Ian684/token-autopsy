@@ -1,4 +1,4 @@
-//! `agentdoctor` command-line interface.
+//! `token-autopsy` command-line interface.
 //! Exit codes: 0 success, 1 failure, 2 invalid arguments (AGENTS.md §7).
 //! Machine-readable output goes to stdout (`--json`); errors go to stderr.
 
@@ -8,23 +8,25 @@ mod optimize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use agentdoctor_air::{Provider, Tally, UsageTotals};
+use token_autopsy_air::{Provider, Tally, UsageTotals};
 
-use agentdoctor_analysis::diagnose::{self, Finding, Level};
-use agentdoctor_analysis::pricing::{self, CostSummary};
-use agentdoctor_analysis::{Metric, build_tree, flamegraph, reconcile};
-use agentdoctor_server::service::{price_table, run_diagnosis, session_events, session_timelines};
-use agentdoctor_store::{Filter, ImportReport, Store, discover};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde_json::json;
+use token_autopsy_analysis::diagnose::{self, Finding, Level};
+use token_autopsy_analysis::pricing::{self, CostSummary};
+use token_autopsy_analysis::{Metric, build_tree, flamegraph, reconcile};
+use token_autopsy_server::service::{
+    price_table, run_diagnosis, session_events, session_timelines,
+};
+use token_autopsy_store::{Filter, ImportReport, Store, discover};
 
 /// Product name lives in one place so a rename touches one line (AGENTS.md §2).
-const APP: &str = "agentdoctor";
+const APP: &str = "token-autopsy";
 
 #[derive(Parser)]
 #[command(name = APP, version, about = "Local-first performance engineering for AI coding agents.")]
 struct Cli {
-    /// SQLite database path (default: OS data dir, or $AGENTDOCTOR_DB).
+    /// SQLite database path (default: OS data dir, or $TOKEN_AUTOPSY_DB).
     #[arg(long, global = true)]
     db: Option<PathBuf>,
     #[command(subcommand)]
@@ -114,13 +116,13 @@ enum Cmd {
         /// Add an API-equivalent cost estimate (list prices; N/A when unknown).
         #[arg(long)]
         cost: bool,
-        /// Extra price table (agentdoctor-prices/1 JSON) to add or override models.
+        /// Extra price table (token-autopsy-prices/1 JSON) to add or override models.
         #[arg(long)]
         prices: Option<PathBuf>,
         /// Split tokens by primary category (exploration, implementation, …).
         #[arg(long)]
         by_category: bool,
-        /// Only this project (ID from `agentdoctor projects`).
+        /// Only this project (ID from `token-autopsy projects`).
         #[arg(long)]
         project: Option<String>,
         /// Only usage of this model.
@@ -182,7 +184,7 @@ enum Cmd {
         /// Show real session IDs instead of report-local pseudonyms.
         #[arg(long)]
         no_redact: bool,
-        /// Extra price table (agentdoctor-prices/1 JSON).
+        /// Extra price table (token-autopsy-prices/1 JSON).
         #[arg(long)]
         prices: Option<PathBuf>,
         /// Use the bundled synthetic data instead of your database.
@@ -203,7 +205,7 @@ enum Cmd {
         /// Write to this file (required for png).
         #[arg(long)]
         out: Option<PathBuf>,
-        /// Extra price table (agentdoctor-prices/1 JSON).
+        /// Extra price table (token-autopsy-prices/1 JSON).
         #[arg(long)]
         prices: Option<PathBuf>,
         /// Use the bundled synthetic data instead of your database.
@@ -303,7 +305,7 @@ enum Cmd {
         /// Serve the bundled synthetic data instead of your database.
         #[arg(long)]
         demo: bool,
-        /// Extra price table (agentdoctor-prices/1 JSON).
+        /// Extra price table (token-autopsy-prices/1 JSON).
         #[arg(long)]
         prices: Option<PathBuf>,
         /// Start watching allowed folders right away (can be paused in the Live Monitor).
@@ -315,7 +317,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: TaskCmd,
     },
-    /// Manage AgentDoctor's own data: purge, rebuild, retention. Log files are never touched.
+    /// Manage Token Autopsy's own data: purge, rebuild, retention. Log files are never touched.
     Data {
         #[command(subcommand)]
         cmd: DataCmd,
@@ -341,7 +343,7 @@ fn main() -> ExitCode {
 pub(crate) type R<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 fn default_db() -> R<PathBuf> {
-    if let Some(p) = std::env::var_os("AGENTDOCTOR_DB") {
+    if let Some(p) = std::env::var_os("TOKEN_AUTOPSY_DB") {
         return Ok(PathBuf::from(p));
     }
     let dirs = directories::ProjectDirs::from("dev", APP, APP)
@@ -493,7 +495,7 @@ fn run(cli: Cli) -> R<()> {
                 None
             };
             let cats = if by_category {
-                Some(agentdoctor_server::service::categories(&store, &f)?)
+                Some(token_autopsy_server::service::categories(&store, &f)?)
             } else {
                 None
             };
@@ -505,7 +507,7 @@ fn run(cli: Cli) -> R<()> {
                         "usage": t,
                         "cost": cost,
                         "categories": cats,
-                        "daily": if daily { Some(agentdoctor_server::service::daily_usage(&store, &f)?) } else { None },
+                        "daily": if daily { Some(token_autopsy_server::service::daily_usage(&store, &f)?) } else { None },
                     }))?
                 );
             } else {
@@ -513,7 +515,7 @@ fn run(cli: Cli) -> R<()> {
                     println!(
                         "Primary category (each request counted once; shares are not savings)"
                     );
-                    for name in agentdoctor_analysis::category::CATEGORIES {
+                    for name in token_autopsy_analysis::category::CATEGORIES {
                         let c = &a.categories[name];
                         let pct = if a.total.tokens.known > 0 {
                             format!(
@@ -608,7 +610,7 @@ fn run(cli: Cli) -> R<()> {
                 model: None,
             };
             let table = price_table(prices.as_deref())?;
-            let r = agentdoctor_server::service::build_report(
+            let r = token_autopsy_server::service::build_report(
                 &store,
                 &f,
                 demo,
@@ -617,9 +619,9 @@ fn run(cli: Cli) -> R<()> {
                 format!("{APP} {}", env!("CARGO_PKG_VERSION")),
             )?;
             let body = match format {
-                ReportFormat::Html => agentdoctor_report::render_html(&r),
+                ReportFormat::Html => token_autopsy_report::render_html(&r),
                 ReportFormat::Json => serde_json::to_string_pretty(&r)?,
-                ReportFormat::Csv => agentdoctor_report::render_csv(&r),
+                ReportFormat::Csv => token_autopsy_report::render_csv(&r),
             };
             match out {
                 Some(p) => {
@@ -639,7 +641,7 @@ fn run(cli: Cli) -> R<()> {
             prices,
             demo,
         } => {
-            use agentdoctor_report::wrapped::{PeriodKind, render_png, render_svg};
+            use token_autopsy_report::wrapped::{PeriodKind, render_png, render_svg};
             let store = if demo {
                 demo_store()?.0
             } else {
@@ -655,7 +657,7 @@ fn run(cli: Cli) -> R<()> {
                 ..Default::default()
             };
             let table = price_table(prices.as_deref())?;
-            let w = agentdoctor_server::service::wrapped(
+            let w = token_autopsy_server::service::wrapped(
                 &store,
                 &f,
                 kind,
@@ -774,7 +776,7 @@ fn run(cli: Cli) -> R<()> {
                     json,
                 },
         } => {
-            use agentdoctor_analysis::prompt;
+            use token_autopsy_analysis::prompt;
             let meta = std::fs::metadata(&file)?;
             if meta.len() as usize > prompt::MAX_BYTES {
                 return Err(format!("file larger than {} bytes", prompt::MAX_BYTES).into());
@@ -873,7 +875,7 @@ fn run(cli: Cli) -> R<()> {
                 (open_db(&cli.db)?.0, None)
             };
             let table = price_table(prices.as_deref())?;
-            if !agentdoctor_server::ui_embedded() {
+            if !token_autopsy_server::ui_embedded() {
                 eprintln!(
                     "note: this binary was built without the Web Studio; only the API is available."
                 );
@@ -881,7 +883,7 @@ fn run(cli: Cli) -> R<()> {
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()?;
-            rt.block_on(agentdoctor_server::serve(
+            rt.block_on(token_autopsy_server::serve(
                 store,
                 port,
                 demo,
@@ -1005,7 +1007,7 @@ fn scan(store: &mut Store, agent: Agent, roots: &[PathBuf], allow: bool, json: b
         }
     }
     let retained = store
-        .apply_retention(agentdoctor_store::purge::today_day())?
+        .apply_retention(token_autopsy_store::purge::today_day())?
         .map_or(0, |c| c.events + c.usage);
     if json {
         println!(
@@ -1049,7 +1051,7 @@ fn watch(
     json: bool,
     polls: Option<u64>,
 ) -> R<()> {
-    use agentdoctor_store::watch::Watcher;
+    use token_autopsy_store::watch::Watcher;
     if !(0.2..=3600.0).contains(&interval) {
         return Err("--interval must be between 0.2 and 3600 seconds".into());
     }
@@ -1085,7 +1087,7 @@ fn watch(
                 println!(
                     "{}",
                     json!({
-                        "at": agentdoctor_experiment::now_rfc3339(),
+                        "at": token_autopsy_experiment::now_rfc3339(),
                         "files": t.files,
                         "changed_files": t.changed,
                         "new_events": r.events_inserted,
@@ -1100,7 +1102,7 @@ fn watch(
             } else {
                 println!(
                     "{}  +{} events  +{} requests  {} updated  sessions: {}",
-                    agentdoctor_experiment::now_rfc3339(),
+                    token_autopsy_experiment::now_rfc3339(),
                     r.events_inserted,
                     r.usage_inserted,
                     r.usage_updated,
@@ -1173,13 +1175,13 @@ fn sessions(store: &Store, agent: Option<Agent>, json: bool) -> R<()> {
 fn doctor(store: &Store, db: &Path, json: bool) -> R<()> {
     let diag = store.import_diagnostics()?;
     let roots = store.authorized_roots()?;
-    let caps = agentdoctor_server::service::capabilities();
+    let caps = token_autopsy_server::service::capabilities();
     let report = json!({
         "version": env!("CARGO_PKG_VERSION"),
-        "air_schema": agentdoctor_air::SCHEMA_VERSION,
+        "air_schema": token_autopsy_air::SCHEMA_VERSION,
         "adapters": {
-            "codex": agentdoctor_adapters::codex::VERSION,
-            "claude_code": agentdoctor_adapters::claude::VERSION,
+            "codex": token_autopsy_adapters::codex::VERSION,
+            "claude_code": token_autopsy_adapters::claude::VERSION,
         },
         "capabilities": caps,
         "database": db.display().to_string(),
@@ -1196,7 +1198,7 @@ fn doctor(store: &Store, db: &Path, json: bool) -> R<()> {
         println!(
             "{APP} {}  (AIR {})",
             env!("CARGO_PKG_VERSION"),
-            agentdoctor_air::SCHEMA_VERSION
+            token_autopsy_air::SCHEMA_VERSION
         );
         println!(
             "database: {} (schema v{})",
@@ -1282,7 +1284,7 @@ fn demo_store_keep() -> R<(Store, ImportReport, DemoDir)> {
         rep.merge(&store.ingest_file(*provider, &p)?);
     }
     // A demo acceptance spec, so progress views have something to show.
-    let spec = agentdoctor_analysis::progress::AcceptanceSpec::parse(include_str!(
+    let spec = token_autopsy_analysis::progress::AcceptanceSpec::parse(include_str!(
         "../../../fixtures/synthetic/demo-spec.json"
     ))?;
     store.save_spec(
@@ -1412,11 +1414,11 @@ pub(crate) fn arena_demo_into(store: &Store, dir: &Path) -> R<String> {
         }
         std::fs::write(&p, body)?;
     }
-    let l = agentdoctor_experiment::load(&dir.join("manifest.json"))?;
-    let (batch, _) = agentdoctor_experiment::record::run_and_record(
+    let l = token_autopsy_experiment::load(&dir.join("manifest.json"))?;
+    let (batch, _) = token_autopsy_experiment::record::run_and_record(
         store,
         &l,
-        &agentdoctor_analysis::pricing::PriceTable::builtin(),
+        &token_autopsy_analysis::pricing::PriceTable::builtin(),
         &std::sync::atomic::AtomicBool::new(false),
         |_| {},
     )?;
@@ -1438,7 +1440,7 @@ enum PromptCmd {
 
 #[derive(Subcommand)]
 enum ProgressCmd {
-    /// Validate and freeze a spec file (agentdoctor-acceptance/1 JSON). Editing
+    /// Validate and freeze a spec file (token-autopsy-acceptance/1 JSON). Editing
     /// the file later creates a new version; old results stay with the old one.
     AddSpec { file: PathBuf },
     /// List stored specs.
@@ -1523,7 +1525,7 @@ enum DataCmd {
         /// Only rows strictly before this UTC day.
         #[arg(long, value_parser = parse_day)]
         before: Option<String>,
-        /// Only sessions of this project (ID from `agentdoctor projects`).
+        /// Only sessions of this project (ID from `token-autopsy projects`).
         #[arg(long)]
         project: Option<String>,
         /// Everything imported (labels, specs, experiments and allowed folders stay).
@@ -1987,7 +1989,7 @@ fn graph_cmd(
     }
     let body = if one {
         let (_, events) = groups.iter().next().expect("checked non-empty");
-        let g = agentdoctor_analysis::graph::build(events);
+        let g = token_autopsy_analysis::graph::build(events);
         match format {
             GraphFormat::Json => {
                 let mut v = g.to_json();
@@ -2033,7 +2035,7 @@ fn graph_cmd(
         let mut rows: Vec<(String, String, usize, usize, usize, usize)> = groups
             .iter()
             .map(|((p, sid), evs)| {
-                let g = agentdoctor_analysis::graph::build(evs);
+                let g = token_autopsy_analysis::graph::build(evs);
                 let calls = g.summary.nodes.get("tool_call").copied().unwrap_or(0);
                 let deps = g
                     .summary
@@ -2065,7 +2067,7 @@ fn graph_cmd(
                 "{p:<12} {s:<40} {calls:>10} {deps:>12} {states:>8} {cycles:>8}\n"
             ));
         }
-        t.push_str("\nShow one: agentdoctor graph --session ID [--format text|json|dot]\n");
+        t.push_str("\nShow one: token-autopsy graph --session ID [--format text|json|dot]\n");
         t
     };
     match out {
@@ -2185,8 +2187,8 @@ fn pctf(x: f64) -> String {
 }
 
 fn progress_cmd(store: &Store, cmd: ProgressCmd) -> R<()> {
-    use agentdoctor_analysis::progress::AcceptanceSpec;
-    use agentdoctor_server::service::{load_spec, progress_report};
+    use token_autopsy_analysis::progress::AcceptanceSpec;
+    use token_autopsy_server::service::{load_spec, progress_report};
     match cmd {
         ProgressCmd::AddSpec { file } => {
             if std::fs::metadata(&file)?.len() > 1024 * 1024 {
@@ -2487,7 +2489,7 @@ fn stratified_sample(findings: Vec<Finding>, n: usize, seed: u64) -> Vec<Finding
 }
 
 fn explain_cmd(store: &Store, f: &Filter, id: &str, blind: bool, json: bool) -> R<()> {
-    let ex = agentdoctor_server::service::explain(store, f, id)?;
+    let ex = token_autopsy_server::service::explain(store, f, id)?;
     let x = &ex.finding;
     if json {
         let mut v = serde_json::to_value(&ex)?;
@@ -2519,7 +2521,7 @@ fn explain_cmd(store: &Store, f: &Filter, id: &str, blind: bool, json: bool) -> 
         "\nOriginal log lines (read now from {}; shown here only, not stored):",
         ex.source_file.as_deref().unwrap_or("unavailable source")
     );
-    let half = agentdoctor_server::service::EXPLAIN_MAX_ROWS / 2;
+    let half = token_autopsy_server::service::EXPLAIN_MAX_ROWS / 2;
     for (i, r) in ex.events.iter().enumerate() {
         if ex.omitted_middle_events > 0 && i == half {
             println!(
@@ -2539,7 +2541,7 @@ fn explain_cmd(store: &Store, f: &Filter, id: &str, blind: bool, json: bool) -> 
         "  [first] = first occurrence (assumed needed) · [counted] = counted as redundant · [context] = other events in between"
     );
     println!(
-        "\nLabel it: agentdoctor diagnose --mark {}=accept|reject|ignore   (see docs/research/labeling-rubric.md)",
+        "\nLabel it: token-autopsy diagnose --mark {}=accept|reject|ignore   (see docs/research/labeling-rubric.md)",
         x.finding_id
     );
     Ok(())
@@ -2824,7 +2826,7 @@ fn labels_report_cmd(store: &Store, f: &Filter, compare: Option<&Path>, json: bo
 }
 
 fn data_cmd(store: &mut Store, cmd: DataCmd) -> R<()> {
-    use agentdoctor_store::purge::PurgeScope;
+    use token_autopsy_store::purge::PurgeScope;
     match cmd {
         DataCmd::Purge {
             agent,
@@ -2915,7 +2917,7 @@ fn data_cmd(store: &mut Store, cmd: DataCmd) -> R<()> {
             }
             store.clear_imported()?;
             let (seen, failures, report, retained) =
-                agentdoctor_server::service::rescan_authorized(store)?;
+                token_autopsy_server::service::rescan_authorized(store)?;
             if json {
                 println!(
                     "{}",
@@ -2939,7 +2941,7 @@ fn data_cmd(store: &mut Store, cmd: DataCmd) -> R<()> {
             }
             let applied = if off || days.is_some() {
                 store
-                    .apply_retention(agentdoctor_store::purge::today_day())?
+                    .apply_retention(token_autopsy_store::purge::today_day())?
                     .map_or(0, |c| c.events + c.usage)
             } else {
                 0
@@ -2963,9 +2965,9 @@ fn data_cmd(store: &mut Store, cmd: DataCmd) -> R<()> {
     }
 }
 
-fn wrapped_text(w: &agentdoctor_report::wrapped::Wrapped) -> String {
-    use agentdoctor_analysis::flamegraph::group;
+fn wrapped_text(w: &token_autopsy_report::wrapped::Wrapped) -> String {
     use std::fmt::Write as _;
+    use token_autopsy_analysis::flamegraph::group;
     let mut s = String::new();
     let period = match (&w.period.start, &w.period.end) {
         (Some(a), Some(b)) => format!("{a} to {b} (UTC)"),
@@ -3054,7 +3056,7 @@ fn wrapped_text(w: &agentdoctor_report::wrapped::Wrapped) -> String {
 }
 
 fn parse_day(s: &str) -> Result<String, String> {
-    match agentdoctor_air::parse_rfc3339_ms(&format!("{s}T00:00:00Z")) {
+    match token_autopsy_air::parse_rfc3339_ms(&format!("{s}T00:00:00Z")) {
         Some(_) if s.len() == 10 => Ok(s.to_owned()),
         _ => Err(format!("expected a date like 2026-11-27, got {s:?}")),
     }
@@ -3158,7 +3160,7 @@ mod tests {
             "2026-11-27T08:05:09Z",
             "1999-12-31T00:00:00Z",
         ] {
-            let ms = agentdoctor_air::parse_rfc3339_ms(s).unwrap();
+            let ms = token_autopsy_air::parse_rfc3339_ms(s).unwrap();
             assert_eq!(fmt_utc(ms), s.replace('T', " "));
         }
         assert_eq!(fmt_ms(4_000), "4.0s");

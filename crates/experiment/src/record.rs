@@ -2,9 +2,9 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use agentdoctor_analysis::pricing::PriceTable;
-use agentdoctor_store::Store;
 use serde_json::{Value, json};
+use token_autopsy_analysis::pricing::PriceTable;
+use token_autopsy_store::Store;
 
 use crate::compare::{CompareInput, Comparison, compare};
 use crate::replay::{RunResult, run_replay, to_json};
@@ -31,7 +31,7 @@ pub fn run_and_record(
     cancel: &AtomicBool,
     mut on_run: impl FnMut(&RunResult),
 ) -> Result<(String, Vec<RunResult>), String> {
-    let e = |x: agentdoctor_store::StoreError| x.to_string();
+    let e = |x: token_autopsy_store::StoreError| x.to_string();
     store
         .save_manifest(
             &loaded.manifest_id,
@@ -96,7 +96,7 @@ pub struct StoredBatch {
 }
 
 pub fn load_batch(store: &Store, batch_id: &str) -> Result<StoredBatch, String> {
-    let e = |x: agentdoctor_store::StoreError| x.to_string();
+    let e = |x: token_autopsy_store::StoreError| x.to_string();
     let b = store
         .batches()
         .map_err(e)?

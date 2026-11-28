@@ -2,14 +2,14 @@
 
 use std::path::Path;
 
-use agentdoctor_air::Provider;
-use agentdoctor_analysis::pricing::PriceTable;
-use agentdoctor_server::{AppState, router};
-use agentdoctor_store::Store;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::Value;
+use token_autopsy_air::Provider;
+use token_autopsy_analysis::pricing::PriceTable;
+use token_autopsy_server::{AppState, router};
+use token_autopsy_store::Store;
 use tower::ServiceExt;
 
 const TOKEN: &str = "test-token-0123456789";
@@ -342,11 +342,11 @@ async fn findings_labels_explain_and_scan() {
 async fn experiments_are_listed_and_compared() {
     use std::sync::atomic::AtomicBool;
     let store = Store::open_in_memory().unwrap();
-    let l = agentdoctor_experiment::load(
+    let l = token_autopsy_experiment::load(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic/arena/manifest.json"),
     )
     .unwrap();
-    let (batch, _) = agentdoctor_experiment::record::run_and_record(
+    let (batch, _) = token_autopsy_experiment::record::run_and_record(
         &store,
         &l,
         &PriceTable::builtin(),
@@ -354,7 +354,7 @@ async fn experiments_are_listed_and_compared() {
         |_| {},
     )
     .unwrap();
-    let cli_view = agentdoctor_experiment::record::compare_refs(&store, None, None).unwrap();
+    let cli_view = token_autopsy_experiment::record::compare_refs(&store, None, None).unwrap();
     let a = router(AppState::new(
         store,
         TOKEN.into(),
@@ -404,8 +404,8 @@ async fn registered_manifest_preview_replay_and_session_import() {
     use std::sync::atomic::AtomicBool;
     let mut store = Store::open_in_memory().unwrap();
     let fx = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic/arena");
-    let l = agentdoctor_experiment::load(&fx.join("manifest.json")).unwrap();
-    agentdoctor_experiment::record::run_and_record(
+    let l = token_autopsy_experiment::load(&fx.join("manifest.json")).unwrap();
+    token_autopsy_experiment::record::run_and_record(
         &store,
         &l,
         &PriceTable::builtin(),
@@ -573,7 +573,7 @@ async fn read_sse_until(body: Body, pred: impl Fn(&str) -> bool) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn watch_is_off_by_default_streams_ticks_and_stops() {
-    let dir = std::env::temp_dir().join(format!("agentdoctor-api-watch-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("token-autopsy-api-watch-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let store = Store::open_in_memory().unwrap();
@@ -719,7 +719,7 @@ async fn wrapped_and_reports_are_aggregates_and_agree_with_usage() {
     let a = app(false);
     let usage = get_json(&a, "/api/v1/usage").await;
     let w = get_json(&a, "/api/v1/wrapped?period=all").await;
-    assert_eq!(w["schema"], "agentdoctor-wrapped/1");
+    assert_eq!(w["schema"], "token-autopsy-wrapped/1");
     assert_eq!(
         w["usage"]["total"], usage["usage"]["total"],
         "same totals as /usage"
@@ -803,7 +803,7 @@ async fn send_json(app: &axum::Router, method: &str, uri: &str, body: &str) -> (
 
 #[tokio::test]
 async fn settings_purge_and_rebuild_need_preview_and_refuse_demo() {
-    let dir = std::env::temp_dir().join(format!("agentdoctor-api-purge-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("token-autopsy-api-purge-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let fx = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic");
@@ -894,7 +894,7 @@ async fn settings_purge_and_rebuild_need_preview_and_refuse_demo() {
 
 #[test]
 fn openapi_document_lists_exactly_the_router_paths() {
-    let doc: Value = serde_json::from_str(agentdoctor_server::OPENAPI).unwrap();
+    let doc: Value = serde_json::from_str(token_autopsy_server::OPENAPI).unwrap();
     assert_eq!(doc["openapi"], "3.1.0");
     let documented: std::collections::BTreeSet<String> =
         doc["paths"].as_object().unwrap().keys().cloned().collect();
@@ -922,7 +922,7 @@ fn openapi_document_lists_exactly_the_router_paths() {
 async fn openapi_and_projects_are_served() {
     let a = app(false);
     let doc = get_json(&a, "/api/v1/openapi.json").await;
-    assert_eq!(doc["info"]["title"], "AgentDoctor local API");
+    assert_eq!(doc["info"]["title"], "Token Autopsy local API");
     let p = get_json(&a, "/api/v1/projects").await;
     let items = p["items"].as_array().unwrap();
     assert!(!items.is_empty());

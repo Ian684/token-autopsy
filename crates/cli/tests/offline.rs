@@ -41,7 +41,7 @@ fn lockfile_has_no_http_client_or_llm_crate() {
 #[test]
 fn demo_runs_without_keys_and_reports_no_network() {
     // Strip every variable that could carry an API key.
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_agentdoctor"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_token-autopsy"));
     for (k, _) in std::env::vars() {
         let u = k.to_ascii_uppercase();
         if u.contains("KEY")
@@ -68,7 +68,7 @@ fn demo_runs_without_keys_and_reports_no_network() {
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(v["network"].as_str().unwrap().starts_with("none"), "{v}");
     assert!(v["ai_api"].as_str().unwrap().starts_with("none"), "{v}");
-    let demo = Command::new(env!("CARGO_BIN_EXE_agentdoctor"))
+    let demo = Command::new(env!("CARGO_BIN_EXE_token-autopsy"))
         .args(["benchmark", "demo", "--json"])
         .output()
         .unwrap();

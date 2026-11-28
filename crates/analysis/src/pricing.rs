@@ -10,8 +10,8 @@
 
 use std::collections::BTreeMap;
 
-use agentdoctor_air::Usage;
 use serde::{Deserialize, Serialize};
+use token_autopsy_air::Usage;
 
 pub const BUILTIN_TABLE: &str = include_str!("../../../pricing/claude-2026-11.json");
 
@@ -124,11 +124,11 @@ impl PriceTable {
 
     pub fn from_json(s: &str) -> Result<Self, String> {
         let raw: RawTable = serde_json::from_str(s).map_err(|e| format!("price table: {e}"))?;
-        if raw.schema != "agentdoctor-prices/1"
+        if raw.schema != "token-autopsy-prices/1"
             || raw.currency != "USD"
             || raw.unit != "per_million_tokens"
         {
-            return Err("price table: unsupported schema, currency or unit (need agentdoctor-prices/1, USD, per_million_tokens)".into());
+            return Err("price table: unsupported schema, currency or unit (need token-autopsy-prices/1, USD, per_million_tokens)".into());
         }
         let mut models = BTreeMap::new();
         for m in &raw.models {
@@ -306,7 +306,7 @@ impl CostSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agentdoctor_air::{Provider, SourceMode, SourceRef};
+    use token_autopsy_air::{Provider, SourceMode, SourceRef};
 
     fn u(model: &str, parts: [Option<u64>; 4], w1h: Option<u64>) -> Usage {
         Usage {
@@ -476,7 +476,7 @@ mod tests {
         assert_eq!(s.display(), "$0.023540 (partial: 1 requests N/A)");
         assert_eq!(summarize(&t, std::slice::from_ref(&b)).display(), "N/A");
         assert_eq!(s.unpriced_reasons.get("no_price_for_model"), Some(&1));
-        let user = r#"{"schema":"agentdoctor-prices/1","currency":"USD","unit":"per_million_tokens",
+        let user = r#"{"schema":"token-autopsy-prices/1","currency":"USD","unit":"per_million_tokens",
             "source":"my own rate card","verified_on":"2026-11-27",
             "models":[{"model":"my-model","input":"1.5","output":"3","cache_read":"0.15","cache_write_5m":"0","cache_write_1h":"0"}],
             "geo_multipliers":{},"priced_speeds":[]}"#;

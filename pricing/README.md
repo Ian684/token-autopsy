@@ -1,14 +1,14 @@
 # Price tables
 
-`agentdoctor usage --cost` estimates **API-equivalent list-price cost**. It is not what a subscription plan charges, and not a quota.
+`token-autopsy usage --cost` estimates **API-equivalent list-price cost**. It is not what a subscription plan charges, and not a quota.
 
 - `claude-2026-11.json` is built in. It holds Anthropic first-party prices for the current Claude models, with the source and the date they were checked.
 - No other provider's prices are built in, because none were verified. Their requests show as **N/A** (`no_price_for_model`). Nothing is guessed.
-- To add your own rate card, use `agentdoctor usage --cost --prices my-prices.json`. Your models are added, or replace built-in entries with the same name.
+- To add your own rate card, use `token-autopsy usage --cost --prices my-prices.json`. Your models are added, or replace built-in entries with the same name.
 
 ```json
 {
-  "schema": "agentdoctor-prices/1",
+  "schema": "token-autopsy-prices/1",
   "currency": "USD",
   "unit": "per_million_tokens",
   "source": "where these numbers come from",

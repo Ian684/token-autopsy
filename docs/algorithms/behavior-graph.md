@@ -1,6 +1,6 @@
 # Behaviour graph and state cycles (AGENTS.md §6.2)
 
-Code: `crates/analysis/src/graph.rs` (petgraph). CLI: `agentdoctor graph [--session ID] [--format text|json|dot]`.
+Code: `crates/analysis/src/graph.rs` (petgraph). CLI: `token-autopsy graph [--session ID] [--format text|json|dot]`.
 
 ## Graph
 | Node | Created when | Label (no content) |

@@ -1,16 +1,16 @@
-//! `agentdoctor benchmark …`: Agent Arena on the command line (AGENTS.md §6.5).
+//! `token-autopsy benchmark …`: Agent Arena on the command line (AGENTS.md §6.5).
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use agentdoctor_experiment::compare::{ArmStats, Comparison};
-use agentdoctor_experiment::record::{compare_refs, load_batch, run_and_record};
-use agentdoctor_experiment::replay::Status;
-use agentdoctor_experiment::stats::Dist;
-use agentdoctor_experiment::{load, schedule};
-use agentdoctor_store::Store;
 use clap::{Subcommand, ValueEnum};
 use serde_json::json;
+use token_autopsy_experiment::compare::{ArmStats, Comparison};
+use token_autopsy_experiment::record::{compare_refs, load_batch, run_and_record};
+use token_autopsy_experiment::replay::Status;
+use token_autopsy_experiment::stats::Dist;
+use token_autopsy_experiment::{load, schedule};
+use token_autopsy_store::Store;
 
 use crate::{R, group};
 
@@ -48,7 +48,7 @@ pub enum BenchCmd {
     /// that the quality gate was registered before them (pre-registration).
     Register { manifest: PathBuf },
     /// Import live runs you executed by hand with your own agent CLI
-    /// (`agentdoctor-runs/1`). AgentDoctor never starts a model itself.
+    /// (`token-autopsy-runs/1`). Token Autopsy never starts a model itself.
     Import {
         runs: PathBuf,
         #[arg(long)]
@@ -232,7 +232,7 @@ pub fn bench_cmd(store: Option<&Store>, cmd: BenchCmd) -> R<()> {
                 println!(
                     "  arm {} ({}): {}{}",
                     a.arm_id,
-                    if a.role == agentdoctor_experiment::Role::Baseline {
+                    if a.role == token_autopsy_experiment::Role::Baseline {
                         "baseline"
                     } else {
                         "candidate"
@@ -248,7 +248,7 @@ pub fn bench_cmd(store: Option<&Store>, cmd: BenchCmd) -> R<()> {
                 m.repeats,
                 m.arms.len(),
                 slots.len(),
-                if m.order == agentdoctor_experiment::Order::Random {
+                if m.order == token_autopsy_experiment::Order::Random {
                     "random"
                 } else {
                     "interleaved"
@@ -303,7 +303,7 @@ pub fn bench_cmd(store: Option<&Store>, cmd: BenchCmd) -> R<()> {
         } => {
             let store = store.ok_or("no database")?;
             let l = load(&manifest)?;
-            let table = agentdoctor_server::service::price_table(prices.as_deref())?;
+            let table = token_autopsy_server::service::price_table(prices.as_deref())?;
             let cancel = AtomicBool::new(false);
             let (batch, runs) = run_and_record(store, &l, &table, &cancel, |r| {
                 if !json {
@@ -340,7 +340,7 @@ pub fn bench_cmd(store: Option<&Store>, cmd: BenchCmd) -> R<()> {
         BenchCmd::Register { manifest } => {
             let store = store.ok_or("no database")?;
             let l = load(&manifest)?;
-            let new = agentdoctor_experiment::manual::register(store, &l)?;
+            let new = token_autopsy_experiment::manual::register(store, &l)?;
             println!(
                 "{} manifest {} — runs started from now on can show the gate was pre-registered",
                 if new {
@@ -354,8 +354,8 @@ pub fn bench_cmd(store: Option<&Store>, cmd: BenchCmd) -> R<()> {
         }
         BenchCmd::Import { runs, prices, json } => {
             let store = store.ok_or("no database")?;
-            let table = agentdoctor_server::service::price_table(prices.as_deref())?;
-            let imp = agentdoctor_experiment::manual::import(store, &runs, &table)?;
+            let table = token_autopsy_server::service::price_table(prices.as_deref())?;
+            let imp = token_autopsy_experiment::manual::import(store, &runs, &table)?;
             let base = compare_refs(store, None, None)?;
             if json {
                 println!(
@@ -393,7 +393,7 @@ pub fn bench_cmd(store: Option<&Store>, cmd: BenchCmd) -> R<()> {
         }
         BenchCmd::Pareto { batches, json } => {
             let store = store.ok_or("no database")?;
-            let pts = agentdoctor_experiment::optimize::pareto_points(store, &batches)?;
+            let pts = token_autopsy_experiment::optimize::pareto_points(store, &batches)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&pts)?);
                 return Ok(());

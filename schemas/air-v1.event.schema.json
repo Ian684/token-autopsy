@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://agentdoctor.invalid/schemas/air-v1.event.schema.json",
+  "$id": "https://token-autopsy.invalid/schemas/air-v1.event.schema.json",
   "title": "AIR v1 Event",
   "description": "One observed event. Payload holds metadata only (never prompts, tool arguments, tool output or reasoning). Unknown extra fields are allowed for forward compatibility.",
   "type": "object",

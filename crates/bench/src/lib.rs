@@ -9,11 +9,11 @@ pub mod scenarios;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use agentdoctor_air::Provider;
-use agentdoctor_analysis::diagnose::{self, Config, DiagEvent, Finding, Level};
-use agentdoctor_store::{Filter, Store};
 use scenarios::Scenario;
 use serde::Serialize;
+use token_autopsy_air::Provider;
+use token_autopsy_analysis::diagnose::{self, Config, DiagEvent, Finding, Level};
+use token_autopsy_store::{Filter, Store};
 
 pub const RULES: [&str; 6] = ["R01", "R02", "R03", "R04", "R05", "R06"];
 
@@ -25,7 +25,7 @@ pub struct Run {
 
 /// Runs every scenario through ingest + diagnose with `cfg`.
 pub fn run_all(cfg: &Config) -> Vec<Run> {
-    let dir = std::env::temp_dir().join(format!("agentdoctor-bench-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("token-autopsy-bench-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let mut out = Vec::new();
     for s in scenarios::all() {
@@ -196,10 +196,10 @@ pub struct E4Row {
 
 /// Runs the E4 scenarios through ingest and both progress measures.
 pub fn run_e4() -> Vec<E4Row> {
-    use agentdoctor_adapters::fingerprint::norm_ws;
-    use agentdoctor_analysis::progress::{self as pg, AcceptanceSpec};
+    use token_autopsy_adapters::fingerprint::norm_ws;
+    use token_autopsy_analysis::progress::{self as pg, AcceptanceSpec};
     let spec = AcceptanceSpec::parse(scenarios::E4_SPEC).expect("E4 spec");
-    let dir = std::env::temp_dir().join(format!("agentdoctor-e4-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("token-autopsy-e4-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let mut rows = Vec::new();
     for s in scenarios::e4() {
