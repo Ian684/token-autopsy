@@ -144,6 +144,54 @@ function Daily({ days }: { days: DayUsage[] }) {
           </div>
         </>
       )}
+      <Activity bucket={bucket} />
     </section>
   );
 }
+
+/** Sessions started and waste findings per period (the anomaly trend).
+ * Counts come from the same filters as the chart; a finding is placed at
+ * the start of its time window, a session at its first event. */
+function Activity({ bucket }: { bucket: Bucket }) {
+  const { api, t, locale } = useApp();
+  const loc = useLoc();
+  const f = filtersOf(loc);
+  const s = useAsync(() => api.sessions({ ...f, limit: 500 }), [f.agent, f.since, f.until]);
+  const fi = useAsync(() => api.findings(f), [f.agent, f.since, f.until]);
+  if (!s.data || !fi.data) return null;
+  const key = (ts: string | null): string => {
+    if (!ts) return "unknown";
+    const day = ts.slice(0, 10);
+    const row = bucketize([{ day, usage: ZERO }], bucket)[0];
+    return row ? row.day : day;
+  };
+  const rows = new Map<string, { sessions: number; findings: number; high: number }>();
+  const bump = (k: string, f: (r: { sessions: number; findings: number; high: number }) => void) => {
+    const r = rows.get(k) ?? { sessions: 0, findings: 0, high: 0 };
+    f(r);
+    rows.set(k, r);
+  };
+  for (const x of s.data.items) bump(key(x.first_timestamp_utc), (r) => r.sessions++);
+  for (const x of fi.data.items) bump(key(x.time_window[0]), (r) => { r.findings++; if (x.confidence_level === "high") r.high++; });
+  const list = [...rows.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  if (list.length === 0) return null;
+  return (
+    <details className="small" open>
+      <summary>{t("activity_title")}</summary>
+      <div className="scroll">
+        <table aria-label={t("activity_title")}>
+          <thead><tr><th>{t("day")}</th><th className="n">{t("activity_sessions")}</th><th className="n">{t("activity_findings")}</th><th className="n">{t("activity_high")}</th></tr></thead>
+          <tbody>
+            {list.map(([k, r]) => (
+              <tr key={k}><td>{k}</td><td className="n">{fmtInt(r.sessions, locale)}</td><td className="n">{fmtInt(r.findings, locale)}</td><td className="n">{fmtInt(r.high, locale)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {s.data.total > s.data.items.length && <p className="muted">{t("activity_capped")}</p>}
+    </details>
+  );
+}
+
+const ZERO_T = { known: 0, unknown_count: 0 };
+const ZERO = { requests: 0, input_uncached: ZERO_T, input_cache_read: ZERO_T, input_cache_write: ZERO_T, output_total: ZERO_T, reasoning_subset: ZERO_T, input_total: ZERO_T, total: ZERO_T };

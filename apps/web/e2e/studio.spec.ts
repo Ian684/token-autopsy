@@ -112,8 +112,9 @@ test("sessions: search, detail and replay", async ({ page }) => {
 
 test("day drill-down sets the date filter", async ({ page }) => {
   await open(page);
+  await expect(page.getByRole("table", { name: "Sessions and waste findings per period" })).toBeVisible();
   await page.getByRole("button", { name: "Show as table" }).click();
-  await page.getByRole("row", { name: /^2026-11-03/ }).click();
+  await page.locator("section.chart table").first().getByRole("row", { name: /^2026-11-03/ }).click();
   await expect(page).toHaveURL(/since=2026-11-03&until=2026-11-03/);
 });
 
@@ -193,6 +194,9 @@ test("progress inspector: demo spec, observed failures, bounds", async ({ page }
   await expect(page.getByText("not accepted").first()).toBeVisible();
   await expect(page.getByText("Time to first pass")).toBeVisible();
   await expect(page.locator("section", { hasText: "Trusted runner" }).getByText("No results in this stream.")).toBeVisible();
+  await observed.getByRole("link", { name: "Open event" }).first().click();
+  await expect(page).toHaveURL(/\/sessions\/mix_storm_then_loop\?.*event=/);
+  await expect(page.locator("tr.ev-row.current")).toBeVisible();
   expect(problems).toEqual([]);
 });
 

@@ -72,7 +72,7 @@ function Report({ spec, session }: { spec: string; session: string }) {
           </section>
           {d.observed ? (
             <>
-              <Stream title={`${t("stream_observed")} · ${d.observed.session}`} s={d.observed.series} />
+              <Stream title={`${t("stream_observed")} · ${d.observed.session}`} s={d.observed.series} session={d.observed.session} />
               <section className="kpis">
                 <div className="card kpi">
                   <span className="muted small">{t("tokens_to_acc")}</span>
@@ -126,7 +126,9 @@ function Report({ spec, session }: { spec: string; session: string }) {
   );
 }
 
-function Stream({ title, s }: { title: string; s: ProgressSeries }) {
+/** One progress stream. With `session` (observed stream), each point links
+ * to its event in the session replay. */
+function Stream({ title, s, session }: { title: string; s: ProgressSeries; session?: string }) {
   const { t } = useApp();
   const n = s.points.length;
   const W = 600, H = 120, pad = 30;
@@ -160,7 +162,7 @@ function Stream({ title, s }: { title: string; s: ProgressSeries }) {
           </div>
           <div className="scroll">
             <table>
-              <thead><tr><th>UTC</th><th>{t("check")}</th><th>{t("result")}</th><th className="n">{t("progress_bounds")}</th></tr></thead>
+              <thead><tr><th>UTC</th><th>{t("check")}</th><th>{t("result")}</th><th className="n">{t("progress_bounds")}</th>{session && <th />}</tr></thead>
               <tbody>
                 {s.points.map((p, i) => (
                   <tr key={i}>
@@ -168,6 +170,11 @@ function Stream({ title, s }: { title: string; s: ProgressSeries }) {
                     <td>{p.check_id}</td>
                     <td>{p.passed === true ? `✓ ${t("pass")}` : p.passed === false ? <span className="err">✗ {t("fail")}</span> : `? ${t("unknown")}`}{p.regression ? <b className="err"> ↓ {t("regressions")}</b> : null}</td>
                     <td className="n">{pctx(p.lower)} – {pctx(p.upper)}</td>
+                    {session && (
+                      <td>
+                        <a href="#" onClick={(e) => { e.preventDefault(); navigate(`/sessions/${encodeURIComponent(session)}`, { event: p.evidence }); }}>{t("open_event")}</a>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

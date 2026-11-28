@@ -27,13 +27,13 @@ Status key:
 
 | Page | Status | Evidence / gap |
 |---|---|---|
-| Overview | PARTIAL | KPIs, day/week/month trend with exact sums, cost coverage, unknown counts and drill-down. Missing: session/anomaly trend. |
+| Overview | DONE (2026-11-28) | KPIs, day/week/month trend with exact sums, cost coverage, unknown counts, drill-down, sessions and findings per period. |
 | Live Monitor | DONE (2026-11-28) | Watch toggle (off by default, pause at once), SSE with resume, active/idle sessions, per-poll log, truncation/failure counts, waste hints (G-04, ADR-0021). |
-| Session Explorer & Replay | PARTIAL | Search, sorting, detail, timeline, step replay, graph summary, parent and subagent sessions. |
+| Session Explorer & Replay | DONE (2026-11-28) | Search, sorting, detail, timeline, step replay with jump-to-event, graph summary, parent and subagent sessions. |
 | Token Profiler | DONE (2026-11-28) | Zoomable flame graph with 6 token metrics plus cost and inferred active time, optional task level (user-linked), all conserved; primary categories. |
 | Behavior Graph | DONE (2026-11-28) | Lane layout by time, node/edge-kind filters, observed vs inferred, cycles-only, one node per file, details with evidence, jump to the event in the session replay, table alternative. |
 | Waste Inspector | DONE | Filters, evidence/counter-evidence, explain, local labels, de-duplicated impact. |
-| Progress Inspector | PARTIAL | Bounds chart, streams, regressions, stalls. Missing: jump from a point to its event in the session. |
+| Progress Inspector | DONE (2026-11-28) | Bounds chart, streams, regressions, stalls, time view, and a jump from each observed point to its event in the session replay. |
 | Prompt Doctor | DONE | Read-only audit and preview without duplicates. "Possibly lost rule" is shown as the list of removable lines. |
 | Agent Arena | DONE (2026-11-28) | Results, comparisons, plan preview, free replay and manual-run import (P7-06/P7-07). |
 | Optimization Lab | DONE (2026-11-28) | Candidates, diffs, estimated Pareto front, preview, verification status, measured Pareto (P8-01…04). |
