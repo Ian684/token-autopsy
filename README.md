@@ -11,9 +11,11 @@ A local-first profiler for **Claude Code** and **Codex CLI** sessions:
 No API key, no account, no telemetry. Your logs are read; nothing leaves your machine.
 
 [![ci](https://github.com/Ian684/token-autopsy/actions/workflows/ci.yml/badge.svg)](https://github.com/Ian684/token-autopsy/actions/workflows/ci.yml)
-**Status: pre-release.** It builds from source on Linux, macOS and Windows (CI green). No binaries have been released yet.
+**Status: v0.1.0, pre-1.0.** Binaries for Linux x86_64, macOS arm64 and Windows x86_64 are on the [Releases](https://github.com/Ian684/token-autopsy/releases) page, with SHA256SUMS; they are not code-signed. It also builds from source, and CI is green on all three OSes.
 
-![Wrapped share card (synthetic demo data)](docs/images/demo-wrapped.png)
+![Demo: profiler, waste findings, behavior graph, arena and share card (synthetic data)](docs/images/demo.gif)
+
+The GIF is recorded from the real binary on demo data with `scripts/demo-gif/`.
 
 ## Try it in a minute (synthetic data, reads none of your files)
 
@@ -109,6 +111,8 @@ Security:
 - `token-autopsy benchmark plan|run|compare MANIFEST`: Agent Arena. It compares strategies on one frozen task, using a seeded interleaved schedule, all runs in the success-rate denominator, median/IQR and a bootstrap CI. The free **replay** runner measures recorded traces and never claims more than an observed trend. `token-autopsy benchmark demo` replays a bundled synthetic experiment in seconds. For real comparisons, `benchmark register` freezes the manifest; you run your own agent by hand, and `benchmark import runs.json` measures those sessions from your scanned logs. Token Autopsy never starts a model or needs an API key ([how](docs/algorithms/experiments.md)).
 
 ![Demo flame graph (synthetic data)](docs/images/demo-flamegraph.svg)
+
+![Wrapped share card (synthetic demo data)](docs/images/demo-wrapped.png)
 
 ## Cross-checked
 

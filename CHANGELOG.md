@@ -2,12 +2,17 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will follow [Semantic Versioning](https://semver.org/) once released.
 
-Nothing has been released yet. Everything below is in the `Unreleased` section and is built from source only.
+Release binaries are on the GitHub Releases page; every archive is listed in SHA256SUMS.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-29
+
+First public release, pre-1.0: interfaces and file formats may still change.
+
+
 ### Added
-- **Release workflow:** builds Linux, macOS and Windows binaries with the Web Studio embedded, smoke-tests them, and writes SHA-256 checksums. Pushing a version tag creates a draft release that a person publishes.
+- **Release workflow:** builds Linux, macOS and Windows binaries with the Web Studio embedded, smoke-tests them, and writes SHA-256 checksums. Pushing a version tag publishes a release once every build passes, with notes taken from this file.
 - **Overview and Progress:** the Overview shows sessions and findings per period. Progress points link to their event in the session replay.
 - **Recall pass:** `diagnose --recall-sample` draws a seeded sample of sessions without findings, and `--review ID=…` records missed waste. `--labels-report` shows the miss rate with a Wilson interval.
 - **Task level:** `token-autopsy task link|unlink|list` connects sessions to a task. The flame graph can group task → session → turn → request (`?group=task`, Profiler toggle), and stays conserved.

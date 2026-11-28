@@ -36,6 +36,9 @@ Goals: I med · D high · T high · S high (numbers people can trust).
 **Unterminated final line:** consumed only when it parses as a complete JSON value at EOF (an object cannot be a strict prefix of another valid object). Otherwise it waits for the next import.
 Goals: I low · D high · T med · S med.
 
+## ADR-0027 · 2026-11-29 · Accepted (user decision)
+**Releases publish directly from a version tag.** The maintainer authorized Claude to publish releases. Pushing `vX.Y.Z`, which must equal the workspace version, builds and smoke-tests Linux x86_64, macOS arm64 and Windows x86_64. Only when all three pass does the workflow publish the release, with checksums and the CHANGELOG notes. There are no drafts, no code signing, and no crates.io or npm publishing.
+
 ## ADR-0026 · 2026-11-28 · Accepted (user decision)
 **Renamed from the working name `agentdoctor` to `token-autopsy`.** Repository: github.com/Ian684/token-autopsy. Look-alike names (`agent-doctor`, `agents-doctor`) already exist for agent tools (docs/release/NAMING.md).
 

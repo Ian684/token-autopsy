@@ -1,6 +1,6 @@
 # Releasing
 
-`.github/workflows/release.yml` builds and packages the binaries. Publishing is always a person's decision.
+`.github/workflows/release.yml` builds and packages the binaries. Publishing is authorized by the maintainer (ADR-0027): a version tag publishes once every build and smoke test passes.
 
 ## Dry run (nothing is published)
 
@@ -16,8 +16,8 @@ For Linux x86_64, macOS arm64 and Windows x86_64, the workflow:
 
 1. Set `version` in the root `Cargo.toml`, and move the `[Unreleased]` notes in CHANGELOG.md to the new version. Commit both.
 2. Push a tag that matches the version exactly, for example `v0.1.0`. A mismatched tag fails the build.
-3. The workflow then creates a **draft** GitHub Release with the three archives and `SHA256SUMS`, and checks `sha256sum -c` before uploading.
-4. Download an archive, verify it against `SHA256SUMS`, try `token-autopsy demo`, edit the notes, and press **Publish**.
+3. The workflow builds and smoke-tests all three targets. Only if every build passes does it check `sha256sum -c` and publish the GitHub Release, with the archives, `SHA256SUMS`, and notes taken from that version's CHANGELOG section.
+4. Afterwards, download one archive, verify it against `SHA256SUMS`, and run `token-autopsy demo`.
 
 ## Not done here
 

@@ -4,9 +4,10 @@ name: release
 #
 # - Run manually (Actions → release → Run workflow), or on a push that
 #   changes this file: a dry run that only uploads build artifacts.
-# - Push a tag `vX.Y.Z` matching the workspace version: additionally creates
-#   a DRAFT GitHub Release with the archives and SHA256SUMS. A person
-#   reviews and publishes it; nothing is published automatically.
+# - Push a tag `vX.Y.Z` matching the workspace version: when every build and
+#   smoke test passes, publishes a GitHub Release with the archives and
+#   SHA256SUMS; notes come from CHANGELOG.md (direct publishing authorized
+#   by the maintainer, ADR-0027).
 on:
   workflow_dispatch:
   push:
@@ -92,13 +93,20 @@ jobs:
             dist/${{ steps.pkg.outputs.archive }}.sha256
           if-no-files-found: error
 
-  draft-release:
+  release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+      - name: notes from CHANGELOG.md
+        run: |
+          v="${GITHUB_REF#refs/tags/v}"
+          awk -v h="## [$v]" 'index($0, h) == 1 {on = 1; next} on && /^## \[/ {exit} on {print}' CHANGELOG.md > notes.md
+          test -s notes.md
+          printf '\n---\nVerify downloads against SHA256SUMS. Built by the release workflow; binaries are not code-signed.\n' >> notes.md
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -109,11 +117,10 @@ jobs:
           cat *.sha256 > SHA256SUMS
           sha256sum -c SHA256SUMS
           cat SHA256SUMS
-      - name: create a DRAFT release (a person publishes it)
+      - name: publish the release (only reached when every build and smoke test passed)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${GITHUB_REF#refs/tags/}" dist/*.tar.gz dist/*.zip dist/SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-            --title "token-autopsy ${GITHUB_REF#refs/tags/}" \
-            --notes "Draft created by the release workflow. Check the archives and SHA256SUMS, then edit the notes from CHANGELOG.md and publish."
+            --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file notes.md \
+            --title "token-autopsy ${GITHUB_REF#refs/tags/}"

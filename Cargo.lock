@@ -1276,7 +1276,7 @@ dependencies = [
 
 [[package]]
 name = "token-autopsy"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "clap",
  "directories",
@@ -1294,7 +1294,7 @@ dependencies = [
 
 [[package]]
 name = "token-autopsy-adapters"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "jsonschema",
  "regex",
@@ -1306,7 +1306,7 @@ dependencies = [
 
 [[package]]
 name = "token-autopsy-air"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1314,7 +1314,7 @@ dependencies = [
 
 [[package]]
 name = "token-autopsy-analysis"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "petgraph",
  "serde",
@@ -1325,7 +1325,7 @@ dependencies = [
 
 [[package]]
 name = "token-autopsy-bench"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1338,7 +1338,7 @@ dependencies = [
 
 [[package]]
 name = "token-autopsy-experiment"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1351,7 +1351,7 @@ dependencies = [
 
 [[package]]
 name = "token-autopsy-report"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1361,7 +1361,7 @@ dependencies = [
 
 [[package]]
 name = "token-autopsy-sdk"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1372,7 +1372,7 @@ dependencies = [
 
 [[package]]
 name = "token-autopsy-server"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -1391,7 +1391,7 @@ dependencies = [
 
 [[package]]
 name = "token-autopsy-store"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "rusqlite",
  "ruzstd",
