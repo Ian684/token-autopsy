@@ -1,0 +1,46 @@
+name: perf
+# E8 on the AGENTS.md §9 reference class: GitHub's standard Linux runner for
+# public repositories (4 vCPU, 16 GB RAM, SSD). Runs on demand, or when this
+# file or the benchmark changes on main. The machine facts and the JSON
+# results are uploaded as an artifact and printed in the log summary.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/perf.yml", "crates/bench/src/perf.rs"]
+permissions:
+  contents: read
+jobs:
+  e8:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: machine
+        run: |
+          {
+            echo "## Machine"
+            echo '```'
+            echo "cpus: $(nproc)"
+            lscpu | grep -E 'Model name|Thread|Core|Socket' || true
+            free -g | head -2
+            df -h . | tail -1
+            uname -sr
+            echo '```'
+          } | tee machine.md >> "$GITHUB_STEP_SUMMARY"
+      - name: E8 (1k / 100k / 1M events, release build)
+        run: |
+          cargo run --release --locked -p token-autopsy-bench -- --perf --write | tee perf.txt
+          {
+            echo "## E8 results"
+            echo '```'
+            cat perf.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e8-reference
+          path: |
+            machine.md
+            perf.txt
+            benchmarks/results/E8-perf.json
