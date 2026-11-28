@@ -337,3 +337,64 @@ async fn findings_labels_explain_and_scan() {
     let e = get_json(&a, &format!("/api/v1/findings/{id}/explain")).await;
     assert!(!e["events"].as_array().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn experiments_are_listed_and_compared() {
+    use std::sync::atomic::AtomicBool;
+    let store = Store::open_in_memory().unwrap();
+    let l = agentdoctor_experiment::load(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic/arena/manifest.json"),
+    )
+    .unwrap();
+    let (batch, _) = agentdoctor_experiment::record::run_and_record(
+        &store,
+        &l,
+        &PriceTable::builtin(),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    let cli_view = agentdoctor_experiment::record::compare_refs(&store, None, None).unwrap();
+    let a = router(AppState::new(
+        store,
+        TOKEN.into(),
+        PORT,
+        true,
+        PriceTable::builtin(),
+        "test",
+    ));
+    let list = get_json(&a, "/api/v1/experiments").await;
+    assert_eq!(list["items"][0]["batch_id"], batch.as_str());
+    assert_eq!(list["items"][0]["runs"], 24);
+    let d = get_json(&a, &format!("/api/v1/experiments/{batch}")).await;
+    assert_eq!(d["runs"].as_array().unwrap().len(), 24);
+    assert_eq!(d["comparisons"][0]["verdict"], "observed_trend");
+    // Same numbers as the CLI/library view.
+    assert_eq!(
+        d["comparisons"][0]["median_tokens_delta"],
+        serde_json::json!(cli_view.median_tokens_delta)
+    );
+    let c = get_json(
+        &a,
+        &format!("/api/v1/experiments/compare?a={batch}:A&b={batch}:B"),
+    )
+    .await;
+    assert_eq!(c["delta_ci95"], serde_json::json!(cli_view.delta_ci95));
+    let (s, _, _) = send(
+        &a,
+        req("GET", "/api/v1/experiments/nope")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // There is no endpoint that starts runs or reads a manifest by path.
+    let (s, _, _) = send(
+        &a,
+        req("POST", "/api/v1/experiments")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::METHOD_NOT_ALLOWED);
+}

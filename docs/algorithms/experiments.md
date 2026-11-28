@@ -1,0 +1,107 @@
+# Agent Arena: experiments (AGENTS.md §6.5)
+
+Code: `crates/experiment`. CLI: `agentdoctor benchmark …`. Decision: ADR-0019.
+
+## Manifest (`agentdoctor-experiment/1`)
+
+```json
+{
+  "schema": "agentdoctor-experiment/1",
+  "experiment_id": "arena-demo",
+  "hypothesis": "…",
+  "task": {"task_id": "arena-demo", "baseline": "<commit or tree hash>", "acceptance": "spec.json"},
+  "agent": {"name": "claude-code", "model": "…", "version": "…"},
+  "environment": {"tools_permissions": "…", "machine": "…", "dependency_lock": "…", "network": "…", "cache": "…"},
+  "arms": [{"arm_id": "A", "role": "baseline", "strategy": "…"},
+           {"arm_id": "B", "role": "candidate", "strategy": "…", "patch": "optional/file"}],
+  "repeats": 12, "seed": 7, "order": "interleaved",
+  "limits": {"max_tokens_per_run": 400000, "max_wall_s_per_run": null, "max_total_tokens": 20000000},
+  "quality_gate": {"non_inferiority_margin": 0.05, "pre_registered": true, "min_runs_per_arm": 10},
+  "replay": {"provider": "claude_code", "traces": {"A": ["traces/A-01.jsonl", "…"], "B": ["…"]}}
+}
+```
+
+Validation rules:
+
+- Unknown fields are errors.
+- There are 2–8 arms, with exactly one baseline.
+- `repeats` is in 1..1000.
+- Limits are > 0 when set.
+- In `replay`, every arm lists exactly `repeats` distinct traces.
+- The acceptance spec's `task_id` must equal the manifest's.
+
+All input paths are relative to the manifest. After symlinks are resolved they must stay inside its folder.
+
+**Manifest ID**: `experiment_id@` + a hash of the manifest, the spec version and the SHA-256 digest of every input file.
+
+## Schedule
+
+A SplitMix64 generator seeded by `seed` drives the schedule.
+
+- `interleaved` (the default): each round runs every arm once, in shuffled order. Time trends therefore hit both arms equally.
+- `random`: the whole list of runs is shuffled.
+
+## Replay runner
+
+For each scheduled run:
+
+1. Ingest the run's trace into a **new in-memory store**. No history from other sessions is mixed in.
+2. Sort usage by time. Walk the requests until a limit is reached:
+   - `max_tokens_per_run` triggers at the first request whose running known total reaches the limit. That request is still counted, and the note says the run *may exceed* the limit. This is the only boundary a real runner could observe too.
+   - `max_wall_s_per_run` triggers at start + limit.
+   - Results and usage after the stop point are ignored.
+3. Match the acceptance checks against the agent's own command runs (`observe`, salted command fingerprint), as in Progress.
+4. Set the status:
+
+   | Status | Meaning |
+   |---|---|
+   | `succeeded` | Every required check passed at the end. |
+   | `failed` | A required check's last result was a failure. |
+   | `unverified` | Nothing failed, but some required check was never seen. |
+   | `censored` | A limit stopped the run before acceptance. |
+   | `cancelled` | The run never ran: the batch was cancelled or `max_total_tokens` was used up. |
+   | `error` | The input could not be read. |
+
+Each run stores only sanitized numbers:
+
+- known tokens, requests and unknown requests;
+- tokens-to-acceptance (successes only);
+- wall time;
+- regressions;
+- final progress bounds;
+- cost, only when every request was priced, otherwise N/A;
+- the input digest.
+
+Nothing from the trace's content is stored.
+
+## Comparison (baseline vs candidate)
+
+- **Success rate** = successes / all scheduled runs, so cancelled, censored and failed runs count as non-successes. It comes with a Wilson 95% interval.
+- **Known tokens per run** (all runs that ran) and **wall time** are reported as median with IQR (R type 7 quantiles). **Tokens-to-acceptance** covers successful runs only and always shows its n.
+- **Δ** = median(candidate) − median(baseline). Its 95% CI is a percentile bootstrap: 2,000 resamples, seeded by the manifest seed. The CI is only computed when both arms have ≥ `min_runs_per_arm` runs; otherwise the comparison is **exploratory**.
+- **Quality maintained** = candidate success rate ≥ baseline − margin, and candidate regressions per run ≤ baseline's.
+- **Savings ratio** `1 − median(candidate)/median(baseline)` is shown only when quality is maintained, the data are comparable and the baseline is > 0.
+- **Comparable**: arms from the same batch always are. Arms from different batches must share the spec version, task, baseline, agent/model/version and runner. Such a comparison also carries a note that the runs were not interleaved.
+
+Verdicts, checked in this order:
+
+| Verdict | When |
+|---|---|
+| `not_comparable` | the comparability rules fail |
+| `quality_not_maintained` | the quality gate fails (no savings figure) |
+| `observed_trend` | exploratory sample, **or a replay runner**, or a gate that was not pre-registered |
+| `candidate_uses_more` | the CI lies entirely above 0 |
+| `no_difference_detected` | the CI contains 0 |
+| `verified_improvement` | live runner, pre-registered gate, enough runs, CI entirely below 0 |
+
+A replay can only report `observed_trend`, because the traces themselves decide the outcome. This tests the measuring machinery, not whether a strategy works.
+
+## Synthetic demo
+
+`fixtures/synthetic/arena` contains a manifest, a spec and 24 traces, generated by `cargo run -p agentdoctor-bench -- --export-arena` (seed 2026). Arm A re-reads files and needs more attempts. Arm B reads once. Both arms fail some runs, and one A run hits the per-run token limit. **The difference was written into the generator**, so the numbers in `benchmarks/results/E6-replay-synthetic.md` show only that the pipeline measures what was recorded.
+
+## Not built yet
+
+- **Live runner.** It needs one isolated worktree per run from the baseline, no secrets, resource and network limits, cancellation, and the user's approval for every batch.
+- Starting runs or importing batches from the Web page.
+- StrategyPatch application (Phase 8).

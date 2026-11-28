@@ -1,9 +1,18 @@
 # STATUS
 
-_Last updated: 2026-11-27_
+_Last updated: 2026-11-28_
 
 ## Current phase
-Phase 5 (P0 release) is IN_PROGRESS: the Web Studio and API are done; lint/E2E and release packaging remain. Phase 4 Diagnostics is also IN_PROGRESS. Rules R01–R06, fingerprints, `diagnose`, labelling tools, the synthetic E2/E5 and the behaviour graph are done. Remaining: E3 (P4-09), graph-backed evidence (P4-11), and real-data labels (P4-07b, BLOCKED on the user). Phase 3 has only the task level (P3-05) left. Open items from earlier phases: P0-04 naming, P0-05 related work, P2-06 watch, P2-07 ccusage cross-check.
+Phase 7 (Experiments) is IN_PROGRESS. Manifests, the replay runner, comparisons, CLI, API and the Web page are done; the isolated live runner (P7-06) remains. Phase 6 is done except P6-08 (real tasks). Phase 4 still has E3 (P4-09), graph-backed evidence (P4-11) and real-data labels (P4-07b, BLOCKED on the user). Phase 5 still has release packaging (P5-08, needs authorization to publish).
+
+## Update 2026-11-28 (twelfth round): Phase 7 Agent Arena (replay)
+- New crate `agentdoctor-experiment` and DB migration 7. Manifests are validated, every input is digested into the manifest ID, and paths are confined to the manifest folder. The schedule is seeded and interleaved.
+- Replay runner: a fresh store per run; limits apply at request boundaries (censored runs); a batch budget and cancellation are supported; every run is kept.
+- Comparison: success rate over all runs with a Wilson CI; median/IQR; bootstrap CI; savings only when quality is maintained. A replay never yields more than an "observed trend".
+- `agentdoctor benchmark plan/run/runs/show/compare/demo`. Read-only API `/experiments…` and a Web **Agent Arena** page.
+- E6 replay on 24 synthetic traces: benchmarks/results/E6-replay-synthetic.md. It checks the machinery only.
+- Full `scripts/check.ps1` passes, including 13 E2E tests. Fixed a layout bug found by the 375 px test: the content grid column now has `minmax(0, 1fr)`.
+- Not done: the live runner (P7-06, needs design plus per-batch quota approval), starting runs from the Web page (P7-07), and real E6 (P7-08, BLOCKED).
 
 ## Update 2026-11-28 (eleventh round): Phase 6 web pages
 - Progress Inspector and Prompt Doctor pages in the Web Studio. The demo now includes an acceptance spec. The audit API accepts pasted text only and never opens file paths.

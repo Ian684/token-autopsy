@@ -22,4 +22,6 @@ There is no public channel yet. One will be set up before the first release (TAS
 | Web Studio | XSS | React escapes text; no `dangerouslySetInnerHTML`; CSP `default-src 'none'; script-src 'self'`; no inline scripts; no external resources; `frame-ancestors 'none'` | Implemented; `security_headers_on_everything` |
 | Web Studio | Sensitive content on screen | Only "Show original log lines" reads content, live from the user's own files and never stored; API responses are `no-store` | Implemented |
 | Web Studio | Side effects via GET | GET never writes; the only writes are POST label and POST rescan of already-authorized folders (refused in demo) | Implemented; tests |
+| Experiment manifests | Reading files outside the experiment, or a changed input being reused under the same ID | Input paths must be relative and resolve (after symlinks) inside the manifest folder; every input is digested into the manifest ID; the API never opens manifests by path and cannot start runs | Implemented; tests |
+| Live experiment runs | Spending quota or money, leaking secrets, side effects in the user's repo | Not built: `--runner live` is rejected. Any future live run needs an isolated runner and per-batch approval (ADR-0019) | Not started |
 | Future exports | Secret leakage, CSV formula injection | Planned: aggregate by default, preview, redaction | Not started |

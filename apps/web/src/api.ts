@@ -220,6 +220,83 @@ export type PromptAuditResponse = {
   compacted_preview: string;
 };
 
+export type Dist = { n: number; median: number | null; q1: number | null; q3: number | null; min: number | null; max: number | null };
+export type RunStatus = "succeeded" | "failed" | "unverified" | "censored" | "cancelled" | "error";
+export type RunResult = {
+  seq: number;
+  arm_id: string;
+  repeat: number;
+  status: RunStatus;
+  tokens_known: number;
+  requests: number;
+  unknown_requests: number;
+  tokens_to_acceptance: number | null;
+  wall_ms: number | null;
+  regressions: number;
+  final_lower: number | null;
+  final_upper: number | null;
+  cost_usd: string | null;
+  cost_coverage: string;
+  censored_by: string | null;
+  note: string;
+};
+export type ArmStats = {
+  arm_id: string;
+  runs: number;
+  status_counts: Record<string, number>;
+  successes: number;
+  success_rate: number | null;
+  success_ci95: [number, number] | null;
+  tokens_total: Dist;
+  tokens_to_acceptance: Dist;
+  wall_ms: Dist;
+  regressions: number;
+  unknown_requests: number;
+  cost_usd: Dist;
+};
+export type Verdict =
+  | "not_comparable"
+  | "quality_not_maintained"
+  | "observed_trend"
+  | "no_difference_detected"
+  | "candidate_uses_more"
+  | "verified_improvement";
+export type Comparison = {
+  baseline: ArmStats;
+  candidate: ArmStats;
+  runner: string;
+  median_tokens_delta: number | null;
+  delta_ci95: [number, number] | null;
+  bootstrap_resamples: number;
+  savings_ratio: number | null;
+  quality_maintained: boolean;
+  exploratory: boolean;
+  verdict: Verdict;
+  reasons: string[];
+};
+export type Batch = { batch_id: string; manifest_id: string; experiment_id: string; runner: string; started_at: string; finished_at: string | null; status: string; note: string | null; runs: number };
+export type ExperimentDetail = {
+  data: DataLabel;
+  batch_id: string;
+  runner: string;
+  manifest: {
+    spec_id: string;
+    manifest: {
+      experiment_id: string;
+      hypothesis: string | null;
+      task: { task_id: string; baseline: string };
+      agent: { name: string; model: string | null; version: string | null };
+      arms: { arm_id: string; role: "baseline" | "candidate"; strategy: string }[];
+      repeats: number;
+      seed: number;
+      order: string;
+      quality_gate: { non_inferiority_margin: number; pre_registered: boolean; min_runs_per_arm: number };
+    };
+  };
+  runs: RunResult[];
+  comparisons: (Comparison | { error: string })[];
+};
+
 const KEY = "agentdoctor.token";
 
 /** Reads #token=… once, keeps it for this tab, and clears it from the URL. */
@@ -286,6 +363,8 @@ export function client(token: string) {
     specs: () => call<{ data: DataLabel; items: { spec_id: string; task_id: string; version: string }[] }>("/progress/specs"),
     progress: (spec: string, session?: string | null) => call<ProgressResponse>(`/progress/${encodeURIComponent(spec)}${qs({ session })}`),
     promptAudit: (text: string) => call<PromptAuditResponse>("/prompt/audit", { method: "POST", body: JSON.stringify({ text }) }),
+    experiments: () => call<{ data: DataLabel; items: Batch[] }>("/experiments"),
+    experiment: (id: string) => call<ExperimentDetail>(`/experiments/${encodeURIComponent(id)}`),
     rescan: () => call<{ files: number; failures: number; report: { usage_inserted: number; events_inserted: number } }>("/scan", { method: "POST" }),
   };
 }

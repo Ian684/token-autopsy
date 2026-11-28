@@ -1,0 +1,26 @@
+{
+  "baseline": "synthetic-baseline-0001",
+  "checks": [
+    {
+      "check_id": "build",
+      "description": "cargo build succeeds",
+      "observe": {
+        "command": "cargo build"
+      },
+      "required": true,
+      "weight": 1
+    },
+    {
+      "check_id": "tests",
+      "description": "cargo test succeeds",
+      "observe": {
+        "command": "cargo test"
+      },
+      "required": true,
+      "weight": 3
+    }
+  ],
+  "schema": "agentdoctor-acceptance/1",
+  "source": "synthetic (crates/bench/src/scenarios.rs arena())",
+  "task_id": "arena-demo"
+}

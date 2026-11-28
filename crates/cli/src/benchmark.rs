@@ -1,0 +1,384 @@
+//! `agentdoctor benchmark …`: Agent Arena on the command line (AGENTS.md §6.5).
+
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+
+use agentdoctor_experiment::compare::{ArmStats, Comparison};
+use agentdoctor_experiment::record::{compare_refs, load_batch, run_and_record};
+use agentdoctor_experiment::replay::Status;
+use agentdoctor_experiment::stats::Dist;
+use agentdoctor_experiment::{load, schedule};
+use agentdoctor_store::Store;
+use clap::{Subcommand, ValueEnum};
+use serde_json::json;
+
+use crate::{R, group};
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum RunnerArg {
+    /// Replays recorded traces: free, executes nothing, cannot prove savings.
+    Replay,
+}
+
+#[derive(Subcommand)]
+pub enum BenchCmd {
+    /// Replay the bundled synthetic Arena demo in memory (reads none of your data).
+    Demo {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Validate a manifest and preview exactly what a run would do.
+    Plan {
+        manifest: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run every scheduled run of a manifest and store the results.
+    Run {
+        manifest: PathBuf,
+        #[arg(long, value_enum, default_value = "replay")]
+        runner: RunnerArg,
+        /// Price file merged over the built-in table (for cost estimates).
+        #[arg(long)]
+        prices: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List stored experiment batches.
+    Runs {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Every run of one batch, failed and cancelled ones included.
+    Show {
+        batch: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Compare two arms (`BATCH:ARM` or `ARM` in the latest batch). With no
+    /// arguments: baseline vs first candidate of the latest batch.
+    Compare {
+        a: Option<String>,
+        b: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+fn num(x: Option<f64>) -> String {
+    x.map_or("n/a".into(), |v| group(v.round() as u64))
+}
+
+fn dist_line(d: &Dist) -> String {
+    match (d.median, d.q1, d.q3) {
+        (Some(m), Some(a), Some(b)) => format!(
+            "{} [IQR {}–{}] n={}",
+            num(Some(m)),
+            num(Some(a)),
+            num(Some(b)),
+            d.n
+        ),
+        _ => "n/a (n=0)".into(),
+    }
+}
+
+fn print_arm(s: &ArmStats) {
+    let counts: Vec<String> = s
+        .status_counts
+        .iter()
+        .map(|(k, v)| format!("{k} {v}"))
+        .collect();
+    println!(
+        "  {}: {} runs ({})\n    success {}/{} = {}{}\n    known tokens per run {}\n    tokens to acceptance (successes) {}\n    wall time ms {}\n    regressions {}; unknown requests {}; cost {}",
+        s.arm_id,
+        s.runs,
+        counts.join(", "),
+        s.successes,
+        s.runs,
+        s.success_rate
+            .map_or("n/a".into(), |r| format!("{:.0}%", r * 100.0)),
+        s.success_ci95.map_or(String::new(), |(a, b)| format!(
+            " (95% CI {:.0}–{:.0}%)",
+            a * 100.0,
+            b * 100.0
+        )),
+        dist_line(&s.tokens_total),
+        dist_line(&s.tokens_to_acceptance),
+        dist_line(&s.wall_ms),
+        s.regressions,
+        s.unknown_requests,
+        match s.cost_usd.median {
+            Some(m) => format!("median ${m:.6} over {} fully priced runs", s.cost_usd.n),
+            None => "N/A (no fully priced run)".into(),
+        }
+    );
+}
+
+pub fn print_comparison(c: &Comparison) {
+    println!("Comparison ({} runner)", c.runner);
+    print_arm(&c.baseline);
+    print_arm(&c.candidate);
+    println!(
+        "  median known tokens, candidate − baseline: {}{}",
+        c.median_tokens_delta
+            .map_or("n/a".into(), |d| format!("{d:+.0}")),
+        c.delta_ci95
+            .map_or(" (no CI: exploratory)".into(), |(a, b)| format!(
+                " (bootstrap 95% CI {a:+.0} to {b:+.0}, {} resamples)",
+                c.bootstrap_resamples
+            ))
+    );
+    println!(
+        "  savings ratio 1 − candidate/baseline: {}",
+        c.savings_ratio.map_or(
+            "not reported (quality not maintained or not comparable)".into(),
+            |s| if c.runner == "live" { format!("{:.1}%", s * 100.0) } else { format!("{:.1}% of the recorded traces (a property of the traces, not evidence of a real saving)", s * 100.0) }
+        )
+    );
+    println!(
+        "  verdict: {}",
+        serde_json::to_value(c.verdict)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default()
+    );
+    for r in &c.reasons {
+        println!("    – {r}");
+    }
+}
+
+pub fn bench_cmd(store: Option<&Store>, cmd: BenchCmd) -> R<()> {
+    match cmd {
+        BenchCmd::Demo { json } => {
+            let dir =
+                std::env::temp_dir().join(format!("{}-arena-{}", crate::APP, std::process::id()));
+            let mem = Store::open_in_memory()?;
+            let res = crate::arena_demo_into(&mem, &dir);
+            let _ = std::fs::remove_dir_all(&dir);
+            res?;
+            let c = compare_refs(&mem, None, None)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"data": "DEMO", "comparison": c}))?
+                );
+            } else {
+                println!("DEMO — synthetic traces replayed through the real pipeline (24 runs).\n");
+                print_comparison(&c);
+            }
+            Ok(())
+        }
+        BenchCmd::Plan { manifest, json } => {
+            let l = load(&manifest)?;
+            let m = &l.manifest;
+            let slots = schedule(m);
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "manifest_id": l.manifest_id,
+                        "spec_id": l.spec.id(),
+                        "manifest": m,
+                        "digests": l.digests,
+                        "schedule": slots,
+                        "runners": {
+                            "replay": m.replay.is_some(),
+                            "live": "not available in this version",
+                        },
+                    }))?
+                );
+                return Ok(());
+            }
+            println!(
+                "Experiment {}  (manifest {})",
+                m.experiment_id, l.manifest_id
+            );
+            if let Some(h) = &m.hypothesis {
+                println!("  hypothesis: {h}");
+            }
+            println!(
+                "  task {} at baseline {}; acceptance spec {} ({} checks)",
+                m.task.task_id,
+                m.task.baseline,
+                l.spec.id(),
+                l.spec.checks.len()
+            );
+            println!(
+                "  agent {} model {} version {}",
+                m.agent.name,
+                m.agent.model.as_deref().unwrap_or("unknown"),
+                m.agent.version.as_deref().unwrap_or("unknown")
+            );
+            for a in &m.arms {
+                println!(
+                    "  arm {} ({}): {}{}",
+                    a.arm_id,
+                    if a.role == agentdoctor_experiment::Role::Baseline {
+                        "baseline"
+                    } else {
+                        "candidate"
+                    },
+                    a.strategy,
+                    a.patch
+                        .as_ref()
+                        .map_or(String::new(), |p| format!(" [patch {p}]"))
+                );
+            }
+            println!(
+                "  {} repeats × {} arms = {} runs, order {}, seed {}",
+                m.repeats,
+                m.arms.len(),
+                slots.len(),
+                if m.order == agentdoctor_experiment::Order::Random {
+                    "random"
+                } else {
+                    "interleaved"
+                },
+                m.seed
+            );
+            let order: Vec<String> = slots
+                .iter()
+                .take(8)
+                .map(|s| format!("{}{}", s.arm_id, s.repeat + 1))
+                .collect();
+            println!(
+                "  schedule: {}{}",
+                order.join(" "),
+                if slots.len() > 8 { " …" } else { "" }
+            );
+            let lim = &m.limits;
+            println!(
+                "  limits: tokens/run {}, wall s/run {}, batch tokens {}",
+                lim.max_tokens_per_run.map_or("none".into(), group),
+                lim.max_wall_s_per_run
+                    .map_or("none".into(), |x| x.to_string()),
+                lim.max_total_tokens.map_or("none".into(), group)
+            );
+            let g = &m.quality_gate;
+            println!(
+                "  quality gate: success rate may drop ≤ {:.0} points, {}; ≥ {} runs per arm for a CI",
+                g.non_inferiority_margin * 100.0,
+                if g.pre_registered {
+                    "pre-registered"
+                } else {
+                    "NOT pre-registered"
+                },
+                g.min_runs_per_arm
+            );
+            match &m.replay {
+                Some(r) => println!(
+                    "  runner replay: {} recorded {} traces, digested; nothing is executed, no model is called",
+                    r.traces.values().map(Vec::len).sum::<usize>(),
+                    r.provider
+                ),
+                None => println!("  runner replay: not configured (no `replay` section)"),
+            }
+            println!("  runner live: not available in this version");
+            Ok(())
+        }
+        BenchCmd::Run {
+            manifest,
+            runner: RunnerArg::Replay,
+            prices,
+            json,
+        } => {
+            let store = store.ok_or("no database")?;
+            let l = load(&manifest)?;
+            let table = agentdoctor_server::service::price_table(prices.as_deref())?;
+            let cancel = AtomicBool::new(false);
+            let (batch, runs) = run_and_record(store, &l, &table, &cancel, |r| {
+                if !json {
+                    eprintln!(
+                        "  #{:<3} {}{:<3} {:<10} {:>9} tokens  to acceptance {:>9}  {}",
+                        r.seq + 1,
+                        r.arm_id,
+                        r.repeat + 1,
+                        r.status.as_str(),
+                        group(r.tokens_known),
+                        r.tokens_to_acceptance.map_or("—".into(), group),
+                        r.censored_by.as_deref().unwrap_or(&r.note)
+                    );
+                }
+            })?;
+            let cmp = compare_refs(store, None, None)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &json!({"batch_id": batch, "runs": runs, "comparison": cmp})
+                    )?
+                );
+            } else {
+                println!(
+                    "Stored batch {batch}: {} runs ({} errors).\n",
+                    runs.len(),
+                    runs.iter().filter(|r| r.status == Status::Error).count()
+                );
+                print_comparison(&cmp);
+            }
+            Ok(())
+        }
+        BenchCmd::Runs { json } => {
+            let store = store.ok_or("no database")?;
+            let list = store.batches()?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&list)?);
+            } else if list.is_empty() {
+                println!(
+                    "No experiment batches yet. Try `{} benchmark run fixtures/synthetic/arena/manifest.json`.",
+                    crate::APP
+                );
+            } else {
+                for b in list {
+                    println!(
+                        "{}  {}  {} runs  {}  started {}",
+                        b.batch_id, b.runner, b.runs, b.status, b.started_at
+                    );
+                }
+            }
+            Ok(())
+        }
+        BenchCmd::Show { batch, json } => {
+            let store = store.ok_or("no database")?;
+            let b = load_batch(store, &batch)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &json!({"batch_id": b.batch_id, "runner": b.runner, "manifest": b.record, "runs": b.runs})
+                    )?
+                );
+                return Ok(());
+            }
+            println!(
+                "Batch {} ({} runner), experiment {}",
+                b.batch_id, b.runner, b.manifest.experiment_id
+            );
+            for r in &b.runs {
+                println!(
+                    "  #{:<3} {}{:<3} {:<10} {:>9} known tokens ({} requests, {} unknown)  regressions {}  {}",
+                    r.seq + 1,
+                    r.arm_id,
+                    r.repeat + 1,
+                    r.status.as_str(),
+                    group(r.tokens_known),
+                    r.requests,
+                    r.unknown_requests,
+                    r.regressions,
+                    r.censored_by.as_deref().unwrap_or(&r.note)
+                );
+            }
+            Ok(())
+        }
+        BenchCmd::Compare { a, b, json } => {
+            let store = store.ok_or("no database")?;
+            let c = compare_refs(store, a.as_deref(), b.as_deref())?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&c)?);
+            } else {
+                print_comparison(&c);
+            }
+            Ok(())
+        }
+    }
+}

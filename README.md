@@ -34,6 +34,7 @@ Security:
 
 - `agentdoctor progress …`: progress against an acceptance spec you write (frozen, versioned). It shows lower/upper bounds and keeps the agent's own observed test runs, your trusted runner (`--yes`, no shell) and manual marks apart. It detects regressions, reports tokens-to-acceptance and finds R08 stalls. No spec, no percentage ([how](docs/algorithms/progress.md)).
 - `agentdoctor prompt audit AGENTS.md`: a read-only check of instruction files for size, duplicates and candidate conflicts (R07).
+- `agentdoctor benchmark plan|run|compare MANIFEST`: Agent Arena. It compares strategies on one frozen task, using a seeded interleaved schedule, all runs in the success-rate denominator, median/IQR and a bootstrap CI. The free **replay** runner measures recorded traces and never claims more than an observed trend. `agentdoctor benchmark demo` replays a bundled synthetic experiment in seconds. A live runner is not built yet ([how](docs/algorithms/experiments.md)).
 
 ![Demo flame graph (synthetic data)](docs/images/demo-flamegraph.svg)
 

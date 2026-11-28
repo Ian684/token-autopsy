@@ -1247,3 +1247,72 @@ pub fn e4() -> Vec<E4Scenario> {
     }
     v
 }
+
+// ---------------- E6 replay: Arena demo traces ----------------
+
+pub const ARENA_SPEC: &str = r#"{"schema":"agentdoctor-acceptance/1","task_id":"arena-demo","baseline":"synthetic-baseline-0001","source":"synthetic (crates/bench/src/scenarios.rs arena())","checks":[
+ {"check_id":"build","description":"cargo build succeeds","weight":1,"required":true,"observe":{"command":"cargo build"}},
+ {"check_id":"tests","description":"cargo test succeeds","weight":3,"required":true,"observe":{"command":"cargo test"}}]}"#;
+
+/// One recorded trace per (arm, repeat). Arm `A` re-reads files and retries
+/// more often; arm `B` reads once and needs fewer attempts. Both fail some
+/// runs. The difference is written into the generator, so a replay of these
+/// traces checks the Arena machinery, never whether a strategy works.
+pub fn arena(repeats: u32, seed: u64) -> Vec<(&'static str, u32, String)> {
+    use agentdoctor_experiment::Rng;
+    let mut rng = Rng::new(seed);
+    let mut out = Vec::new();
+    for arm in ["A", "B"] {
+        for r in 0..repeats {
+            let sid = format!("arena-{arm}-{:02}", r + 1);
+            let mut b = B::new(&sid);
+            b.prompt();
+            let files = ["src/lib.rs", "src/parse.rs", "tests/it.rs"];
+            let rereads = if arm == "A" { 1 + rng.below(3) } else { 0 };
+            for f in files {
+                b.grow(1_500).tool("Read", read(f), "1 fn x() {}", false);
+            }
+            for _ in 0..rereads {
+                for f in files {
+                    b.grow(1_500).tool("Read", read(f), "1 fn x() {}", false);
+                }
+            }
+            let attempts = if arm == "A" {
+                2 + rng.below(4)
+            } else {
+                1 + rng.below(3)
+            };
+            b.grow(400).tool("Bash", sh("cargo build"), BUILD_OK, false);
+            for i in 0..attempts {
+                b.grow(2_000).tool(
+                    "Edit",
+                    edit("src/parse.rs", &format!("v{i}"), &format!("v{}", i + 1)),
+                    "ok",
+                    false,
+                );
+                b.grow(1_200)
+                    .tool("Bash", sh("cargo test"), TEST_FAIL, true);
+            }
+            // ~1 in 6 runs never reach a passing test suite.
+            let succeeds = rng.below(6) != 0;
+            b.grow(2_000)
+                .tool("Edit", edit("src/parse.rs", "fix", "fixed"), "ok", false);
+            if succeeds {
+                b.grow(1_200).tool("Bash", sh("cargo test"), OK_TEST, false);
+                // A sometimes breaks the build after acceptance, then repairs it.
+                if arm == "A" && rng.below(4) == 0 {
+                    b.grow(2_000)
+                        .tool("Edit", edit("src/lib.rs", "a", "b"), "ok", false)
+                        .tool("Bash", sh("cargo test"), TEST_FAIL, true)
+                        .tool("Edit", edit("src/lib.rs", "b", "a"), "ok", false)
+                        .tool("Bash", sh("cargo test"), OK_TEST, false);
+                }
+            } else {
+                b.grow(1_200)
+                    .tool("Bash", sh("cargo test"), TEST_FAIL, true);
+            }
+            out.push((arm, r, b.done()));
+        }
+    }
+    out
+}

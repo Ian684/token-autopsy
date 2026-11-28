@@ -1,4 +1,4 @@
-﻿# DECISIONS (ADR log)
+# DECISIONS (ADR log)
 
 Format: ID · date · status · decision · reasoning · contribution to the four goals (Innovation / Depth / Token efficiency / Stars: high/med/low).
 
@@ -36,6 +36,21 @@ Goals: I med · D high · T high · S high (numbers people can trust).
 **Unterminated final line:** consumed only when it parses as a complete JSON value at EOF (an object cannot be a strict prefix of another valid object). Otherwise it waits for the next import.
 Goals: I low · D high · T med · S med.
 
+## ADR-0019 · 2026-11-28 · Accepted
+**Agent Arena: manifests, a free replay runner, and verdicts that cannot overclaim** (new crate `agentdoctor-experiment`, DB migration 7).
+1. An `agentdoctor-experiment/1` manifest fixes the task and baseline, the acceptance spec, arms (exactly one baseline), agent/model/version, the environment notes, repeats, seed, order and limits, plus a quality gate (non-inferiority margin, pre-registration, minimum runs). The manifest ID hashes all of that **and the digest of every input file**, so a changed trace or spec makes a different experiment. Input paths must be relative and resolve, after following symlinks, inside the manifest's folder.
+2. The schedule is seeded (SplitMix64). By default it is interleaved: every round runs each arm once, with the arms shuffled.
+3. The **replay** runner ingests one recorded trace per run into a fresh in-memory store, then measures it with the normal progress pipeline. Traces are never reused to inflate n. Per-run limits apply at the observable request boundary, and the request that crosses the limit is still counted and disclosed. The batch token budget and cancellation mark the remaining runs `cancelled`. Every run is stored, failed and cancelled ones included, with counts and statuses only.
+4. Comparison:
+   - Success rate uses all runs as denominator (Wilson CI).
+   - Tokens and time are reported as median/IQR. Tokens-to-acceptance covers successes only, with n.
+   - The CI is a seeded percentile bootstrap of the median difference, computed only when each arm has at least `min_runs_per_arm` runs; below that the comparison is exploratory.
+   - The savings ratio is shown only when quality is maintained and the data are comparable.
+   - The verdict is one of: not comparable, quality not maintained, observed trend, no difference, candidate uses more, or verified improvement. **A replay can at most give "observed trend"**: recorded traces cannot show that a strategy changes model behaviour. "Verified improvement" needs a live runner, a pre-registered gate, enough runs, and a CI entirely below zero.
+5. The API and Web page only read experiments. Runs are started from the CLI, so the HTTP API never opens a manifest by path.
+6. The **live runner is not built yet.** `--runner live` is rejected as an invalid argument, and `plan` says it is unavailable. Building it needs an isolated runner design (worktree per run, no secrets, resource limits, cancellation). Running it needs the user's approval per batch, because it spends model quota.
+
+Goals: I high (the counterfactual part of the product, with built-in honesty limits) · D high (seeded schedule, bootstrap, censoring) · T med (free replay validates the machinery before any paid run) · S med (`benchmark demo` works offline in seconds).
 ## ADR-0018 · 2026-11-27 · Accepted
 **TypeScript 6 for the Web Studio; E2E on the real binary.** typescript-eslint 8.74 refuses TypeScript 7.0 (the native port), so the web app pins `typescript@6`. Revisit when typescript-eslint supports TS ≥7.1. The E2E suite starts `agentdoctor dashboard --demo --port 0` and reads the token from stdout, so it covers the true fixture → DB → analyzer → API → UI chain (§10). Locally it drives the system Edge, so there is no browser download; CI installs Playwright Chromium.
 Goals: D med · T med · S med.

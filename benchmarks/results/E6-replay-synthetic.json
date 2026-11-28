@@ -1,0 +1,116 @@
+{
+  "comparison": {
+    "baseline": {
+      "arm_id": "A",
+      "cost_usd": {
+        "max": null,
+        "median": null,
+        "min": null,
+        "n": 0,
+        "q1": null,
+        "q3": null
+      },
+      "regressions": 1,
+      "runs": 12,
+      "status_counts": {
+        "censored": 1,
+        "failed": 1,
+        "succeeded": 10
+      },
+      "success_ci95": [
+        0.5519636426153274,
+        0.9530358523851776
+      ],
+      "success_rate": 0.8333333333333334,
+      "successes": 10,
+      "tokens_to_acceptance": {
+        "max": 351600.0,
+        "median": 288880.0,
+        "min": 206200.0,
+        "n": 10,
+        "q1": 232560.0,
+        "q3": 288880.0
+      },
+      "tokens_total": {
+        "max": 420320.0,
+        "median": 288880.0,
+        "min": 206200.0,
+        "n": 12,
+        "q1": 274800.0,
+        "q3": 325730.0
+      },
+      "unknown_requests": 0,
+      "wall_ms": {
+        "max": 108000.0,
+        "median": 90000.0,
+        "min": 75000.0,
+        "n": 12,
+        "q1": 87500.0,
+        "q3": 96250.0
+      }
+    },
+    "bootstrap_resamples": 2000,
+    "candidate": {
+      "arm_id": "B",
+      "cost_usd": {
+        "max": null,
+        "median": null,
+        "min": null,
+        "n": 0,
+        "q1": null,
+        "q3": null
+      },
+      "regressions": 0,
+      "runs": 12,
+      "status_counts": {
+        "failed": 1,
+        "succeeded": 11
+      },
+      "success_ci95": [
+        0.6461140782014047,
+        0.9851352905492264
+      ],
+      "success_rate": 0.9166666666666666,
+      "successes": 11,
+      "tokens_to_acceptance": {
+        "max": 137020.0,
+        "median": 98700.0,
+        "min": 66780.0,
+        "n": 11,
+        "q1": 98700.0,
+        "q3": 137020.0
+      },
+      "tokens_total": {
+        "max": 137020.0,
+        "median": 98700.0,
+        "min": 66780.0,
+        "n": 12,
+        "q1": 98700.0,
+        "q3": 137020.0
+      },
+      "unknown_requests": 0,
+      "wall_ms": {
+        "max": 60000.0,
+        "median": 50000.0,
+        "min": 40000.0,
+        "n": 12,
+        "q1": 50000.0,
+        "q3": 60000.0
+      }
+    },
+    "delta_ci95": [
+      -232720.0,
+      -151860.0
+    ],
+    "exploratory": false,
+    "median_tokens_delta": -190180.0,
+    "quality_maintained": true,
+    "reasons": [
+      "replayed traces validate the pipeline; they cannot show that the strategy makes a model use fewer tokens"
+    ],
+    "runner": "replay",
+    "savings_ratio": 0.6583356410966491,
+    "verdict": "observed_trend"
+  },
+  "data": "DEMO"
+}

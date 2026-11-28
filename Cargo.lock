@@ -9,6 +9,7 @@ dependencies = [
  "agentdoctor-adapters",
  "agentdoctor-air",
  "agentdoctor-analysis",
+ "agentdoctor-experiment",
  "agentdoctor-report",
  "agentdoctor-server",
  "agentdoctor-store",
@@ -57,9 +58,23 @@ dependencies = [
  "agentdoctor-adapters",
  "agentdoctor-air",
  "agentdoctor-analysis",
+ "agentdoctor-experiment",
  "agentdoctor-store",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "agentdoctor-experiment"
+version = "0.0.1"
+dependencies = [
+ "agentdoctor-adapters",
+ "agentdoctor-air",
+ "agentdoctor-analysis",
+ "agentdoctor-store",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -79,6 +94,7 @@ dependencies = [
  "agentdoctor-adapters",
  "agentdoctor-air",
  "agentdoctor-analysis",
+ "agentdoctor-experiment",
  "agentdoctor-store",
  "axum",
  "http-body-util",

@@ -2,6 +2,8 @@
 //! Exit codes: 0 success, 1 failure, 2 invalid arguments (AGENTS.md §7).
 //! Machine-readable output goes to stdout (`--json`); errors go to stderr.
 
+mod benchmark;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -217,6 +219,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ProgressCmd,
     },
+    /// Agent Arena: experiment manifests, replay runs and comparisons.
+    Benchmark {
+        #[command(subcommand)]
+        cmd: benchmark::BenchCmd,
+    },
     /// Open the local Web Studio (127.0.0.1 only; a fresh access token each start).
     Dashboard {
         /// Port to listen on (0 = pick a free one).
@@ -247,7 +254,7 @@ fn main() -> ExitCode {
     }
 }
 
-type R<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+pub(crate) type R<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 fn default_db() -> R<PathBuf> {
     if let Some(p) = std::env::var_os("AGENTDOCTOR_DB") {
@@ -628,6 +635,18 @@ fn run(cli: Cli) -> R<()> {
             println!("Nothing was changed. {}", a.limitations.join(" "));
             Ok(())
         }
+        Cmd::Benchmark { cmd } => {
+            let needs_db = !matches!(
+                cmd,
+                benchmark::BenchCmd::Plan { .. } | benchmark::BenchCmd::Demo { .. }
+            );
+            if needs_db {
+                let (store, _) = open_db(&cli.db)?;
+                benchmark::bench_cmd(Some(&store), cmd)
+            } else {
+                benchmark::bench_cmd(None, cmd)
+            }
+        }
         Cmd::Progress { cmd } => {
             let (store, _) = open_db(&cli.db)?;
             progress_cmd(&store, cmd)
@@ -636,6 +655,7 @@ fn run(cli: Cli) -> R<()> {
             // Demo files must outlive the server so explain can read them.
             let (store, _demo_dir) = if demo {
                 let (s, _, d) = demo_store_keep()?;
+                arena_demo_into(&s, &d.0.join("arena"))?;
                 (s, Some(d))
             } else {
                 (open_db(&cli.db)?.0, None)
@@ -914,6 +934,135 @@ fn demo_store_keep() -> R<(Store, ImportReport, DemoDir)> {
         &serde_json::to_string(&spec)?,
     )?;
     Ok((store, rep, dir))
+}
+
+/// The synthetic Arena demo (manifest, spec, one trace per run), bundled so
+/// `benchmark demo` and `dashboard --demo` work without a checkout.
+pub(crate) const ARENA_FILES: &[(&str, &str)] = &[
+    (
+        "manifest.json",
+        include_str!("../../../fixtures/synthetic/arena/manifest.json"),
+    ),
+    (
+        "spec.json",
+        include_str!("../../../fixtures/synthetic/arena/spec.json"),
+    ),
+    (
+        "traces/A-01.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/A-01.jsonl"),
+    ),
+    (
+        "traces/A-02.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/A-02.jsonl"),
+    ),
+    (
+        "traces/A-03.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/A-03.jsonl"),
+    ),
+    (
+        "traces/A-04.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/A-04.jsonl"),
+    ),
+    (
+        "traces/A-05.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/A-05.jsonl"),
+    ),
+    (
+        "traces/A-06.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/A-06.jsonl"),
+    ),
+    (
+        "traces/A-07.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/A-07.jsonl"),
+    ),
+    (
+        "traces/A-08.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/A-08.jsonl"),
+    ),
+    (
+        "traces/A-09.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/A-09.jsonl"),
+    ),
+    (
+        "traces/A-10.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/A-10.jsonl"),
+    ),
+    (
+        "traces/A-11.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/A-11.jsonl"),
+    ),
+    (
+        "traces/A-12.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/A-12.jsonl"),
+    ),
+    (
+        "traces/B-01.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/B-01.jsonl"),
+    ),
+    (
+        "traces/B-02.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/B-02.jsonl"),
+    ),
+    (
+        "traces/B-03.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/B-03.jsonl"),
+    ),
+    (
+        "traces/B-04.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/B-04.jsonl"),
+    ),
+    (
+        "traces/B-05.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/B-05.jsonl"),
+    ),
+    (
+        "traces/B-06.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/B-06.jsonl"),
+    ),
+    (
+        "traces/B-07.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/B-07.jsonl"),
+    ),
+    (
+        "traces/B-08.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/B-08.jsonl"),
+    ),
+    (
+        "traces/B-09.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/B-09.jsonl"),
+    ),
+    (
+        "traces/B-10.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/B-10.jsonl"),
+    ),
+    (
+        "traces/B-11.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/B-11.jsonl"),
+    ),
+    (
+        "traces/B-12.jsonl",
+        include_str!("../../../fixtures/synthetic/arena/traces/B-12.jsonl"),
+    ),
+];
+
+/// Writes the Arena demo into `dir` and replays it into `store`.
+pub(crate) fn arena_demo_into(store: &Store, dir: &Path) -> R<String> {
+    for (name, body) in ARENA_FILES {
+        let p = dir.join(name);
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&p, body)?;
+    }
+    let l = agentdoctor_experiment::load(&dir.join("manifest.json"))?;
+    let (batch, _) = agentdoctor_experiment::record::run_and_record(
+        store,
+        &l,
+        &agentdoctor_analysis::pricing::PriceTable::builtin(),
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )?;
+    Ok(batch)
 }
 
 #[derive(Subcommand)]
@@ -2115,7 +2264,7 @@ fn print_cost(c: &CostSummary) {
 
 // ---- formatting ----
 
-fn group(n: u64) -> String {
+pub(crate) fn group(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {

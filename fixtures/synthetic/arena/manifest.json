@@ -1,0 +1,79 @@
+{
+  "agent": {
+    "model": "claude-synthetic",
+    "name": "claude-code",
+    "version": "synthetic"
+  },
+  "arms": [
+    {
+      "arm_id": "A",
+      "role": "baseline",
+      "strategy": "original instructions"
+    },
+    {
+      "arm_id": "B",
+      "role": "candidate",
+      "strategy": "read each file once; fix before re-running tests"
+    }
+  ],
+  "environment": {
+    "cache": "as recorded in the traces",
+    "dependency_lock": "n/a (replay)",
+    "machine": "n/a (replay)",
+    "network": "none (replay)",
+    "tools_permissions": "recorded traces only; nothing is executed"
+  },
+  "experiment_id": "arena-demo",
+  "hypothesis": "SYNTHETIC DEMO: reading each file once and fixing before re-running tests uses fewer tokens without lowering the success rate",
+  "limits": {
+    "max_tokens_per_run": 400000,
+    "max_total_tokens": 20000000
+  },
+  "order": "interleaved",
+  "quality_gate": {
+    "min_runs_per_arm": 10,
+    "non_inferiority_margin": 0.05,
+    "pre_registered": true
+  },
+  "repeats": 12,
+  "replay": {
+    "provider": "claude_code",
+    "traces": {
+      "A": [
+        "traces/A-01.jsonl",
+        "traces/A-02.jsonl",
+        "traces/A-03.jsonl",
+        "traces/A-04.jsonl",
+        "traces/A-05.jsonl",
+        "traces/A-06.jsonl",
+        "traces/A-07.jsonl",
+        "traces/A-08.jsonl",
+        "traces/A-09.jsonl",
+        "traces/A-10.jsonl",
+        "traces/A-11.jsonl",
+        "traces/A-12.jsonl"
+      ],
+      "B": [
+        "traces/B-01.jsonl",
+        "traces/B-02.jsonl",
+        "traces/B-03.jsonl",
+        "traces/B-04.jsonl",
+        "traces/B-05.jsonl",
+        "traces/B-06.jsonl",
+        "traces/B-07.jsonl",
+        "traces/B-08.jsonl",
+        "traces/B-09.jsonl",
+        "traces/B-10.jsonl",
+        "traces/B-11.jsonl",
+        "traces/B-12.jsonl"
+      ]
+    }
+  },
+  "schema": "agentdoctor-experiment/1",
+  "seed": 7,
+  "task": {
+    "acceptance": "spec.json",
+    "baseline": "synthetic-baseline-0001",
+    "task_id": "arena-demo"
+  }
+}

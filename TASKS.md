@@ -48,6 +48,18 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P2-11 | Request start time = earliest observed line (stream updates do not move it) | demo order A, B, subagent | VERIFIED | `flamegraph --demo --format text` order |
 | P2-10 | Remaining fixture scenarios: parallel requests, model switch mid-session, timezone offsets, Claude resume copies | golden | TODO | |
 
+## Phase 7 — Experiments (Agent Arena)
+
+| ID | Task | Acceptance | Status | Evidence / gap |
+|---|---|---|---|---|
+| P7-01 | `ExperimentManifest` (`agentdoctor-experiment/1`): validation, input digests, path confinement, seeded interleaved/random schedule | bad manifests rejected; changed input → new ID; no path escape | VERIFIED | `experiment::tests` (4), `changed_inputs_change_the_manifest_id`, `manifests_cannot_reach_outside_their_folder` |
+| P7-02 | Replay runner: fresh store per run, observed acceptance, per-run limits at request boundaries (censored), batch budget, cancellation, error runs | replay E2E | VERIFIED | `replay_batch_end_to_end`, `cancel_and_batch_budget_keep_every_run`, `a_bad_trace_is_an_error_run_not_a_crash`, `replay_tokens_equal_a_normal_import` |
+| P7-03 | Comparison: success rate over all runs + Wilson CI, median/IQR, tokens-to-acceptance (successes, n), seeded bootstrap CI, savings only with quality maintained, verdict rules | unit tests | VERIFIED | `compare::tests` (7), `stats::tests` (3; quantiles checked against R type 7, Wilson against the closed form) |
+| P7-04 | Storage (migration 7) and CLI `benchmark plan/run/runs/show/compare/demo` | CLI E2E | VERIFIED | `benchmark_plan_run_compare`; synthetic Arena fixture `fixtures/synthetic/arena` (24 traces, `agentdoctor-bench -- --export-arena`) |
+| P7-05 | API `/experiments`, `/experiments/{id}`, `/experiments/compare` (read-only) and Web Agent Arena page | API + E2E | VERIFIED | `experiments_are_listed_and_compared` (same numbers as CLI); E2E `agent arena…` + 375 px check; checked by hand in the browser |
+| P7-06 | Isolated live runner (worktree per run, no secrets, limits, cancel) | permission/budget/cancel tests with a fake agent | TODO | design pending; any real run needs per-batch user approval (spends quota) |
+| P7-07 | Start replay runs and import batches from the Web page | UI | TODO | today runs start from the CLI only |
+| P7-08 | E6 with live runs | ≥10 runs per arm on frozen tasks | BLOCKED | needs P6-08 tasks, P7-06 and the user's quota approval |
 ## Phase 6 — Progress
 
 | ID | Task | Acceptance | Status | Evidence / gap |

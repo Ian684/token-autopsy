@@ -60,7 +60,7 @@ button, select, input { font: inherit; color: inherit; }
 .badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 600; border: 1px solid currentColor; }
 .badge.demo { color: var(--demo); }
 .badge.local { color: var(--ok); }
-.content { padding: 20px; display: grid; gap: 20px; }
+.content { padding: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 h1 { font-size: 20px; margin: 0; }
 h2 { font-size: 16px; margin: 0 0 8px; }
 .muted { color: var(--muted); }
@@ -74,6 +74,9 @@ h2 { font-size: 16px; margin: 0 0 8px; }
 .btn[aria-pressed="true"] { outline: 2px solid var(--accent); }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.toolbar label { min-width: 0; max-width: 100%; }
+.toolbar select { max-width: 100%; }
+.wrap-any { overflow-wrap: anywhere; }
 
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }

@@ -16,6 +16,7 @@ agentdoctor-adapters.workspace = true
 agentdoctor-store.workspace = true
 agentdoctor-analysis.workspace = true
 agentdoctor-report.workspace = true
+agentdoctor-experiment.workspace = true
 agentdoctor-server.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread"] }
 serde.workspace = true

@@ -132,10 +132,24 @@ test("prompt doctor: audits pasted text without changing it", async ({ page }) =
   expect(problems).toEqual([]);
 });
 
-test("no horizontal page scroll at phone width", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 812 });
+test("agent arena: replayed demo batch with every run and an honest verdict", async ({ page }) => {
+  const problems = await open(page, "/arena");
+  await expect(page.getByRole("heading", { name: "Agent Arena" })).toBeVisible();
+  const card = page.getByRole("region", { name: "A vs B" });
+  await expect(card.getByText("10/12 = 83%")).toBeVisible();
+  await expect(card.getByText("11/12 = 92%")).toBeVisible();
+  await expect(card.getByText("observed trend (not evidence)")).toBeVisible();
+  await expect(card.getByText(/not evidence of a real saving/)).toBeVisible();
+  await expect(card.getByText(/cannot show that the strategy makes a model use fewer tokens/)).toBeVisible();
+  const all = page.getByRole("region", { name: "All runs" });
+  await expect(all.locator("tbody tr")).toHaveCount(24);
+  await expect(all.getByText("censored")).toHaveCount(1);
+  expect(problems).toEqual([]);
+});
+
+test("no horizontal page scroll at phone width", async ({ page }) => {  await page.setViewportSize({ width: 375, height: 812 });
   await open(page);
-  for (const path of ["/", "/sessions", "/profiler", "/waste?min=high", "/health", "/progress", "/prompt"]) {
+  for (const path of ["/", "/sessions", "/profiler", "/waste?min=high", "/health", "/progress", "/prompt", "/arena"]) {
     await page.goto(`${base}${path}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

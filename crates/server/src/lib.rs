@@ -604,6 +604,82 @@ async fn progress(
     Ok(Json(v))
 }
 
+// ---------- experiments (read-only: runs are started from the CLI) ----------
+
+fn not_found_if(e: ApiError, prefixes: &[&str]) -> ApiError {
+    if prefixes.iter().any(|p| e.2.starts_with(p)) {
+        ApiError(StatusCode::NOT_FOUND, "not_found", e.2)
+    } else {
+        e
+    }
+}
+
+async fn experiments(State(st): State<AppState>) -> ApiResult {
+    let label = st.label();
+    let v = with_store(&st, move |s| {
+        Ok(json!({ "data": label, "items": s.batches()? }))
+    })
+    .await?;
+    Ok(Json(v))
+}
+
+async fn experiment_detail(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult {
+    use agentdoctor_experiment::record::{compare_refs, load_batch};
+    let label = st.label();
+    let v = with_store(&st, move |s| {
+        let b = load_batch(s, &id)?;
+        let base = b.manifest.baseline_arm().arm_id.clone();
+        let comparisons: Vec<Value> = b
+            .manifest
+            .arms
+            .iter()
+            .filter(|a| a.arm_id != base)
+            .map(|a| {
+                compare_refs(
+                    s,
+                    Some(&format!("{id}:{base}")),
+                    Some(&format!("{id}:{}", a.arm_id)),
+                )
+                .map(|c| json!(c))
+                .unwrap_or_else(|e| json!({ "error": e }))
+            })
+            .collect();
+        Ok(json!({
+            "data": label,
+            "batch_id": b.batch_id,
+            "runner": b.runner,
+            "manifest": b.record,
+            "runs": b.runs,
+            "comparisons": comparisons,
+        }))
+    })
+    .await
+    .map_err(|e| not_found_if(e, &["no experiment batch"]))?;
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+struct CompareQ {
+    a: String,
+    b: String,
+}
+
+async fn experiment_compare(State(st): State<AppState>, Query(q): Query<CompareQ>) -> ApiResult {
+    if q.a.len() > 300 || q.b.len() > 300 {
+        return Err(bad("arm reference too long"));
+    }
+    let label = st.label();
+    let v = with_store(&st, move |s| {
+        let c = agentdoctor_experiment::record::compare_refs(s, Some(&q.a), Some(&q.b))?;
+        let mut v = json!(c);
+        v["data"] = json!(label);
+        Ok(v)
+    })
+    .await
+    .map_err(|e| not_found_if(e, &["no experiment batch", "batch "]))?;
+    Ok(Json(v))
+}
+
 #[derive(Deserialize)]
 struct AuditBody {
     text: String,
@@ -709,7 +785,10 @@ pub fn router(state: AppState) -> Router {
         .route("/scan", post(rescan))
         .route("/progress/specs", get(progress_specs))
         .route("/progress/{spec}", get(progress))
-        .route("/prompt/audit", post(prompt_audit));
+        .route("/prompt/audit", post(prompt_audit))
+        .route("/experiments", get(experiments))
+        .route("/experiments/compare", get(experiment_compare))
+        .route("/experiments/{id}", get(experiment_detail));
     Router::new()
         .nest(API_PREFIX, api)
         .fallback(static_ui)

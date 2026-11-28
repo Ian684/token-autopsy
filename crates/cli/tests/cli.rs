@@ -816,3 +816,50 @@ fn missing_folder_fails_with_1() {
     assert_eq!(o.status.code(), Some(1));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn benchmark_plan_run_compare() {
+    let dir = tmpdir("bench");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+    let m = fixtures().join("arena/manifest.json");
+    let m_s = m.to_str().unwrap();
+    // Plan needs no database and changes nothing.
+    let plan = stdout_json(&run(&["benchmark", "plan", m_s, "--json"]));
+    assert_eq!(plan["schedule"].as_array().unwrap().len(), 24);
+    assert_eq!(plan["runners"]["live"], "not available in this version");
+    // Only the replay runner exists.
+    assert_eq!(
+        run(&["--db", db_s, "benchmark", "run", m_s, "--runner", "live"])
+            .status
+            .code(),
+        Some(2)
+    );
+    let r = stdout_json(&run(&["--db", db_s, "benchmark", "run", m_s, "--json"]));
+    let batch = r["batch_id"].as_str().unwrap().to_owned();
+    assert_eq!(r["runs"].as_array().unwrap().len(), 24);
+    assert_eq!(r["comparison"]["verdict"], "observed_trend");
+    let runs = stdout_json(&run(&["--db", db_s, "benchmark", "runs", "--json"]));
+    assert_eq!(runs[0]["batch_id"], batch.as_str());
+    let c = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "benchmark",
+        "compare",
+        &format!("{batch}:A"),
+        &format!("{batch}:B"),
+        "--json",
+    ]));
+    assert_eq!(
+        c["median_tokens_delta"],
+        r["comparison"]["median_tokens_delta"]
+    );
+    // The bundled demo gives the same numbers as the fixture.
+    let d = stdout_json(&run(&["benchmark", "demo", "--json"]));
+    assert_eq!(d["data"], "DEMO");
+    assert_eq!(
+        d["comparison"]["median_tokens_delta"],
+        r["comparison"]["median_tokens_delta"]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

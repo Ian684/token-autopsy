@@ -115,7 +115,41 @@ CREATE INDEX usage_session ON usage(provider, session_id);
            exit_code INTEGER, duration_ms INTEGER);
          CREATE INDEX acceptance_results_spec ON acceptance_results(spec_id, at);",
     ),
+    (
+        7,
+        // Agent Arena: frozen manifests, batches of runs and sanitized run
+        // results (counts and statuses only). Every run is kept, failed and
+        // cancelled ones included.
+        "CREATE TABLE experiment_manifests(
+           manifest_id TEXT PRIMARY KEY, experiment_id TEXT NOT NULL,
+           body_json TEXT NOT NULL, created_at INTEGER NOT NULL);
+         CREATE TABLE experiment_batches(
+           batch_id TEXT PRIMARY KEY,
+           manifest_id TEXT NOT NULL REFERENCES experiment_manifests(manifest_id) ON DELETE CASCADE,
+           runner TEXT NOT NULL CHECK(runner IN ('replay','live')),
+           started_at TEXT NOT NULL, finished_at TEXT,
+           status TEXT NOT NULL CHECK(status IN ('running','finished','cancelled','failed')),
+           note TEXT);
+         CREATE TABLE experiment_runs(
+           batch_id TEXT NOT NULL REFERENCES experiment_batches(batch_id) ON DELETE CASCADE,
+           seq INTEGER NOT NULL, arm_id TEXT NOT NULL, repeat_index INTEGER NOT NULL,
+           status TEXT NOT NULL, result_json TEXT NOT NULL,
+           PRIMARY KEY(batch_id, seq));",
+    ),
 ];
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BatchRow {
+    pub batch_id: String,
+    pub manifest_id: String,
+    pub experiment_id: String,
+    pub runner: String,
+    pub started_at: String,
+    pub finished_at: Option<String>,
+    pub status: String,
+    pub note: Option<String>,
+    pub runs: i64,
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct StoredResult {
@@ -345,6 +379,113 @@ impl Store {
                 duration_ms: r.get(7)?,
             })
         })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    // ---- experiments ----
+
+    /// Stores a manifest under its content ID; identical content is a no-op.
+    pub fn save_manifest(
+        &self,
+        manifest_id: &str,
+        experiment_id: &str,
+        body: &str,
+    ) -> Result<bool> {
+        let n = self.conn.execute(
+            "INSERT OR IGNORE INTO experiment_manifests(manifest_id, experiment_id, body_json, created_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![manifest_id, experiment_id, body, now()],
+        )?;
+        Ok(n > 0)
+    }
+
+    pub fn manifest_body(&self, manifest_id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT body_json FROM experiment_manifests WHERE manifest_id = ?1",
+                [manifest_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn create_batch(
+        &self,
+        batch_id: &str,
+        manifest_id: &str,
+        runner: &str,
+        started_at: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO experiment_batches(batch_id, manifest_id, runner, started_at, status)
+             VALUES (?1, ?2, ?3, ?4, 'running')",
+            params![batch_id, manifest_id, runner, started_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn add_run(
+        &self,
+        batch_id: &str,
+        seq: u32,
+        arm_id: &str,
+        repeat: u32,
+        status: &str,
+        result_json: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO experiment_runs(batch_id, seq, arm_id, repeat_index, status, result_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![batch_id, seq, arm_id, repeat, status, result_json],
+        )?;
+        Ok(())
+    }
+
+    pub fn finish_batch(
+        &self,
+        batch_id: &str,
+        status: &str,
+        finished_at: &str,
+        note: Option<&str>,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE experiment_batches SET status = ?2, finished_at = ?3, note = ?4 WHERE batch_id = ?1",
+            params![batch_id, status, finished_at, note],
+        )?;
+        Ok(())
+    }
+
+    pub fn batches(&self) -> Result<Vec<BatchRow>> {
+        let mut st = self.conn.prepare(
+            "SELECT b.batch_id, b.manifest_id, m.experiment_id, b.runner, b.started_at,
+                    b.finished_at, b.status, b.note,
+                    (SELECT COUNT(*) FROM experiment_runs r WHERE r.batch_id = b.batch_id)
+             FROM experiment_batches b JOIN experiment_manifests m USING(manifest_id)
+             ORDER BY b.started_at, b.batch_id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(BatchRow {
+                batch_id: r.get(0)?,
+                manifest_id: r.get(1)?,
+                experiment_id: r.get(2)?,
+                runner: r.get(3)?,
+                started_at: r.get(4)?,
+                finished_at: r.get(5)?,
+                status: r.get(6)?,
+                note: r.get(7)?,
+                runs: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Sanitized run results of a batch, in schedule order.
+    pub fn batch_runs(&self, batch_id: &str) -> Result<Vec<String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT result_json FROM experiment_runs WHERE batch_id = ?1 ORDER BY seq")?;
+        let rows = st.query_map([batch_id], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 

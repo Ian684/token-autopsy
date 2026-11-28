@@ -17,6 +17,10 @@ pub const DEMO_SCENARIOS: [&str; 3] = [
 ];
 
 fn main() {
+    if std::env::args().any(|a| a == "--export-arena") {
+        export_arena();
+        return;
+    }
     if std::env::args().any(|a| a == "--export-demo") {
         let body: String = scenarios::all()
             .into_iter()
@@ -182,4 +186,55 @@ fn main() {
             .expect("write results");
         println!("\nwrote {}", path.display());
     }
+}
+
+/// Writes the Arena demo (manifest, spec, one trace per run) to
+/// fixtures/synthetic/arena so `agentdoctor benchmark run` can replay it.
+fn export_arena() {
+    const REPEATS: u32 = 12;
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic/arena");
+    std::fs::create_dir_all(dir.join("traces")).expect("dir");
+    let spec: serde_json::Value = serde_json::from_str(scenarios::ARENA_SPEC).expect("spec");
+    std::fs::write(
+        dir.join("spec.json"),
+        serde_json::to_string_pretty(&spec).expect("json") + "\n",
+    )
+    .expect("write spec");
+    let mut traces: std::collections::BTreeMap<&str, Vec<String>> = Default::default();
+    for (arm, r, body) in scenarios::arena(REPEATS, 2026) {
+        let rel = format!("traces/{arm}-{:02}.jsonl", r + 1);
+        std::fs::write(dir.join(&rel), body).expect("write trace");
+        traces.entry(arm).or_default().push(rel);
+    }
+    let manifest = json!({
+        "schema": "agentdoctor-experiment/1",
+        "experiment_id": "arena-demo",
+        "hypothesis": "SYNTHETIC DEMO: reading each file once and fixing before re-running tests uses fewer tokens without lowering the success rate",
+        "task": {"task_id": "arena-demo", "baseline": "synthetic-baseline-0001", "acceptance": "spec.json"},
+        "agent": {"name": "claude-code", "model": "claude-synthetic", "version": "synthetic"},
+        "environment": {
+            "tools_permissions": "recorded traces only; nothing is executed",
+            "machine": "n/a (replay)",
+            "dependency_lock": "n/a (replay)",
+            "network": "none (replay)",
+            "cache": "as recorded in the traces"
+        },
+        "arms": [
+            {"arm_id": "A", "role": "baseline", "strategy": "original instructions"},
+            {"arm_id": "B", "role": "candidate", "strategy": "read each file once; fix before re-running tests"}
+        ],
+        "repeats": REPEATS,
+        "seed": 7,
+        "order": "interleaved",
+        "limits": {"max_tokens_per_run": 400000, "max_total_tokens": 20000000},
+        "quality_gate": {"non_inferiority_margin": 0.05, "pre_registered": true, "min_runs_per_arm": 10},
+        "replay": {"provider": "claude_code", "traces": traces}
+    });
+    std::fs::write(
+        dir.join("manifest.json"),
+        serde_json::to_string_pretty(&manifest).expect("json") + "\n",
+    )
+    .expect("write manifest");
+    println!("wrote {}", dir.display());
 }
