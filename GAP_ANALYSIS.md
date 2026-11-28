@@ -100,7 +100,7 @@ Status key:
 | Loopback, token, Host/Origin, CSP, no CORS, path confinement, no shell, cleared environment | DONE |
 | Report channel and supported versions in SECURITY.md | Policy DONE; channel needs the published repository (G-08, BLOCKED) |
 | License list (allowlist, completeness test) | DONE (G-09) |
-| Dependency vulnerability scan | CI job added (`cargo audit`, `pnpm audit`); runs only after a push (BLOCKED) |
+| Dependency vulnerability scan | DONE: CI `cargo audit` + `pnpm audit --prod` pass (2026-11-28) |
 | Release checksums | BLOCKED (needs a release) |
 
 ### §9 Experiments
@@ -120,7 +120,7 @@ Status key:
 
 | Gate | Status |
 |---|---|
-| P0 | Code part DONE. Three-OS CI, release binaries, checksums and GIF are **BLOCKED** on push/release authorization and a recording. |
+| P0 | Code part DONE; three-OS CI passes (2026-11-28). Release binaries, checksums and the demo GIF still need a release and a recording. |
 | V1.0 | Code complete for every gate that does not need the user (2026-11-28). Blocked on the user: push/release (three-OS CI, audits, binaries, checksums, report channel, GIF); web research for P0-04/P0-05; optional real-data evidence (labels, live E6, 12 real tasks). |
 
 ## 3. Re-prioritized remaining work (sequential, single Agent)

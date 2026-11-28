@@ -14,6 +14,11 @@ Open, needing the user:
 - optional: real labels (P4-07b), recall reviews, manual live runs for E6, and the 12 real tasks (P6-08);
 - optional and not a blocker: P7-09, the automated live runner.
 
+## Update 2026-11-28 (twenty-first round): rename, push, three-OS CI green
+- Renamed to token-autopsy (ADR-0026) and pushed to github.com/Ian684/token-autopsy, with the user's approval each time.
+- First CI run: audit and Windows passed; Linux and macOS failed. Reproduced in WSL Ubuntu with Rust 1.100.1 (installed in the WSL user home with approval): a manifest-path test treated `C:\...` as a relative name on Unix. Manifests now reject backslashes and drive letters on every OS (093bee9).
+- Second CI run (46152629763): ubuntu, macos, windows and audit all success.
+
 ## Update 2026-11-28 (twentieth round): P2-08, E1-02, P3-05, P4-07c, page gaps
 - P2-08: Codex subagent threads link to their parent (`parent_thread_id`, checked on real log structure, aggregates only); the Session Explorer shows parent and subagent sessions.
 - E1-02: `usage --daily` and `scripts/e1_crosscheck.py`, which prints only per-day differences against ccusage.

@@ -24,7 +24,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P1-02 | AIR v1 types | round-trip, forward-compat, unknown enums | VERIFIED | `cargo test -p token-autopsy-air` (5 tests). **Gap:** JSON Schema file in `schemas/` not written yet |
 | P1-03 | SQLite store (WAL, migrations, cursor) | migrations idempotent, re-import adds nothing | VERIFIED | `file_database_persists_and_migrations_are_idempotent`, `reimport_adds_nothing` |
 | P1-04 | CLI demo/scan/sessions/usage/doctor, exit codes | CLI integration tests | VERIFIED | `cargo test -p token-autopsy --test cli` (4 tests) |
-| P1-05 | scripts/check + CI on 3 OSes | local pass; CI file present | IN_PROGRESS | check.ps1 exit 0 on Windows; CI has not run (not pushed) |
+| P1-05 | scripts/check + CI on 3 OSes | local pass; CI file present | VERIFIED (2026-11-28) | GitHub Actions run 46152629763 on 093bee9: check on ubuntu, macos and windows all success (the first run found a Unix-only manifest-path test failure, fixed in 093bee9) |
 | P1-06 | AIR JSON Schema + schema validation test | schemas validate all fixture events/usage; bad records rejected | VERIFIED | `schemas/air-v1.{event,usage}.schema.json`; `cargo test -p token-autopsy-adapters --test schema` (28 events, 11 usages, round trip) |
 | P1-07 | DB migration v1→v2 keeps rows | old v1 DB opens, upgrades, row preserved | VERIFIED | `v1_database_upgrades_without_losing_rows` |
 
@@ -69,7 +69,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | G-06 | Progress: time-to-first-pass, recovery time | VERIFIED (2026-11-28): `time_to_first_pass_acceptance_and_recovery`, CLI/API `time` field, Progress page KPIs, E2E |
 | G-07 | API: projects, reports, settings; OpenAPI document | VERIFIED (2026-11-28): `/projects`, `?project=` filter, `openapi_document_lists_exactly_the_router_paths`, `openapi_and_projects_are_served`, `projects_group_sessions_by_salted_cwd_and_filter_and_purge`, E2E project filter |
 | G-08 | SECURITY.md: report channel and supported versions | PARTIAL (2026-11-28): policy, scope and response times written; the channel (GitHub private reporting) needs the published repository → BLOCKED on publishing |
-| G-09 | Dependency vulnerability and license audit (offline-capable `cargo` metadata check) | PARTIAL (2026-11-28): license list + allowlist + completeness test VERIFIED (`third_party_license_list_covers_cargo_lock_and_is_allowed`); `cargo audit` / `pnpm audit` CI job added, unverified until pushed (BLOCKED on push) |
+| G-09 | Dependency vulnerability and license audit (offline-capable `cargo` metadata check) | VERIFIED (2026-11-28): license list + allowlist + completeness test; CI audit job (`cargo audit`, `pnpm audit --prod`) passed on runs 46144611907 and 46152629763 |
 | G-10 | E7 robustness report (truncation, parallel, unknown events, both agents) | VERIFIED (2026-11-28): benchmarks/results/E7-robustness.{md,json}; gate `perturbed_logs_keep_totals_or_degrade_safely` (6 fixtures × 9 perturbations) |
 | G-11 | E8 performance: 1k/100k/1M events, RSS, p50/p95 | VERIFIED (2026-11-28): benchmarks/results/E8-perf.{md,json}; gate `thirty_thousand_events_import_and_query_quickly`; session list 45 s → 0.59 s at 1M after SQL aggregation (`usage_totals_sql_matches_rows`). Reference-machine run still open |
 | G-12 | Test gate: no LLM/HTTP client in the product; `network: none` | VERIFIED: `crates/cli/tests/offline.rs` (lockfile deny-list; doctor reports `network`/`ai_api` none; demo without key variables) |
