@@ -68,7 +68,7 @@ cargo build --release -p agentdoctor
 ./target/release/agentdoctor demo
 ```
 
-The Web Studio is built first and embedded into the binary: `cd apps/web && pnpm install && pnpm build`. Without that build, `dashboard` still serves the API.
+Install from source and uninstall: [docs/release/INSTALL.md](docs/release/INSTALL.md). The Web Studio is built first and embedded into the binary: `cd apps/web && pnpm install && pnpm build`. Without that build, `dashboard` still serves the API.
 
 Checks: `scripts/check.sh` or `scripts/check.ps1` (web: frozen-lockfile install, typecheck, tests, build; Rust: fmt, clippy `-D warnings`, tests).
 
