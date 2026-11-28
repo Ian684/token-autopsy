@@ -37,7 +37,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P2-03 | Incremental import (partial lines, rotation, copies) | split-write = full import; copies not double-counted | VERIFIED | `incremental_append_with_split_line_equals_full_import`, `copied_file_is_not_double_counted`, `truncated_or_replaced_file_resets_cursor_without_double_count` |
 | P2-04 | Privacy: no content in DB | DB byte scan finds no fixture content | VERIFIED | `private_content_is_not_stored` (with positive control) |
 | P2-05 | Oversized lines: make sure no usage is lost | real-data count of usage inside oversized lines = 0, or usage extracted | VERIFIED | Probe of the 4 real lines >8 MiB: Codex `compacted` ×2, Claude `user` ×2, none with usage. Limit raised to 32 MiB (ADR-0009); `oversized_line_is_skipped_and_following_lines_still_count` |
-| P2-06 | `watch` command (notify, pausable) | test: appended lines appear | TODO | |
+| P2-06 | `watch` command (polling, pausable; ADR-0021) | test: appended lines appear | VERIFIED | `watcher_imports_appended_lines_once`, `watcher_reports_truncation_as_reset`, `watch_needs_scan_then_imports_new_lines` |
 | P2-07 | E1 cross-check vs ccusage on the same data | written explanation of differences | VERIFIED | benchmarks/results/E1-ccusage-2026-11-27.md: Codex 47/47 days and Claude 14/14 closed days equal on every comparable field. Only remaining difference is Claude thinking (ccusage does not report it). User approved the download. |
 | P2-12 | Read `.jsonl.zst` compressed logs | golden totals equal for compressed, multi-frame, replaced and corrupt archives | VERIFIED | `compressed_archives_match_plain_and_are_not_reread`, `replaced_archive_is_reimported_without_double_count`, `corrupt_archive_fails_cleanly`; real data: 316 files, 0 failures, rescan 0.2 s |
 | P2-13 | Codex `archived_sessions` in default roots | default scan covers both folders | VERIFIED | E1 round 2 (manual run; no automated test because it depends on the home folder) |
@@ -64,7 +64,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | G-01 | `crates/sdk`: versioned schemas, Rust adapter trait, example adapter, docs | TODO |
 | G-02 | CHANGELOG.md, CONTRIBUTING.md (adapter/fixture/rule examples, privacy) | TODO |
 | G-03 | Canonical AIR JSONL import (`scan --agent air`) | TODO |
-| G-04 | `watch` (= P2-06) + SSE `/stream` + Live Monitor page | TODO |
+| G-04 | `watch` (= P2-06) + SSE `/stream` + Live Monitor page | VERIFIED (2026-11-28): `watch_is_off_by_default_streams_ticks_and_stops`, `demo_cannot_be_watched`, E2E `live monitor` + 375px |
 | G-05 | Primary category attribution (exploration / implementation / verification / recovery / overhead / unknown) | TODO |
 | G-06 | Progress: time-to-first-pass, recovery time | TODO |
 | G-07 | API: projects, reports, settings; OpenAPI document | TODO |

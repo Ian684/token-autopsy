@@ -410,3 +410,72 @@ fn private_content_is_not_stored() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn watcher_imports_appended_lines_once() {
+    use agentdoctor_store::watch::Watcher;
+    for (provider, rel, name) in cases() {
+        let dir = tmpdir(&format!("watch-{name}"));
+        let target = dir.join("live.jsonl");
+        let full = std::fs::read(fixture(rel)).unwrap();
+        let mut store = Store::open_in_memory().unwrap();
+        store
+            .authorize_root(provider, &dir.canonicalize().unwrap())
+            .unwrap();
+        let mut w = Watcher::new(Some(provider));
+
+        let half = full.len() / 2 + 5; // cuts a line in the middle
+        std::fs::write(&target, &full[..half]).unwrap();
+        let t1 = w.poll(&mut store).unwrap();
+        assert_eq!((t1.files, t1.changed), (1, 1), "{name}");
+
+        // Nothing changed: the file is not read again.
+        let t2 = w.poll(&mut store).unwrap();
+        assert_eq!(t2.changed, 0, "{name}");
+        assert!(!t2.is_news(), "{name}");
+
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&target)
+            .unwrap();
+        std::io::Write::write_all(&mut f, &full[half..]).unwrap();
+        drop(f);
+        let t3 = w.poll(&mut store).unwrap();
+        assert_eq!(t3.changed, 1, "{name}");
+        assert!(t1.is_news() || t3.is_news(), "{name}");
+        assert!(
+            !t1.report.sessions_touched.is_empty() || !t3.report.sessions_touched.is_empty(),
+            "{name}: touched sessions are reported"
+        );
+        // Same totals as one full import.
+        check(&store, provider, name);
+
+        // Removing the file is reported, not an error.
+        std::fs::remove_file(&target).unwrap();
+        let t4 = w.poll(&mut store).unwrap();
+        assert_eq!((t4.files, t4.vanished), (0, 1), "{name}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn watcher_reports_truncation_as_reset() {
+    use agentdoctor_store::watch::Watcher;
+    let (provider, rel, _) = cases()[0];
+    let dir = tmpdir("watch-reset");
+    let target = dir.join("live.jsonl");
+    let full = std::fs::read(fixture(rel)).unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .authorize_root(provider, &dir.canonicalize().unwrap())
+        .unwrap();
+    let mut w = Watcher::new(None);
+    std::fs::write(&target, &full).unwrap();
+    w.poll(&mut store).unwrap();
+    // Rewritten with different, shorter content.
+    std::fs::write(&target, b"{}\n").unwrap();
+    let t = w.poll(&mut store).unwrap();
+    assert_eq!(t.resets.len(), 1);
+    assert!(t.is_news());
+    std::fs::remove_dir_all(dir).unwrap();
+}

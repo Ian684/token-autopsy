@@ -102,6 +102,7 @@ tbody tr.click:hover, tbody tr.sel { background: var(--panel); }
 .lv-high { color: var(--danger); }
 .lv-medium { color: var(--warn); }
 .lv-low { color: var(--muted); }
+.lv-ok { color: var(--ok); }
 .role-counted { color: var(--danger); font-weight: 600; }
 .role-first { color: var(--ok); font-weight: 600; }
 .role-context { color: var(--muted); }

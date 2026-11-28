@@ -3,7 +3,13 @@
 _Last updated: 2026-11-28_
 
 ## Current phase
-Spec AGENTS.md v1.1 (see GAP_ANALYSIS.md). Phases 7 and 8 are done except the live-data experiments (P7-08, P8-05: need real tasks and runs the user executes by hand). Next: Phase 9 V1.0 gaps G-01…G-15 (watch/SSE/Live Monitor, Wrapped/CSV, purge/settings, SDK, Behavior Graph page, E3/E7/E8, docs), then the remaining Phase 2–4 items. Waiting on the user: publishing authorization, the name check, optional real labels and manual runs.
+Spec AGENTS.md v1.1 (see GAP_ANALYSIS.md). Phases 7 and 8 are done except the live-data experiments (P7-08, P8-05: need real tasks and runs the user executes by hand). Phase 9 has started: G-04 (watch, SSE, Live Monitor) is done. Next: the other V1.0 gaps (Wrapped/CSV, purge/settings, SDK, Behavior Graph page, E3/E7/E8, docs), then the remaining Phase 2–4 items. Waiting on the user: publishing authorization, the name check, optional real labels and manual runs.
+
+## Update 2026-11-28 (fourteenth round): G-04 watch + Live Monitor
+- `agentdoctor watch` polls the folders already allowed with `scan`; only changed files go to the incremental import (ADR-0021). `dashboard --watch` starts it inside the server.
+- `GET /api/v1/stream` (SSE, bearer token, event ids, `Last-Event-ID` resume, `reset` on gaps) and `GET/POST /api/v1/watch` (off by default, refused on demo data).
+- Live Monitor page: start/pause, connection state, sessions with new activity (active/idle), per-poll log with truncation/corrupt/failed/vanished counts, waste hints linked to the Waste Inspector. en + zh-TW.
+- Tests: store watcher (append, no re-read, removal, truncation), CLI watch, API stream end-to-end, demo refusal, E2E page + 375px.
 
 ## Update 2026-11-28 (thirteenth round): spec v1.1 migration, manual live import, Optimizer
 - **AGENTS.md v1.1** installed (single Agent, no extra AI API). GAP_ANALYSIS.md lists every requirement as done / partial / todo / adjusted; ADR-0020 records the compatible adjustments. Nothing was rebuilt.

@@ -551,3 +551,151 @@ async fn optimizer_plans_and_previews_pasted_text_only() {
     let pareto = get_json(&a, "/api/v1/experiments/pareto").await;
     assert!(pareto["items"].as_array().unwrap().is_empty());
 }
+
+/// Reads SSE frames until `pred` matches the text read so far, or times out.
+async fn read_sse_until(body: Body, pred: impl Fn(&str) -> bool) -> String {
+    let mut body = body;
+    let mut text = String::new();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !pred(&text) {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout(left, body.frame()).await {
+            Ok(Some(Ok(f))) => {
+                if let Some(d) = f.data_ref() {
+                    text.push_str(&String::from_utf8_lossy(d));
+                }
+            }
+            _ => panic!("stream ended or timed out; got:\n{text}"),
+        }
+    }
+    text
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn watch_is_off_by_default_streams_ticks_and_stops() {
+    let dir = std::env::temp_dir().join(format!("agentdoctor-api-watch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_in_memory().unwrap();
+    store
+        .authorize_root(Provider::ClaudeCode, &dir.canonicalize().unwrap())
+        .unwrap();
+    let a = router(
+        AppState::new(
+            store,
+            TOKEN.into(),
+            PORT,
+            false,
+            PriceTable::builtin(),
+            "test",
+        )
+        .with_watch_interval(500),
+    );
+
+    let st = get_json(&a, "/api/v1/watch").await;
+    assert_eq!(st["watching"], false);
+    assert_eq!(st["available"], true);
+
+    // The stream needs the token like every other endpoint.
+    let r = Request::builder()
+        .uri("/api/v1/stream")
+        .header(header::HOST, format!("127.0.0.1:{PORT}"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        a.clone().oneshot(r).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    let res = a
+        .clone()
+        .oneshot(req("GET", "/api/v1/stream").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(
+        res.headers()[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream")
+    );
+    let body = res.into_body();
+
+    let on = Request::builder()
+        .method("POST")
+        .uri("/api/v1/watch")
+        .header(header::HOST, format!("127.0.0.1:{PORT}"))
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"watching":true}"#))
+        .unwrap();
+    let (s, _, v) = send(&a, on).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["watching"], true);
+
+    // A session log appears in the allowed folder.
+    let fx = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/synthetic");
+    // Written under another name, then renamed, so no poll sees half a file.
+    std::fs::copy(fx.join("claude/waste.jsonl"), dir.join("s.tmp")).unwrap();
+    std::fs::rename(dir.join("s.tmp"), dir.join("s.jsonl")).unwrap();
+    let text = read_sse_until(body, |t| t.contains("event: tick")).await;
+    assert!(text.contains("event: hello"), "{text}");
+    let tick = text
+        .split("\n\n")
+        .find(|b| b.contains("event: tick"))
+        .unwrap();
+    let data = tick.lines().find_map(|l| l.strip_prefix("data: ")).unwrap();
+    let v: Value = serde_json::from_str(data).unwrap();
+    assert!(v["new_requests"].as_u64().unwrap() > 0, "{v}");
+    assert!(!v["sessions"].as_array().unwrap().is_empty(), "{v}");
+    // The waste fixture triggers non-blocking rule hints (rule IDs only).
+    assert!(!v["alerts"].as_array().unwrap().is_empty(), "{v}");
+    assert!(
+        !data.contains("cargo test") && !data.contains("\"text\""),
+        "no log content: {data}"
+    );
+
+    // A reconnecting client gets the missed events from Last-Event-ID.
+    let res = a
+        .clone()
+        .oneshot(
+            req("GET", "/api/v1/stream")
+                .header("last-event-id", "0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let text = read_sse_until(res.into_body(), |t| t.contains("event: tick")).await;
+    assert!(text.contains("id: "), "{text}");
+
+    let off = Request::builder()
+        .method("POST")
+        .uri("/api/v1/watch")
+        .header(header::HOST, format!("127.0.0.1:{PORT}"))
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"watching":false}"#))
+        .unwrap();
+    let (_, _, v) = send(&a, off).await;
+    assert_eq!(v["watching"], false);
+    let st = get_json(&a, "/api/v1/watch").await;
+    assert!(!st["recent"].as_array().unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn demo_cannot_be_watched() {
+    let a = app(true);
+    let on = Request::builder()
+        .method("POST")
+        .uri("/api/v1/watch")
+        .header(header::HOST, format!("127.0.0.1:{PORT}"))
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"watching":true}"#))
+        .unwrap();
+    let (s, _, _) = send(&a, on).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(get_json(&a, "/api/v1/watch").await["available"], false);
+}

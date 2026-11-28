@@ -44,6 +44,7 @@ test("every page loads without errors", async ({ page }) => {
     ["Data Health", "Data Health"],
     ["Progress Inspector", "Progress Inspector"],
     ["Prompt Doctor", "Prompt Doctor"],
+    ["Live Monitor", "Live Monitor"],
     ["Overview", "Overview"],
   ]) {
     await page.getByRole("button", { name: nav, exact: true }).click();
@@ -99,6 +100,16 @@ test("day drill-down sets the date filter", async ({ page }) => {
   await page.getByRole("button", { name: "Show as table" }).click();
   await page.getByRole("row", { name: /^2026-11-03/ }).click();
   await expect(page).toHaveURL(/since=2026-11-03&until=2026-11-03/);
+});
+
+test("live monitor: stream connects, watching is off and unavailable on demo data", async ({ page }) => {
+  const problems = await open(page, "/live");
+  await expect(page.getByRole("region", { name: "Watch status" }).getByRole("status")).toHaveText("paused");
+  await expect(page.getByText("Stream: connected")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start watching" })).toBeDisabled();
+  await expect(page.getByText("Demo data cannot be watched.", { exact: false })).toBeVisible();
+  await expect(page.getByText("No new activity yet.")).toBeVisible();
+  expect(problems).toEqual([]);
 });
 
 test("data health: rescan is disabled for demo data", async ({ page }) => {
@@ -177,7 +188,7 @@ test("optimization lab: candidates from pasted text, preview, measured Pareto", 
 });
 test("no horizontal page scroll at phone width", async ({ page }) => {  await page.setViewportSize({ width: 375, height: 812 });
   await open(page);
-  for (const path of ["/", "/sessions", "/profiler", "/waste?min=high", "/health", "/progress", "/prompt", "/arena", "/optimize"]) {
+  for (const path of ["/", "/sessions", "/profiler", "/waste?min=high", "/health", "/progress", "/prompt", "/arena", "/optimize", "/live"]) {
     await page.goto(`${base}${path}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

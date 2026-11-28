@@ -97,6 +97,7 @@ dependencies = [
  "agentdoctor-experiment",
  "agentdoctor-store",
  "axum",
+ "futures-util",
  "http-body-util",
  "serde",
  "serde_json",

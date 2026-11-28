@@ -66,6 +66,22 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Keep importing new lines from folders already allowed with `scan`.
+    /// Polls file sizes; Ctrl-C stops at once.
+    Watch {
+        /// Only this agent's folders (default: all allowed folders).
+        #[arg(long, value_enum)]
+        agent: Option<Agent>,
+        /// Seconds between polls.
+        #[arg(long, default_value_t = 2.0)]
+        interval: f64,
+        /// Print one JSON object per change.
+        #[arg(long)]
+        json: bool,
+        /// Stop after this many polls (for scripts and tests).
+        #[arg(long, hide = true)]
+        polls: Option<u64>,
+    },
     /// List imported sessions.
     Sessions {
         #[arg(long, value_enum)]
@@ -241,6 +257,9 @@ enum Cmd {
         /// Extra price table (agentdoctor-prices/1 JSON).
         #[arg(long)]
         prices: Option<PathBuf>,
+        /// Start watching allowed folders right away (can be paused in the Live Monitor).
+        #[arg(long)]
+        watch: bool,
     },
     /// Show versions, database location, authorized folders and data health.
     Doctor {
@@ -332,6 +351,15 @@ fn run(cli: Cli) -> R<()> {
                 None => default_roots(agent)?,
             };
             scan(&mut store, agent, &roots, allow, json)
+        }
+        Cmd::Watch {
+            agent,
+            interval,
+            json,
+            polls,
+        } => {
+            let (mut store, _) = open_db(&cli.db)?;
+            watch(&mut store, agent, interval, json, polls)
         }
         Cmd::Sessions { agent, json } => {
             let (store, _) = open_db(&cli.db)?;
@@ -658,7 +686,12 @@ fn run(cli: Cli) -> R<()> {
             let (store, _) = open_db(&cli.db)?;
             progress_cmd(&store, cmd)
         }
-        Cmd::Dashboard { port, demo, prices } => {
+        Cmd::Dashboard {
+            port,
+            demo,
+            prices,
+            watch,
+        } => {
             // Demo files must outlive the server so explain can read them.
             let (store, _demo_dir) = if demo {
                 let (s, _, d) = demo_store_keep()?;
@@ -682,6 +715,7 @@ fn run(cli: Cli) -> R<()> {
                 demo,
                 table,
                 env!("CARGO_PKG_VERSION"),
+                watch,
                 |addr, token| {
                     println!(
                         "{APP} Web Studio ({}) on http://{addr}/#token={token}",
@@ -781,6 +815,97 @@ fn scan(store: &mut Store, agent: Agent, roots: &[PathBuf], allow: bool, json: b
         }
     }
     Ok(())
+}
+
+fn watch(
+    store: &mut Store,
+    agent: Option<Agent>,
+    interval: f64,
+    json: bool,
+    polls: Option<u64>,
+) -> R<()> {
+    use agentdoctor_store::watch::Watcher;
+    if !(0.2..=3600.0).contains(&interval) {
+        return Err("--interval must be between 0.2 and 3600 seconds".into());
+    }
+    let provider = agent.map(Agent::provider);
+    let roots: Vec<(String, String)> = store
+        .authorized_roots()?
+        .into_iter()
+        .filter(|(p, _)| provider.is_none_or(|x| x.as_str() == p))
+        .collect();
+    if roots.is_empty() {
+        return Err(format!(
+            "no allowed log folders yet. Run `{APP} scan --agent codex|claude --allow` first."
+        )
+        .into());
+    }
+    if !json {
+        println!(
+            "Watching {} folder(s) every {interval}s. Press Ctrl-C to stop.",
+            roots.len()
+        );
+        for (p, r) in &roots {
+            println!("  {p}: {r}");
+        }
+    }
+    let mut w = Watcher::new(provider);
+    let mut n = 0u64;
+    loop {
+        let t = w.poll(store)?;
+        n += 1;
+        if t.is_news() {
+            let r = &t.report;
+            if json {
+                println!(
+                    "{}",
+                    json!({
+                        "at": agentdoctor_experiment::now_rfc3339(),
+                        "files": t.files,
+                        "changed_files": t.changed,
+                        "new_events": r.events_inserted,
+                        "new_requests": r.usage_inserted,
+                        "updated_requests": r.usage_updated,
+                        "truncated_or_rewritten": t.resets.len(),
+                        "failures": t.failures.len(),
+                        "vanished": t.vanished,
+                        "sessions": r.sessions_touched,
+                    })
+                );
+            } else {
+                println!(
+                    "{}  +{} events  +{} requests  {} updated  sessions: {}",
+                    agentdoctor_experiment::now_rfc3339(),
+                    r.events_inserted,
+                    r.usage_inserted,
+                    r.usage_updated,
+                    if r.sessions_touched.is_empty() {
+                        "-".to_owned()
+                    } else {
+                        r.sessions_touched.join(", ")
+                    }
+                );
+                if !t.resets.is_empty() {
+                    println!(
+                        "  {} file(s) were truncated or rewritten and read again from the start",
+                        t.resets.len()
+                    );
+                }
+                for (f, e) in &t.failures {
+                    eprintln!("  failed: {f}: {e}");
+                }
+                if t.vanished > 0 {
+                    println!("  {} file(s) disappeared (rotated or deleted)", t.vanished);
+                }
+            }
+            use std::io::Write;
+            std::io::stdout().flush()?;
+        }
+        if polls.is_some_and(|p| n >= p) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_secs_f64(interval));
+    }
 }
 
 fn sessions(store: &Store, agent: Option<Agent>, json: bool) -> R<()> {

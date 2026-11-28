@@ -18,6 +18,8 @@ use agentdoctor_air::{Provider, SourceMode, SourceRef, Usage, UsageTotals};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
 
+pub mod watch;
+
 const CHUNK_BYTES: usize = 4 * 1024 * 1024;
 const HEAD_BYTES: u64 = 1024;
 const MAX_DISCOVERY_DEPTH: usize = 8;
@@ -207,6 +209,9 @@ pub struct ImportReport {
     pub usage_updated: u64,
     pub events_inserted: u64,
     pub diagnostics: Diagnostics,
+    /// Sessions that received new events or usage (sorted, unique).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sessions_touched: Vec<String>,
 }
 
 impl ImportReport {
@@ -218,6 +223,18 @@ impl ImportReport {
         self.usage_updated += o.usage_updated;
         self.events_inserted += o.events_inserted;
         self.diagnostics.merge(&o.diagnostics);
+        for s in &o.sessions_touched {
+            self.touch(s);
+        }
+    }
+
+    fn touch(&mut self, session: &str) {
+        if let Err(i) = self
+            .sessions_touched
+            .binary_search_by(|x| x.as_str().cmp(session))
+        {
+            self.sessions_touched.insert(i, session.to_owned());
+        }
     }
 }
 
@@ -1148,6 +1165,9 @@ fn commit_output(
             ],
         )?;
         rep.events_inserted += n as u64;
+        if n > 0 {
+            rep.touch(&e.session_id);
+        }
     }
     for u in &out.usages {
         let existing: Option<(Option<i64>, String)> = tx
@@ -1177,6 +1197,7 @@ fn commit_output(
                 }
             }
         }
+        rep.touch(&u.session_id);
         tx.execute(
             "INSERT INTO usage(provider, request_key, session_id, agent_id, timestamp_utc, model,
                input_uncached, input_cache_read, input_cache_write, output_total, reasoning_subset, raw_total,

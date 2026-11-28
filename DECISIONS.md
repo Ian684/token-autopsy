@@ -36,6 +36,14 @@ Goals: I med · D high · T high · S high (numbers people can trust).
 **Unterminated final line:** consumed only when it parses as a complete JSON value at EOF (an object cannot be a strict prefix of another valid object). Otherwise it waits for the next import.
 Goals: I low · D high · T med · S med.
 
+## ADR-0021 · 2026-11-28 · Accepted
+**Watch by polling file sizes; Live Monitor over authenticated SSE.**
+1. `agentdoctor watch` and the Live Monitor re-list the folders already allowed with `scan` and stat each log file. Only a file whose size or modification time changed goes to the normal incremental import, so an appended line is imported once and nothing is double-counted. Polling is used instead of `notify` (OS file events): it behaves the same on Windows, macOS, Linux and network drives, adds no dependency, and the cost (one `stat` per file every 2 s) is small next to the import itself. `notify` can replace the poll loop later without changing the contract.
+2. Watching never widens access. There is no `--allow` on `watch`, and the Web toggle (`POST /api/v1/watch`) only reads authorized folders. It is off by default (`dashboard --watch` turns it on at start), Pause stops the loop at once, and demo data cannot be watched.
+3. `GET /api/v1/stream` is SSE behind the same bearer token as every other endpoint. The page reads it with `fetch`, so the token never goes into a URL (the browser's `EventSource` cannot send headers). Events carry ids; a ring buffer of 256 events lets a reconnecting client resume from `Last-Event-ID`, and a `reset` event tells it to reload when events were dropped. Payloads hold counts, session IDs and rule IDs only.
+4. Non-blocking hints run the waste rules on at most 3 touched sessions per poll, which bounds the work a burst of activity can cause.
+
+Goals: I med (live diagnosis while an agent runs) · D med (incremental, resumable stream) · T high (no new dependency, reuses import) · S high (watching your agent live is the demo people try).
 ## ADR-0020 · 2026-11-28 · Accepted (spec v1.1 migration)
 **Migration to AGENTS.md v1.1 (single Agent, no extra AI API), without restarting.** See GAP_ANALYSIS.md.
 1. All verified work is kept. Differences are handled by compatible adjustments:

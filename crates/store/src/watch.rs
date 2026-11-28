@@ -1,0 +1,105 @@
+//! Polling watcher for authorized log folders (AGENTS.md §3 Live Monitor,
+//! §7 `watch`).
+//!
+//! Each poll re-lists the folders the user already authorized with `scan`
+//! and stats every log file. Only files whose size or modification time
+//! changed are passed to [`Store::ingest_file`], which is incremental, so an
+//! appended line is imported exactly once. Polling (instead of OS file
+//! events) works the same on every OS and on network drives, and never
+//! needs more than the read permission `scan` already recorded (ADR-0021).
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::SystemTime;
+
+use agentdoctor_air::Provider;
+use serde::Serialize;
+
+use crate::{ImportReport, Result, Store, discover};
+
+/// What one poll found. Files that did not change are not listed.
+#[derive(Debug, Default, Serialize)]
+pub struct Tick {
+    /// Log files currently present under the authorized folders.
+    pub files: usize,
+    /// Files whose size or modification time changed since the last poll.
+    pub changed: usize,
+    /// Merged import report of the changed files.
+    pub report: ImportReport,
+    /// Changed files that were rewritten or truncated (read again from the start).
+    pub resets: Vec<String>,
+    /// Files that could not be read, with the error.
+    pub failures: Vec<(String, String)>,
+    /// Files that disappeared since the last poll (rotation or deletion).
+    pub vanished: usize,
+}
+
+impl Tick {
+    /// True when the poll imported anything or saw a reset, failure or removal.
+    pub fn is_news(&self) -> bool {
+        let r = &self.report;
+        r.events_inserted + r.usage_inserted + r.usage_updated > 0
+            || !self.resets.is_empty()
+            || !self.failures.is_empty()
+            || self.vanished > 0
+    }
+}
+
+#[derive(Default)]
+pub struct Watcher {
+    seen: HashMap<PathBuf, (u64, Option<SystemTime>)>,
+    /// Only watch this provider (None = all authorized folders).
+    pub provider: Option<Provider>,
+}
+
+impl Watcher {
+    pub fn new(provider: Option<Provider>) -> Self {
+        Watcher {
+            seen: HashMap::new(),
+            provider,
+        }
+    }
+
+    /// Polls once. The first poll checks every file (cheap: cursors make
+    /// already-imported files a no-op).
+    pub fn poll(&mut self, store: &mut Store) -> Result<Tick> {
+        let mut tick = Tick::default();
+        let mut now_seen = HashMap::new();
+        for (prov, root) in store.authorized_roots()? {
+            let provider = Provider::parse(&prov);
+            if self.provider.is_some_and(|p| p != provider) {
+                continue;
+            }
+            let root = PathBuf::from(root);
+            // A folder that vanished (unplugged drive) is skipped, not fatal.
+            let Ok(files) = discover(&root) else { continue };
+            for f in files {
+                let Ok(meta) = std::fs::symlink_metadata(&f) else {
+                    continue;
+                };
+                let stamp = (meta.len(), meta.modified().ok());
+                tick.files += 1;
+                if self.seen.get(&f) != Some(&stamp) {
+                    tick.changed += 1;
+                    match store.ingest_file(provider, &f) {
+                        Ok(r) => {
+                            if r.source_reset {
+                                tick.resets.push(f.display().to_string());
+                            }
+                            tick.report.merge(&r);
+                        }
+                        Err(e) => tick.failures.push((f.display().to_string(), e.to_string())),
+                    }
+                }
+                now_seen.insert(f, stamp);
+            }
+        }
+        tick.vanished = self
+            .seen
+            .keys()
+            .filter(|k| !now_seen.contains_key(*k))
+            .count();
+        self.seen = now_seen;
+        Ok(tick)
+    }
+}

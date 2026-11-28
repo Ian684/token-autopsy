@@ -327,6 +327,44 @@ export type Combo = { patch_ids: string[]; estimated_affected_tokens: number; in
 export type Verification = { status: "not tested" | "tested" | "error"; batch_id?: string; runner?: string; verdict?: Verdict; message?: string };
 export type OptimizePlan = { data: DataLabel; candidates: StrategyPatch[]; combinations: Combo[]; verification: Record<string, Verification>; note: string };
 export type ArmPoint = { batch_id: string; arm_id: string; runner: string; runs: number; success_rate: number | null; median_tokens: number | null; median_wall_ms: number | null; median_cost_usd: number | null; pareto: boolean };
+export type LiveSession = {
+  session_id: string;
+  provider: string;
+  last_timestamp_utc: string | null;
+  events: number;
+  requests: number;
+  known_tokens: number;
+  unknown_requests: number;
+};
+export type LiveAlert = { session_id: string; findings: number; high_confidence: number; rules: string[] };
+export type Tick = {
+  at: string;
+  files: number;
+  changed_files: number;
+  new_events: number;
+  new_requests: number;
+  updated_requests: number;
+  duplicates: number;
+  corrupt_lines: number;
+  truncated_or_rewritten: number;
+  failures: number;
+  vanished: number;
+  sessions: LiveSession[];
+  alerts: LiveAlert[];
+  sessions_not_diagnosed: number;
+};
+export type WatchState = {
+  data: DataLabel;
+  watching: boolean;
+  available: boolean;
+  interval_ms: number;
+  last_poll_at: string | null;
+  polls: number;
+  last_event_id: number;
+  recent: Tick[];
+};
+export type StreamEvent = { id: number | null; event: string; data: unknown };
+
 const KEY = "agentdoctor.token";
 
 /** Reads #token=… once, keeps it for this tab, and clears it from the URL. */
@@ -403,6 +441,53 @@ export function client(token: string) {
     optimizePreview: (text: string, patch_ids: string[], session?: string) =>
       call<{ patch: StrategyPatch; text: string }>("/optimize/preview", { method: "POST", body: JSON.stringify({ text, patch_ids, session }) }),
     pareto: () => call<{ data: DataLabel; items: ArmPoint[] }>("/experiments/pareto"),
+    watch: () => call<WatchState>("/watch"),
+    setWatch: (watching: boolean) => call<WatchState>("/watch", { method: "POST", body: JSON.stringify({ watching }) }),
+    /** Reads the SSE stream with fetch (so the token stays in a header, not
+     * the URL) until it ends or `signal` aborts. Returns the last event id. */
+    stream: async (lastId: number | null, onEvent: (e: StreamEvent) => void, signal: AbortSignal): Promise<number | null> => {
+      const res = await fetch("/api/v1/stream", {
+        headers: { Authorization: `Bearer ${token}`, ...(lastId !== null ? { "Last-Event-ID": String(lastId) } : {}) },
+        credentials: "omit",
+        cache: "no-store",
+        signal,
+      });
+      if (!res.ok || !res.body) throw new ApiError(res.status, "stream", res.statusText);
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = "";
+      let last = lastId;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return last;
+        buf += value.replace(/\r\n/g, "\n");
+        let cut: number;
+        while ((cut = buf.indexOf("\n\n")) >= 0) {
+          const block = buf.slice(0, cut);
+          buf = buf.slice(cut + 2);
+          let id: number | null = null;
+          let event = "message";
+          const data: string[] = [];
+          for (const line of block.split("\n")) {
+            if (line.startsWith(":")) continue;
+            const i = line.indexOf(":");
+            const k = i < 0 ? line : line.slice(0, i);
+            const v = i < 0 ? "" : line.slice(i + 1).replace(/^ /, "");
+            if (k === "id") id = Number(v);
+            else if (k === "event") event = v;
+            else if (k === "data") data.push(v);
+          }
+          if (data.length === 0) continue;
+          if (id !== null && Number.isFinite(id)) last = id;
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(data.join("\n"));
+          } catch {
+            parsed = data.join("\n");
+          }
+          onEvent({ id, event, data: parsed });
+        }
+      }
+    },
     rescan: () => call<{ files: number; failures: number; report: { usage_inserted: number; events_inserted: number } }>("/scan", { method: "POST" }),
   };
 }

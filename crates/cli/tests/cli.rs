@@ -1048,3 +1048,61 @@ fn benchmark_pareto_marks_the_better_arm() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn watch_needs_scan_then_imports_new_lines() {
+    let dir = tmpdir("watch");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    let logs_s = logs.to_str().unwrap();
+
+    // Nothing allowed yet: watch refuses and reads nothing.
+    let o = run(&["--db", db_s, "watch", "--polls", "1"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("scan"));
+
+    std::fs::copy(fixtures().join("claude/normal.jsonl"), logs.join("a.jsonl")).unwrap();
+    stdout_json(&run(&[
+        "--db", db_s, "scan", "--agent", "claude", "--path", logs_s, "--allow", "--json",
+    ]));
+    // Already imported: a poll reports nothing.
+    let quiet = run(&[
+        "--db",
+        db_s,
+        "watch",
+        "--json",
+        "--polls",
+        "1",
+        "--interval",
+        "0.2",
+    ]);
+    assert!(quiet.status.success());
+    assert!(
+        quiet.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&quiet.stdout)
+    );
+
+    // A new session log appears: one change line, then the totals include it.
+    std::fs::copy(fixtures().join("claude/edge.jsonl"), logs.join("b.jsonl")).unwrap();
+    let o = run(&[
+        "--db",
+        db_s,
+        "watch",
+        "--json",
+        "--polls",
+        "1",
+        "--interval",
+        "0.2",
+    ]);
+    let line: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(line["new_requests"].as_u64().unwrap() > 0);
+    assert!(!line["sessions"].as_array().unwrap().is_empty());
+    let usage = stdout_json(&run(&[
+        "--db", db_s, "usage", "--agent", "claude", "--json",
+    ]));
+    assert_eq!(usage["usage"]["total"]["known"], 15885);
+    std::fs::remove_dir_all(dir).unwrap();
+}

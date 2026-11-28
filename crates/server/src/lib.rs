@@ -9,11 +9,12 @@
 //! * strict CSP, `nosniff`, `no-referrer`, `frame-ancestors 'none'`, and
 //!   `Cache-Control: no-store` on API responses;
 //! * GET never has side effects; the only writes are a local label and a
-//!   rescan of folders the user already authorized.
+//!   rescan or watch (on/off) of folders the user already authorized.
 //!
 //! The server runs in exactly one mode, DEMO or local, and every response
 //! says which, so demo and real numbers can never be mixed.
 
+pub mod live;
 pub mod service;
 
 use std::net::SocketAddr;
@@ -47,6 +48,7 @@ pub struct AppState {
     demo: bool,
     prices: Arc<PriceTable>,
     version: &'static str,
+    live: Arc<live::Live>,
 }
 
 impl AppState {
@@ -65,7 +67,14 @@ impl AppState {
             demo,
             prices: Arc::new(prices),
             version,
+            live: Arc::new(live::Live::new(2000)),
         }
+    }
+
+    /// Sets the watch poll interval (clamped to 0.5–60 s).
+    pub fn with_watch_interval(mut self, ms: u64) -> Self {
+        self.live = Arc::new(live::Live::new(ms));
+        self
     }
     fn label(&self) -> &'static str {
         if self.demo { "DEMO" } else { "local" }
@@ -568,6 +577,44 @@ async fn rescan(State(st): State<AppState>) -> ApiResult {
     Ok(Json(v))
 }
 
+#[derive(Deserialize)]
+struct WatchBody {
+    watching: bool,
+}
+
+async fn watch_state(State(st): State<AppState>) -> ApiResult {
+    let mut v = st.live.state();
+    v["data"] = json!(st.label());
+    v["available"] = json!(!st.demo);
+    v["recent"] = json!(st.live.recent_ticks(20));
+    Ok(Json(v))
+}
+
+/// Turns the watcher on or off. Only folders authorized from the CLI are read.
+async fn watch_set(State(st): State<AppState>, Json(b): Json<WatchBody>) -> ApiResult {
+    if b.watching {
+        if st.demo {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "demo_mode",
+                "demo data cannot be watched".into(),
+            ));
+        }
+        live::start(&st);
+    } else {
+        live::stop(&st);
+    }
+    watch_state(State(st)).await
+}
+
+async fn event_stream(State(st): State<AppState>, headers: HeaderMap) -> Response {
+    let last = headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    live::stream(st.live.clone(), st.label(), last).into_response()
+}
+
 async fn progress_specs(State(st): State<AppState>) -> ApiResult {
     let label = st.label();
     let v = with_store(&st, move |s| {
@@ -991,6 +1038,8 @@ pub fn router(state: AppState) -> Router {
         .route("/findings/{id}/explain", get(explain))
         .route("/findings/{id}/feedback", post(feedback))
         .route("/scan", post(rescan))
+        .route("/watch", get(watch_state).post(watch_set))
+        .route("/stream", get(event_stream))
         .route("/progress/specs", get(progress_specs))
         .route("/progress/{spec}", get(progress))
         .route("/prompt/audit", post(prompt_audit))
@@ -1018,20 +1067,18 @@ pub async fn serve(
     demo: bool,
     prices: PriceTable,
     version: &'static str,
+    watch: bool,
     on_ready: impl FnOnce(SocketAddr, &str),
 ) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     let addr = listener.local_addr()?;
     let token = random_token();
     on_ready(addr, &token);
-    let app = router(AppState::new(
-        store,
-        token,
-        addr.port(),
-        demo,
-        prices,
-        version,
-    ));
+    let state = AppState::new(store, token, addr.port(), demo, prices, version);
+    if watch && !demo {
+        live::start(&state);
+    }
+    let app = router(state);
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;

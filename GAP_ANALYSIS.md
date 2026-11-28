@@ -28,7 +28,7 @@ Status key:
 | Page | Status | Evidence / gap |
 |---|---|---|
 | Overview | PARTIAL | KPIs, daily trend, cost coverage, unknown counts and drill-down exist. Missing: week/month grouping; session/anomaly trend. |
-| Live Monitor | TODO | Needs `watch` (P2-06) and SSE (G-04). |
+| Live Monitor | DONE (2026-11-28) | Watch toggle (off by default, pause at once), SSE with resume, active/idle sessions, per-poll log, truncation/failure counts, waste hints (G-04, ADR-0021). |
 | Session Explorer & Replay | PARTIAL | Search, detail, timeline, step replay and graph summary exist. Missing: sorting options; parent/child agent tree in the UI. |
 | Token Profiler | PARTIAL | Zoomable flame graph, 6 token metrics and a reconciliation table exist. Missing: cost and time metrics; the task level (P3-05). |
 | Behavior Graph | PARTIAL | Graph engine and CLI are done; the UI shows only a summary. Missing: interactive graph page, filters, jump to timeline. |
@@ -59,7 +59,7 @@ Status key:
 |---|---|
 | Codex + Claude adapters, dedup, cumulative handling, zst, archived sessions, golden fixtures, E1 vs ccusage | DONE |
 | Incremental import, cursor + identity, copies, truncation | DONE |
-| `watch` (P2-06) | TODO |
+| `watch` (P2-06) | DONE (polling, ADR-0021) |
 | Canonical AIR JSONL import (§5.1) | TODO (G-03) |
 | Remaining fixtures: parallel requests, model switch, time-zone offsets, resume copies (P2-10) | TODO |
 | Codex subagent linkage (P2-08) | TODO |
@@ -83,9 +83,11 @@ Status key:
 |---|---|
 | CLI: demo, scan, dashboard, sessions, diagnose, flamegraph, prompt audit, report, benchmark plan/run/compare, doctor | DONE |
 | CLI: optimize plan | DONE |
-| CLI: watch, wrapped, data purge | TODO |
+| CLI: watch | DONE |
+| CLI: wrapped, data purge | TODO |
 | API: health, capabilities, sessions, events, usage, flamegraph, graph, findings, progress, experiments | DONE |
-| API: projects, reports, settings, stream (SSE), OpenAPI document | TODO (G-04, G-07) |
+| API: stream (SSE), watch | DONE (G-04) |
+| API: projects, reports, settings, OpenAPI document | TODO (G-07) |
 | SQLite: derived tables (findings, requests) | ADJUST: recomputed from events instead of stored, which §7 explicitly allows ("衍生資料可重建") |
 
 ### §8 Security
@@ -141,4 +143,5 @@ Still waiting on the user (not blockers for coding):
 
 ## Progress log
 
-- 2026-11-28: P7-06, P7-07, P8-01…P8-04 and G-12 done (see TASKS.md). Next: G-04 watch/SSE/Live Monitor.
+- 2026-11-28: P7-06, P7-07, P8-01…P8-04 and G-12 done (see TASKS.md).
+- 2026-11-28: G-04 / P2-06 done: `watch`, SSE `/stream`, Live Monitor. Next: G-13 Wrapped/CSV/PNG, then G-14 data purge and Settings.

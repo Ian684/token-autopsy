@@ -12,11 +12,13 @@ import { Progress } from "./pages/Progress";
 import { Prompt } from "./pages/Prompt";
 import { Arena } from "./pages/Arena";
 import { Optimize } from "./pages/Optimize";
+import { Live } from "./pages/Live";
 import "./styles.css";
 
 type Theme = "auto" | "light" | "dark";
 const PAGES = [
   ["/", "nav_overview"],
+  ["/live", "nav_live"],
   ["/sessions", "nav_sessions"],
   ["/profiler", "nav_profiler"],
   ["/waste", "nav_waste"],
@@ -44,6 +46,7 @@ function Shell(props: { lang: Lang; setLang: (l: Lang) => void; theme: Theme; se
       case "/prompt": return <Prompt />;
       case "/arena": return <Arena />;
       case "/optimize": return <Optimize />;
+      case "/live": return <Live />;
       default: return <Overview />;
     }
   })();
