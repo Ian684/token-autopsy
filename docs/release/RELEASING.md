@@ -21,5 +21,5 @@ For Linux x86_64, macOS arm64, macOS x86_64 (cross-compiled, smoke-tested throug
 
 ## Not done here
 
-- No crates.io or npm publishing.
+- No npm publishing. crates.io: `scripts/publish-crates.ps1` dry-runs all nine crates; `-Publish` uploads them after `cargo login` (the maintainer decides, as an upload cannot be undone).
 - No code signing or notarization. macOS may ask users to allow the unsigned binary.

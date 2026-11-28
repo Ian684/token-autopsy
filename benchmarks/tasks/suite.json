@@ -1,0 +1,79 @@
+{
+  "schema": "token-autopsy-task-suite/1",
+  "version": "v1",
+  "frozen": "2026-11-29",
+  "tasks": [
+    {
+      "task_id": "T01-word-count",
+      "kind": "bugfix",
+      "title": "Word count is wrong with repeated whitespace",
+      "done_command": "python -m unittest"
+    },
+    {
+      "task_id": "T02-add-months",
+      "kind": "bugfix",
+      "title": "add_months crashes at the end of a month",
+      "done_command": "python -m unittest"
+    },
+    {
+      "task_id": "T03-csv-quotes",
+      "kind": "bugfix",
+      "title": "CSV line parser ignores quotes",
+      "done_command": "python -m unittest"
+    },
+    {
+      "task_id": "T04-inventory",
+      "kind": "feature",
+      "title": "Inventory: remove and low-stock report",
+      "done_command": "python -m unittest"
+    },
+    {
+      "task_id": "T05-slugify",
+      "kind": "feature",
+      "title": "URL slugs",
+      "done_command": "python -m unittest"
+    },
+    {
+      "task_id": "T06-lru-cache",
+      "kind": "feature",
+      "title": "LRU cache",
+      "done_command": "python -m unittest"
+    },
+    {
+      "task_id": "T07-extract-pricing",
+      "kind": "refactor",
+      "title": "Remove duplicated discount logic",
+      "done_command": "python -m unittest"
+    },
+    {
+      "task_id": "T08-counter-class",
+      "kind": "refactor",
+      "title": "Replace global state with a class",
+      "done_command": "python -m unittest"
+    },
+    {
+      "task_id": "T09-roman-tests",
+      "kind": "test",
+      "title": "Write tests for the Roman numeral module",
+      "done_command": "python tools/check_mutants.py"
+    },
+    {
+      "task_id": "T10-interval-tests",
+      "kind": "test",
+      "title": "Write tests for interval merging",
+      "done_command": "python tools/check_mutants.py"
+    },
+    {
+      "task_id": "T11-todo-json",
+      "kind": "cross-file",
+      "title": "Add --json output to the todo CLI",
+      "done_command": "python -m unittest"
+    },
+    {
+      "task_id": "T12-rename-config-key",
+      "kind": "cross-file",
+      "title": "Rename a config key with a deprecation path",
+      "done_command": "python -m unittest"
+    }
+  ]
+}

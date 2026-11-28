@@ -267,7 +267,7 @@ pub fn load_spec(
 ) -> R<token_autopsy_analysis::progress::AcceptanceSpec> {
     let body = store
         .spec_body(spec_id)?
-        .ok_or_else(|| format!("no acceptance spec {spec_id} (see `progress spec list`)"))?;
+        .ok_or_else(|| format!("no acceptance spec {spec_id} (the ID is printed by `progress add-spec`; see `progress specs`)"))?;
     Ok(token_autopsy_analysis::progress::AcceptanceSpec::parse(
         &body,
     )?)

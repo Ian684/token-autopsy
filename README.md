@@ -40,7 +40,7 @@ Use `--agent codex` for Codex. The first scan of a folder needs `--allow`; the f
 
 ## What makes it different
 
-Compared with [ccusage](https://github.com/ccusage/ccusage) 20.1.2, the one comparable tool actually tried so far ([docs/research/RELATED_WORK.md](docs/research/RELATED_WORK.md)):
+Compared with [ccusage](https://github.com/ccusage/ccusage) 20.1.2, the tool cross-checked on real logs. CodeBurn and agentburn were also run on synthetic data, and the AgentPProf paper was read. They overlap more (waste findings, config fixes) and are compared in [docs/research/RELATED_WORK.md](docs/research/RELATED_WORK.md):
 
 | | token-autopsy | ccusage 20.1.2 (as observed) |
 |---|---|---|

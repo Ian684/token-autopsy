@@ -56,7 +56,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P8-02 | Constrained grid search (k ≤ 3) + Pareto front on estimates; measured Pareto over Arena arms | unit tests | VERIFIED | `search_marks_the_pareto_front`, `arm_pareto_never_lets_unknown_dominate`, `benchmark_pareto_marks_the_better_arm` |
 | P8-03 | `optimize plan/apply/rollback/experiment`; `benchmark pareto` | CLI E2E: preview, apply to copy, in-place + rollback refuses after foreign edits | VERIFIED | `optimize_plan_apply_rollback_and_experiment` |
 | P8-04 | Optimization Lab page (candidates, diff, Pareto, verification status) | API + E2E | VERIFIED | `optimizer_plans_and_previews_pasted_text_only`; E2E `optimization lab…` |
-| P8-05 | E6 on a real task with a generated patch | live runs imported by the user | BLOCKED | needs P6-08 and voluntary manual runs |
+| P8-05 | E6 on a real task with a generated patch | live runs imported by the user | BLOCKED | P6-08 is done; needs voluntary manual runs (benchmarks/tasks/tools/new_experiment.py) |
 ## Phase 9 — V1.0 gaps found by GAP_ANALYSIS.md (v1.1)
 
 | ID | Task | Status |
@@ -87,8 +87,8 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P7-05 | API `/experiments`, `/experiments/{id}`, `/experiments/compare` (read-only) and Web Agent Arena page | API + E2E | VERIFIED | `experiments_are_listed_and_compared` (same numbers as CLI); E2E `agent arena…` + 375 px check; checked by hand in the browser |
 | P7-06 | Manual live result import (`token-autopsy-runs/1`: runs the user executed by hand, measured from their own session logs) | import E2E; same numbers as replay; limits/censoring; bad input rejected | VERIFIED | re-scoped by v1.1 (ADR-0020); `crates/experiment/tests/manual.rs` (4): identical numbers to replay, missing runs in the denominator, pre-registration checked against registration time, block order reported, 9 bad inputs rejected; `benchmark register/import`; DB migration 8 |
 | P7-07 | Preview registered manifests, start a free replay and import manual runs from the Web page | API + E2E | VERIFIED | `registered_manifest_preview_replay_and_session_import` (no paths sent; traces refused; inputs re-digested); E2E `agent arena: preview a registered manifest and run a free replay` |
-| P7-09 | Optional automated live CLI runner (off by default; isolated worktree, no secrets, limits, cancel) | tests with a fake agent only | TODO (optional, not a V1.0 blocker) | the development Agent never runs it against real models |
-| P7-08 | E6 with live runs | ≥10 runs per arm on frozen tasks | BLOCKED | needs P6-08 tasks and runs the user does by hand (imported via P7-06) |
+| P7-09 | Optional automated live CLI runner (off by default; isolated worktree, no secrets, limits, cancel) | tests with a fake agent only | VERIFIED (2026-11-29, fake agent only) | `benchmark live … --yes -- AGENT…`: fresh workspace copy per run, argv without shell, env allowlist, wall-clock limit, STOP-file cancel, session matching by workspace fingerprint → runs file; tests: crates/experiment/tests/live_fake_agent.rs + `secrets_are_not_passed_to_the_agent`. Never run against a real model here |
+| P7-08 | E6 with live runs | ≥10 runs per arm on frozen tasks | BLOCKED | P6-08 is done; needs ≥10 runs per arm done by the user (kit: benchmarks/tasks, guide: docs/guides/USER_TODO.zh-TW.md) |
 ## Phase 6 — Progress
 
 | ID | Task | Acceptance | Status | Evidence / gap |
@@ -100,7 +100,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P6-05 | R07 Prompt Doctor `prompt audit` (size, sections, exact/near duplicates, conflict candidates, safety-rule exemption, preview) | read-only; CJK works | VERIFIED | `prompt::tests` (4), `prompt_audit_is_read_only_and_finds_issues`; dogfooded on AGENTS.md (clean) |
 | P6-06 | E4 proxy vs acceptance evidence | reproducible | VERIFIED (synthetic only) | benchmarks/results/E4-synthetic.md; gate test |
 | P6-07 | Web pages: Progress Inspector (spec/session selection, step chart of lower/upper bounds, regressions, tokens-to-acceptance, R08 stalls) and Prompt Doctor (pasted text only, never file paths) | UI + E2E | VERIFIED | API: `/progress/specs`, `/progress/{spec}`, `POST /prompt/audit` (`progress_and_prompt_audit_endpoints`); 12 E2E tests incl. both pages; the demo includes a synthetic acceptance spec |
-| P6-08 | ≥12 reproducible real coding tasks with frozen specs and baselines (§9) | task repo | TODO | |
+| P6-08 | ≥12 reproducible real coding tasks with frozen specs and baselines (§9) | task repo | VERIFIED (2026-11-29) | benchmarks/tasks: 12 Python tasks; `verify_suite.py` 12/12 (baseline fails, solution passes, frozen check holds), run in CI; prepare/new_experiment tools; live runs are the user's (P7-08) |
 
 ## Phase 5 — P0 release (Web Studio)
 

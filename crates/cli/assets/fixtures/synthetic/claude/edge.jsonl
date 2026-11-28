@@ -1,0 +1,3 @@
+{"type":"assistant","sessionId":"syn-claude-0002","uuid":"d1","isSidechain":false,"timestamp":"2026-11-04T07:00:00.000Z","message":{"id":"msg_D","type":"message","role":"assistant","model":"claude-synthetic","content":[{"type":"text","text":"SYNTHETIC"}],"usage":{"input_tokens":50,"cache_creation_input_tokens":0,"output_tokens":5}}}
+{"type":"assistant","sessionId":"syn-claude-0002","uuid":"d2", BROKEN
+{"type":"brand-new-kind","sessionId":"syn-claude-0002","timestamp":"2026-11-04T07:00:01.000Z"}

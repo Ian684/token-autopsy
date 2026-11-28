@@ -330,6 +330,18 @@ enum Cmd {
 }
 
 fn main() -> ExitCode {
+    // The command tree is large; unoptimized builds overflow the 1 MiB main
+    // thread stack on Windows while parsing it. Run on a thread with room.
+    std::thread::Builder::new()
+        .name("main-cli".into())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(cli_main)
+        .expect("spawn the CLI thread")
+        .join()
+        .unwrap_or(ExitCode::from(101))
+}
+
+fn cli_main() -> ExitCode {
     let cli = Cli::parse(); // exits with code 2 on invalid arguments
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
@@ -844,6 +856,12 @@ fn run(cli: Cli) -> R<()> {
             Ok(())
         }
         Cmd::Optimize { cmd } => optimize::opt_cmd(&cli.db, cmd),
+        Cmd::Benchmark {
+            cmd: cmd @ benchmark::BenchCmd::Live { .. },
+        } => {
+            let (mut store, _) = open_db(&cli.db)?;
+            benchmark::live_cmd(&mut store, cmd)
+        }
         Cmd::Benchmark { cmd } => {
             let needs_db = !matches!(
                 cmd,
@@ -1230,28 +1248,28 @@ const DEMO_FILES: &[(Provider, &str, &str)] = &[
     (
         Provider::Codex,
         "codex_normal.jsonl",
-        include_str!("../../../fixtures/synthetic/codex/normal.jsonl"),
+        include_str!("../assets/fixtures/synthetic/codex/normal.jsonl"),
     ),
     (
         Provider::Codex,
         "codex_edge.jsonl",
-        include_str!("../../../fixtures/synthetic/codex/edge.jsonl"),
+        include_str!("../assets/fixtures/synthetic/codex/edge.jsonl"),
     ),
     (
         Provider::ClaudeCode,
         "claude_normal.jsonl",
-        include_str!("../../../fixtures/synthetic/claude/normal.jsonl"),
+        include_str!("../assets/fixtures/synthetic/claude/normal.jsonl"),
     ),
     (
         Provider::ClaudeCode,
         "claude_edge.jsonl",
-        include_str!("../../../fixtures/synthetic/claude/edge.jsonl"),
+        include_str!("../assets/fixtures/synthetic/claude/edge.jsonl"),
     ),
     // Three labeled benchmark scenarios, so `diagnose --demo` has findings to show.
     (
         Provider::ClaudeCode,
         "claude_waste.jsonl",
-        include_str!("../../../fixtures/synthetic/claude/waste.jsonl"),
+        include_str!("../assets/fixtures/synthetic/claude/waste.jsonl"),
     ),
 ];
 
@@ -1285,7 +1303,7 @@ fn demo_store_keep() -> R<(Store, ImportReport, DemoDir)> {
     }
     // A demo acceptance spec, so progress views have something to show.
     let spec = token_autopsy_analysis::progress::AcceptanceSpec::parse(include_str!(
-        "../../../fixtures/synthetic/demo-spec.json"
+        "../assets/fixtures/synthetic/demo-spec.json"
     ))?;
     store.save_spec(
         &spec.id(),
@@ -1301,107 +1319,107 @@ fn demo_store_keep() -> R<(Store, ImportReport, DemoDir)> {
 pub(crate) const ARENA_FILES: &[(&str, &str)] = &[
     (
         "manifest.json",
-        include_str!("../../../fixtures/synthetic/arena/manifest.json"),
+        include_str!("../assets/fixtures/synthetic/arena/manifest.json"),
     ),
     (
         "spec.json",
-        include_str!("../../../fixtures/synthetic/arena/spec.json"),
+        include_str!("../assets/fixtures/synthetic/arena/spec.json"),
     ),
     (
         "traces/A-01.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/A-01.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/A-01.jsonl"),
     ),
     (
         "traces/A-02.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/A-02.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/A-02.jsonl"),
     ),
     (
         "traces/A-03.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/A-03.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/A-03.jsonl"),
     ),
     (
         "traces/A-04.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/A-04.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/A-04.jsonl"),
     ),
     (
         "traces/A-05.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/A-05.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/A-05.jsonl"),
     ),
     (
         "traces/A-06.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/A-06.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/A-06.jsonl"),
     ),
     (
         "traces/A-07.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/A-07.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/A-07.jsonl"),
     ),
     (
         "traces/A-08.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/A-08.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/A-08.jsonl"),
     ),
     (
         "traces/A-09.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/A-09.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/A-09.jsonl"),
     ),
     (
         "traces/A-10.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/A-10.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/A-10.jsonl"),
     ),
     (
         "traces/A-11.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/A-11.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/A-11.jsonl"),
     ),
     (
         "traces/A-12.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/A-12.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/A-12.jsonl"),
     ),
     (
         "traces/B-01.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/B-01.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/B-01.jsonl"),
     ),
     (
         "traces/B-02.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/B-02.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/B-02.jsonl"),
     ),
     (
         "traces/B-03.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/B-03.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/B-03.jsonl"),
     ),
     (
         "traces/B-04.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/B-04.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/B-04.jsonl"),
     ),
     (
         "traces/B-05.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/B-05.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/B-05.jsonl"),
     ),
     (
         "traces/B-06.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/B-06.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/B-06.jsonl"),
     ),
     (
         "traces/B-07.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/B-07.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/B-07.jsonl"),
     ),
     (
         "traces/B-08.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/B-08.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/B-08.jsonl"),
     ),
     (
         "traces/B-09.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/B-09.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/B-09.jsonl"),
     ),
     (
         "traces/B-10.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/B-10.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/B-10.jsonl"),
     ),
     (
         "traces/B-11.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/B-11.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/B-11.jsonl"),
     ),
     (
         "traces/B-12.jsonl",
-        include_str!("../../../fixtures/synthetic/arena/traces/B-12.jsonl"),
+        include_str!("../assets/fixtures/synthetic/arena/traces/B-12.jsonl"),
     ),
 ];
 

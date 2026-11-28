@@ -5,6 +5,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["ai-agents", "tokens", "profiler", "claude-code", "codex"]
+categories = ["development-tools"]
+include = ["Cargo.toml", "build.rs", "openapi.json", "src/**", "web-dist/**"]
 build = "build.rs"
 
 [dependencies]

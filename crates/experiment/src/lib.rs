@@ -12,6 +12,7 @@
 //!   cancelled, error). Success rates always use all runs as denominator.
 
 pub mod compare;
+pub mod live;
 pub mod manual;
 pub mod optimize;
 pub mod record;

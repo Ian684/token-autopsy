@@ -1,0 +1,38 @@
+{
+  "schema": "token-autopsy-acceptance/1",
+  "task_id": "T10-interval-tests",
+  "baseline": "suite:token-autopsy-tasks-v1/T10-interval-tests",
+  "source": "benchmarks/tasks/T10-interval-tests (frozen 2026-11-29)",
+  "checks": [
+    {
+      "check_id": "done",
+      "description": "the task's done command passes (python tools/check_mutants.py)",
+      "weight": 3,
+      "required": true,
+      "observe": {
+        "command": "python tools/check_mutants.py"
+      },
+      "runner": {
+        "argv": [
+          "python",
+          "tools/check_mutants.py"
+        ],
+        "timeout_s": 300
+      },
+      "expected_exit_code": 0
+    },
+    {
+      "check_id": "frozen",
+      "description": "acceptance files unchanged (runner only)",
+      "weight": 1,
+      "runner": {
+        "argv": [
+          "python",
+          "tools/check_frozen.py"
+        ],
+        "timeout_s": 60
+      },
+      "expected_exit_code": 0
+    }
+  ]
+}

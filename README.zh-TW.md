@@ -40,7 +40,7 @@ Codex 請用 `--agent codex`。第一次掃描某個資料夾需要加 `--allow`
 
 ## 跟其他工具哪裡不同
 
-和 [ccusage](https://github.com/ccusage/ccusage) 20.1.2 比較。這是目前唯一實際試用過的同類工具（見 [docs/research/RELATED_WORK.md](docs/research/RELATED_WORK.md)）：
+和 [ccusage](https://github.com/ccusage/ccusage) 20.1.2 比較，這是在真實 log 上交叉比對過的工具。另外也在合成資料上跑過 CodeBurn 與 agentburn，並讀了 AgentPProf 論文；它們重疊得更多（浪費偵測、設定修正），比較寫在 [docs/research/RELATED_WORK.md](docs/research/RELATED_WORK.md)：
 
 | | token-autopsy | ccusage 20.1.2（實際觀察） |
 |---|---|---|

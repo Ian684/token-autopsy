@@ -1,5 +1,7 @@
-//! Embeds the built Web Studio (apps/web/dist) into the binary when it exists.
-//! Without a build the server still compiles and serves a short notice.
+//! Embeds the built Web Studio into the binary when it exists: apps/web/dist in
+//! a checkout, or web-dist/ inside a packaged crate (copied there by
+//! scripts/publish-crates.ps1 before `cargo publish`). Without either the
+//! server still compiles and serves a short notice.
 
 use std::path::{Path, PathBuf};
 
@@ -27,7 +29,14 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
 }
 
 fn main() {
-    let dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web/dist");
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let checkout = here.join("../../apps/web/dist");
+    println!("cargo:rerun-if-changed={}", checkout.display());
+    let dist = if checkout.is_dir() {
+        checkout
+    } else {
+        here.join("web-dist")
+    };
     println!("cargo:rerun-if-changed={}", dist.display());
     let mut files = Vec::new();
     if dist.is_dir() {

@@ -6,6 +6,18 @@ Release binaries are on the GitHub Releases page; every archive is listed in SHA
 
 ## [Unreleased]
 
+### Added
+- **Task suite v1** (`benchmarks/tasks/`): 12 reproducible Python tasks (bugfix, feature, refactor, test writing, cross-file) with frozen acceptance specs, reference solutions, `verify_suite.py` (run in CI), `prepare.py` for clean workspaces and `new_experiment.py` for manual live A/B experiments.
+- Traditional Chinese README (`README.zh-TW.md`) and a step-by-step guide to the remaining manual work (`docs/guides/USER_TODO.zh-TW.md`).
+- `benchmark live` (optional, off by default): starts your own agent CLI once per planned run in a fresh workspace copy, with no shell, secrets removed from the environment, a wall-clock limit and cancel by a STOP file; then writes a runs file matched by workspace fingerprint. Tested with a fake agent only.
+- Intel macOS (`x86_64-apple-darwin`) release build.
+- E8 on a reference-class runner (4 vCPU, 15 GiB): all §9 performance targets met.
+- crates.io readiness: each crate carries its embedded files (`scripts/sync-crate-assets.py`, checked by a test), and `scripts/publish-crates.ps1` packages and verifies all nine crates (dry run by default).
+
+### Changed
+- CI actions moved to Node 24 versions.
+- Related work: CodeBurn and agentburn run on synthetic data, ToolBurn read, AgentPProf full text read.
+
 ## [0.1.0] - 2026-11-29
 
 First public release, pre-1.0: interfaces and file formats may still change.

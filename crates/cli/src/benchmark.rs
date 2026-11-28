@@ -56,6 +56,40 @@ pub enum BenchCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Optional and off by default: start YOUR agent CLI once per planned run,
+    /// each in a fresh copy of the task repository (no shell, secrets removed
+    /// from the environment, wall-clock limit, cancel by creating STOP in the
+    /// work folder). Shows the plan and does nothing without --yes. This uses
+    /// your model quota or money. Afterwards it writes a runs file for
+    /// `benchmark import`.
+    Live {
+        manifest: PathBuf,
+        /// Baseline repository each run starts from (copied, never changed).
+        #[arg(long)]
+        task_repo: PathBuf,
+        /// Folder for the run workspaces (must not exist yet or be empty of them).
+        #[arg(long)]
+        workdir: PathBuf,
+        /// Wall-clock limit per run, in seconds.
+        #[arg(long, default_value_t = 1800)]
+        timeout_s: u64,
+        /// Run only the first N planned runs.
+        #[arg(long)]
+        max_runs: Option<usize>,
+        /// Prompt appended as the agent's last argument.
+        #[arg(
+            long,
+            default_value = "Read TASK.md in this folder and complete the task it describes."
+        )]
+        prompt: String,
+        /// Actually start the agent (otherwise only the plan is shown).
+        #[arg(long)]
+        yes: bool,
+        /// The agent command and its fixed arguments, after `--`,
+        /// e.g. `-- claude -p`.
+        #[arg(last = true, required = true)]
+        agent: Vec<String>,
+    },
     /// Measured Pareto front over arms of stored batches (success rate, tokens,
     /// wall time, cost when known). All batches when none are given.
     Pareto {
@@ -337,6 +371,7 @@ pub fn bench_cmd(store: Option<&Store>, cmd: BenchCmd) -> R<()> {
             }
             Ok(())
         }
+        BenchCmd::Live { .. } => Err("`benchmark live` is handled by live_cmd".into()),
         BenchCmd::Register { manifest } => {
             let store = store.ok_or("no database")?;
             let l = load(&manifest)?;
@@ -489,4 +524,86 @@ pub fn bench_cmd(store: Option<&Store>, cmd: BenchCmd) -> R<()> {
             Ok(())
         }
     }
+}
+
+/// `benchmark live`: needs a writable store to import the new logs afterwards.
+pub fn live_cmd(store: &mut Store, cmd: BenchCmd) -> R<()> {
+    let BenchCmd::Live {
+        manifest,
+        task_repo,
+        workdir,
+        timeout_s,
+        max_runs,
+        prompt,
+        yes,
+        agent,
+    } = cmd
+    else {
+        return Err("not a live command".into());
+    };
+    use token_autopsy_experiment::live;
+    let loaded = load(&manifest)?;
+    let cfg = live::LiveConfig {
+        agent_argv: agent,
+        prompt,
+        task_repo: std::path::absolute(&task_repo)?,
+        workdir: std::path::absolute(&workdir)?,
+        timeout: std::time::Duration::from_secs(timeout_s.max(1)),
+        max_runs,
+    };
+    for line in live::preview(&loaded, &cfg) {
+        println!("{line}");
+    }
+    if !yes {
+        println!("Nothing was started. Re-run with --yes to start the agent.");
+        return Ok(());
+    }
+    let runs = live::run_batch(&loaded, &cfg, |r| {
+        if !r.workspace.is_empty() {
+            println!(
+                "run {:>3} arm {} #{}: {} ({:.1} s)",
+                r.seq + 1,
+                r.arm_id,
+                r.repeat + 1,
+                r.outcome,
+                r.wall_ms as f64 / 1000.0
+            );
+        }
+    })?;
+    std::fs::write(
+        cfg.workdir.join("live-batch.json"),
+        serde_json::to_string_pretty(&runs)?,
+    )?;
+    // Import what the agent wrote, then match sessions to workspaces.
+    let provider = match loaded.manifest.agent.name.as_str() {
+        "claude-code" | "claude" => Some(token_autopsy_air::Provider::ClaudeCode),
+        "codex" => Some(token_autopsy_air::Provider::Codex),
+        _ => None,
+    };
+    token_autopsy_store::watch::Watcher::new(provider).poll(store)?;
+    let file_name = manifest
+        .file_name()
+        .ok_or("manifest has no file name")?
+        .to_string_lossy()
+        .into_owned();
+    let (file, notes) = live::runs_file(store, &file_name, &runs)?;
+    for n in &notes {
+        println!("note: {n}");
+    }
+    let dir = manifest.parent().unwrap_or(std::path::Path::new("."));
+    let mut out = dir.join("live-runs.json");
+    let mut i = 2;
+    while out.exists() {
+        out = dir.join(format!("live-runs-{i}.json"));
+        i += 1;
+    }
+    std::fs::write(&out, serde_json::to_string_pretty(&file)?)?;
+    println!(
+        "{} of {} runs matched to a session. Wrote {}; import it with `token-autopsy benchmark import {}`.",
+        file.runs.len(),
+        runs.len(),
+        out.display(),
+        out.display()
+    );
+    Ok(())
 }

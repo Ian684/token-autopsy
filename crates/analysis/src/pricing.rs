@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use token_autopsy_air::Usage;
 
-pub const BUILTIN_TABLE: &str = include_str!("../../../pricing/claude-2026-11.json");
+pub const BUILTIN_TABLE: &str = include_str!("../assets/pricing/claude-2026-11.json");
 
 /// Micro-USD per million tokens.
 type Rate = u64;

@@ -35,9 +35,9 @@ pub use token_autopsy_air::{
 };
 
 /// JSON Schema of an AIR v1 event (draft 2020-12).
-pub const EVENT_SCHEMA: &str = include_str!("../../../schemas/air-v1.event.schema.json");
+pub const EVENT_SCHEMA: &str = include_str!("../assets/schemas/air-v1.event.schema.json");
 /// JSON Schema of an AIR v1 usage record (draft 2020-12).
-pub const USAGE_SCHEMA: &str = include_str!("../../../schemas/air-v1.usage.schema.json");
+pub const USAGE_SCHEMA: &str = include_str!("../assets/schemas/air-v1.usage.schema.json");
 
 fn placeholder_ref() -> SourceRef {
     // Replaced by the importer with the real file and line.

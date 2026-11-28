@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://token-autopsy.invalid/schemas/air-v1.event.schema.json",
+  "title": "AIR v1 Event",
+  "description": "One observed event. Payload holds metadata only (never prompts, tool arguments, tool output or reasoning). Unknown extra fields are allowed for forward compatibility.",
+  "type": "object",
+  "required": ["schema_version", "event_id", "provider", "adapter_version", "session_id", "type", "source_ref", "provenance"],
+  "properties": {
+    "schema_version": { "type": "string", "pattern": "^air/[0-9]+$" },
+    "event_id": { "type": "string", "minLength": 1 },
+    "provider": { "type": "string", "description": "codex | claude_code | other; readers map unknown values to other" },
+    "adapter_version": { "type": "string" },
+    "session_id": { "type": "string", "minLength": 1 },
+    "parent_session_id": { "type": "string" },
+    "turn_id": { "type": "string" },
+    "request_id": { "type": "string" },
+    "tool_call_id": { "type": "string" },
+    "task_id": { "type": "string" },
+    "project_id": { "type": "string" },
+    "type": {
+      "type": "string",
+      "description": "Readers map unknown values to UNKNOWN.",
+      "examples": ["SESSION_START", "SESSION_END", "TASK_START", "TASK_END", "USER_REQUEST", "MODEL_REQUEST", "MODEL_RESPONSE", "MODEL_USAGE", "TOOL_CALL", "TOOL_RESULT", "FILE_READ", "FILE_WRITE", "SEARCH", "PATCH", "BUILD", "TEST", "COMPACTION", "SUBAGENT_START", "SUBAGENT_END", "STATE_SNAPSHOT", "ACCEPTANCE_RESULT", "ERROR", "UNKNOWN"]
+    },
+    "timestamp_utc": { "type": "string" },
+    "sequence": { "type": "integer", "minimum": 0 },
+    "duration_ms": { "type": "integer", "minimum": 0 },
+    "source_ref": {
+      "type": "object",
+      "required": ["source_id"],
+      "properties": {
+        "source_id": { "type": "string" },
+        "record_offset": { "type": "integer", "minimum": 0 },
+        "record_id": { "type": "string" },
+        "digest": { "type": "string" }
+      }
+    },
+    "provenance": { "type": "string", "description": "observed | inferred | unknown" },
+    "payload": { "type": "object" },
+    "quality_flags": { "type": "array", "items": { "type": "string" } }
+  }
+}

@@ -39,6 +39,9 @@ jobs:
         run: ./scripts/check.ps1
       - name: smoke (demo)
         run: cargo run --release -p token-autopsy -- demo --json
+      - name: task suite (baselines fail, reference solutions pass)
+        shell: bash
+        run: $(command -v python3 || command -v python) benchmarks/tasks/tools/verify_suite.py
   audit:
     # Known-vulnerability scan (needs the network for the advisory databases,
     # so it runs in CI, not in the offline local check).

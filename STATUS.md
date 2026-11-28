@@ -1,6 +1,6 @@
 # STATUS
 
-_Last updated: 2026-11-28_
+_Last updated: 2026-11-29_
 
 ## Current phase
 Spec AGENTS.md v1.1. All coding tasks that need nothing from the user are done:
@@ -8,11 +8,19 @@ Spec AGENTS.md v1.1. All coding tasks that need nothing from the user are done:
 - P2-08, P2-10, P3-05, P4-07c, P4-09 (E3), P4-10, P4-11 (neutral ablation), E1-02;
 - every §3 page.
 
-Open, needing the user:
-- push/release authorization, which unlocks three-OS CI, `cargo audit`/`pnpm audit`, release binaries and checksums, the security report channel, and the demo GIF;
-- web research permission for P0-05 (related work) and P0-04 (name check); the automated check refused the fetch;
-- optional: real labels (P4-07b), recall reviews, manual live runs for E6, and the 12 real tasks (P6-08);
-- optional and not a blocker: P7-09, the automated live runner.
+Open, needing the user (step by step in docs/guides/USER_TODO.zh-TW.md):
+- real labels (`diagnose --sample 30`) and recall reviews (`--recall-sample 10`);
+- manual live A/B runs on the task suite (`benchmarks/tasks`), for E6/P7-08/P8-05;
+- optional: `cargo login` and the crates.io upload (dry run passes); a formal trademark search.
+
+## Update 2026-11-29 (twenty-third round): reference E8, task suite, live runner, crates.io dry run
+- E8 on GitHub's 4-vCPU/15 GiB runner (reference class): 100k events in 3.3 s, worst warm p95 64 ms, 61 MiB RSS at 1M; all §9 targets met.
+- CI actions on Node 24 versions; Intel macOS added to the release matrix (dry run: four builds and smoke tests green).
+- README.zh-TW.md; RELATED_WORK: CodeBurn 0.9.28 and agentburn 0.14.0 run on synthetic data, ToolBurn read, AgentPProf full text read; README comparison wording updated.
+- Name: crates.io, npm and PyPI free; web trademark search found no "token autopsy" mark; Autopsy® (forensics software) noted (NAMING.md).
+- P6-08: 12-task suite with frozen specs, reference solutions and `verify_suite.py` (12/12, in CI); `prepare.py` and `new_experiment.py` for manual runs.
+- P7-09: `benchmark live`, off by default, tested with a fake agent only.
+- crates.io: crates carry their embedded files (copies checked by a test); `scripts/publish-crates.ps1` dry run packages and verifies all nine crates.
 
 ## Update 2026-11-29 (twenty-second round): v0.1.0 released
 - Release workflow added (ADR-0027): three-OS build, smoke test, SHA-256 checksums; a version tag publishes when all builds pass.
