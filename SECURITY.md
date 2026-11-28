@@ -36,3 +36,7 @@ In scope: anything that lets another local user, a web page or a crafted log fil
 | Instruction files (optimizer) | A patch silently weakens safety or test rules, or overwrites user edits | Protected lines can never be removed; weakening phrases are refused; stale files are refused; apply writes a copy, or in place with a backup; rollback refuses if the file changed after apply; the Web page only previews pasted text | Implemented; tests |
 | Web experiment actions | Starting runs or reading files through the browser | Replay only re-reads the files a manifest was registered with from the CLI (re-digested); import accepts session IDs only; no paths sent or returned | Implemented; tests |
 | Exports (report, wrapped card) | Secret leakage, CSV formula injection, scripts in SVG/HTML | Reports are redacted by default (always, from the API); the card has aggregates only; CSV cells starting with `= + - @`, tab or CR get a leading `'`; SVG/HTML text is escaped and has no script; downloads happen only on click | Implemented; `csv_cells_are_formula_safe`, `wrapped_and_reports_are_aggregates_and_agree_with_usage` |
+
+## Dependencies
+- Third-party licenses: [docs/release/THIRD_PARTY_LICENSES.md](docs/release/THIRD_PARTY_LICENSES.md), regenerated with `cargo run -p agentdoctor-bench -- --licenses`. A test fails when `Cargo.lock` has an unlisted package or a license outside the allowlist.
+- Known vulnerabilities: CI runs `cargo audit` and `pnpm audit --prod`. The product itself never downloads anything.

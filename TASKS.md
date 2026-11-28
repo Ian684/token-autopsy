@@ -69,7 +69,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | G-06 | Progress: time-to-first-pass, recovery time | TODO |
 | G-07 | API: projects, reports, settings; OpenAPI document | TODO |
 | G-08 | SECURITY.md: report channel and supported versions | PARTIAL (2026-11-28): policy, scope and response times written; the channel (GitHub private reporting) needs the published repository → BLOCKED on publishing |
-| G-09 | Dependency vulnerability and license audit (offline-capable `cargo` metadata check) | TODO |
+| G-09 | Dependency vulnerability and license audit (offline-capable `cargo` metadata check) | PARTIAL (2026-11-28): license list + allowlist + completeness test VERIFIED (`third_party_license_list_covers_cargo_lock_and_is_allowed`); `cargo audit` / `pnpm audit` CI job added, unverified until pushed (BLOCKED on push) |
 | G-10 | E7 robustness report (truncation, parallel, unknown events, both agents) | TODO |
 | G-11 | E8 performance: 1k/100k/1M events, RSS, p50/p95 | TODO |
 | G-12 | Test gate: no LLM/HTTP client in the product; `network: none` | VERIFIED: `crates/cli/tests/offline.rs` (lockfile deny-list; doctor reports `network`/`ai_api` none; demo without key variables) |

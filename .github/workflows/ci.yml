@@ -39,3 +39,20 @@ jobs:
         run: ./scripts/check.ps1
       - name: smoke (demo)
         run: cargo run --release -p agentdoctor -- demo --json
+  audit:
+    # Known-vulnerability scan (needs the network for the advisory databases,
+    # so it runs in CI, not in the offline local check).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - name: cargo audit
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit --deny warnings
+      - name: pnpm audit (runtime dependencies)
+        working-directory: apps/web
+        run: pnpm audit --prod

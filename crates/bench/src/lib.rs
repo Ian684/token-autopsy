@@ -1,6 +1,7 @@
 //! E2 (detection) and E5 (ablation) on the synthetic scenario set, through
 //! the full pipeline: JSONL → adapter → SQLite → rules.
 
+pub mod licenses;
 pub mod scenarios;
 
 use std::collections::{BTreeMap, BTreeSet};
