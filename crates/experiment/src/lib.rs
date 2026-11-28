@@ -253,7 +253,13 @@ fn valid_id(s: &str) -> bool {
 /// (including symlinks) that ends up outside the manifest's folder.
 pub fn resolve_inside(dir: &Path, rel: &str) -> Result<PathBuf, String> {
     let p = Path::new(rel);
+    // Manifests must mean the same thing on every OS: forward slashes only,
+    // and no drive letters (on Unix `C:\x` would otherwise be a file name).
+    let drive =
+        rel.len() >= 2 && rel.as_bytes()[1] == b':' && rel.as_bytes()[0].is_ascii_alphabetic();
     if rel.is_empty()
+        || rel.contains('\\')
+        || drive
         || p.is_absolute()
         || p.components().any(|c| {
             matches!(
