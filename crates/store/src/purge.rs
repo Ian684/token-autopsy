@@ -348,6 +348,7 @@ fn run(tx: &Transaction, scope: &PurgeScope, p: Option<Provider>) -> Result<Purg
         c.acceptance_specs = tx.execute("DELETE FROM acceptance_specs", [])? as u64;
         c.authorized_folders = tx.execute("DELETE FROM authorized_roots", [])? as u64;
         tx.execute("DELETE FROM task_sessions", [])?;
+        tx.execute("DELETE FROM session_reviews", [])?;
         tx.execute("DELETE FROM settings WHERE key = 'retention_days'", [])?;
     }
     Ok(c)

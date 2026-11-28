@@ -162,6 +162,14 @@ CREATE INDEX usage_session ON usage(provider, session_id);
            task_id TEXT NOT NULL, provider TEXT NOT NULL, session_id TEXT NOT NULL,
            linked_at INTEGER NOT NULL, PRIMARY KEY(task_id, provider, session_id));",
     ),
+    (
+        11,
+        // Recall pass (P4-07c): a person reviews a session that had no
+        // findings and records which rules' waste was missed (empty = none).
+        "CREATE TABLE session_reviews(
+           provider TEXT NOT NULL, session_id TEXT NOT NULL, missed_json TEXT NOT NULL,
+           reviewed_at INTEGER NOT NULL, PRIMARY KEY(provider, session_id));",
+    ),
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -1239,6 +1247,37 @@ impl Store {
             .conn
             .prepare("SELECT task_id, provider, session_id FROM task_sessions ORDER BY task_id, provider, session_id")?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Records a recall review: the rules whose waste the tool missed (empty = none missed).
+    pub fn review_session(
+        &self,
+        provider: Provider,
+        session_id: &str,
+        missed: &[String],
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO session_reviews(provider, session_id, missed_json, reviewed_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(provider, session_id) DO UPDATE SET missed_json = excluded.missed_json, reviewed_at = excluded.reviewed_at",
+            params![provider.as_str(), session_id, serde_json::to_string(missed)?, now()],
+        )?;
+        Ok(())
+    }
+
+    /// (provider, session, missed rules) for every reviewed session.
+    pub fn session_reviews(&self) -> Result<Vec<(String, String, Vec<String>)>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT provider, session_id, missed_json FROM session_reviews ORDER BY provider, session_id")?;
+        let rows = st.query_map([], |r| {
+            let j: String = r.get(2)?;
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                serde_json::from_str(&j).unwrap_or_default(),
+            ))
+        })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 

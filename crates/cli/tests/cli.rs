@@ -1373,3 +1373,98 @@ fn tasks_link_sessions_and_group_the_flame_graph() {
     assert!(l["links"].as_array().unwrap().is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn recall_pass_samples_sessions_without_findings_and_reports_a_miss_rate() {
+    let dir = tmpdir("recall");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    for f in ["normal.jsonl", "waste.jsonl"] {
+        std::fs::copy(fixtures().join("claude").join(f), logs.join(f)).unwrap();
+    }
+    stdout_json(&run(&[
+        "--db",
+        db_s,
+        "scan",
+        "--agent",
+        "claude",
+        "--path",
+        logs.to_str().unwrap(),
+        "--allow",
+        "--json",
+    ]));
+    let a = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "diagnose",
+        "--recall-sample",
+        "5",
+        "--seed",
+        "7",
+        "--json",
+    ]));
+    let b = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "diagnose",
+        "--recall-sample",
+        "5",
+        "--seed",
+        "7",
+        "--json",
+    ]));
+    assert_eq!(a, b, "same seed, same sample");
+    let ids: Vec<String> = a["sessions_without_findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["session_id"].as_str().unwrap().to_owned())
+        .collect();
+    // The waste scenarios have findings, so they are never sampled.
+    assert!(
+        ids.iter()
+            .all(|s| !s.starts_with("mix_") && !s.starts_with("r02_")),
+        "{ids:?}"
+    );
+    assert!(ids.contains(&"syn-claude-0001".to_owned()));
+    assert!(
+        run(&["--db", db_s, "diagnose", "--review", "syn-claude-0001=R01"])
+            .status
+            .success()
+    );
+    assert_eq!(
+        run(&["--db", db_s, "diagnose", "--review", "syn-claude-0001=R99"])
+            .status
+            .code(),
+        Some(1)
+    );
+    let r = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "diagnose",
+        "--labels-report",
+        "--json",
+    ]));
+    assert_eq!(r["recall_pass"]["reviewed_sessions"], 1);
+    assert_eq!(r["recall_pass"]["sessions_with_missed_waste"], 1);
+    assert_eq!(r["recall_pass"]["missed_by_rule"]["R01"], 1);
+    // Reviewed sessions leave the sample.
+    let c = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "diagnose",
+        "--recall-sample",
+        "5",
+        "--json",
+    ]));
+    assert!(
+        c["sessions_without_findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["session_id"] != "syn-claude-0001")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -7,6 +7,7 @@ Nothing has been released yet. Everything below is in the `Unreleased` section a
 ## [Unreleased]
 
 ### Added
+- **Recall pass:** `diagnose --recall-sample` draws a seeded sample of sessions without findings, and `--review ID=…` records missed waste. `--labels-report` shows the miss rate with a Wilson interval.
 - **Task level:** `agentdoctor task link|unlink|list` connects sessions to a task. The flame graph can group task → session → turn → request (`?group=task`, Profiler toggle), and stays conserved.
 - **Codex subagents and E1 script:** Codex subagent threads link to their parent (`parent_thread_id`, confirmed on real log structure), and the Session Explorer shows parent and subagent sessions. `usage --daily` and `scripts/e1_crosscheck.py` script the ccusage cross-check.
 - **Model filter:** `?model=` on every filtered endpoint, `GET /api/v1/models`, and a top-bar select.

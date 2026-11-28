@@ -52,7 +52,13 @@ Finding IDs depend only on the rule, session and event contents, so two database
 4. Report kappa next to precision. Disagreements are discussed *after* both have finished; the first person's labels are not changed to match.
 
 ## 5. What is and is not measured
-- This measures **precision** only. **Recall** (missed waste) needs a separate pass: sample sessions that have **no** findings and look for waste. That pass is planned but not yet tooled.
+- Finding labels measure **precision**. **Recall** (missed waste) needs a separate pass over sessions that have **no** findings:
+  1. `agentdoctor diagnose --recall-sample N --seed S` draws a seeded sample of unreviewed sessions without findings.
+  2. Open each session in the Session Explorer or with `timeline --session ID`, and look for waste of any rule.
+  3. Record the result with `agentdoctor diagnose --review ID=none` or `--review ID=R01,R03`.
+  4. `--labels-report` then shows the miss rate (sessions with missed waste ÷ reviewed sessions, Wilson 95% interval) and which rules were missed.
+
+  The miss rate bounds recall but is not recall itself, because sessions with findings can also hide missed waste. Report it with the sample size.
 - Labels from the rules' author or the project owner are not independent; report who labelled.
 - Report real results separately from synthetic ones, together with the rule version, the seed, the sample size and the `ignore` count. Keep negative results.
 - Do not change rule thresholds based on the labelled sample and then report precision on that same sample. Use a new seed (a fresh sample) for the post-change measurement.

@@ -240,6 +240,12 @@ enum Cmd {
         /// Seed for --sample (same seed, same sample).
         #[arg(long, default_value_t = 1)]
         seed: u64,
+        /// Recall pass: a seeded sample of N sessions with no findings, to review for missed waste.
+        #[arg(long)]
+        recall_sample: Option<usize>,
+        /// Record a recall review: SESSION_ID=none or SESSION_ID=R01,R03 (rules whose waste was missed).
+        #[arg(long)]
+        review: Option<String>,
         /// Precision per rule × confidence from your labels (Wilson 95% interval).
         #[arg(long)]
         labels_report: bool,
@@ -691,6 +697,8 @@ fn run(cli: Cli) -> R<()> {
             blind,
             sample,
             seed,
+            recall_sample,
+            review,
             labels_report,
             compare_db,
             json,
@@ -713,6 +721,12 @@ fn run(cli: Cli) -> R<()> {
                 ConfArg::Medium => Level::Medium,
                 ConfArg::High => Level::High,
             };
+            if let Some(r) = review {
+                return review_cmd(&store, &r, agent, json);
+            }
+            if let Some(n) = recall_sample {
+                return recall_sample_cmd(&store, &f, n, seed, json);
+            }
             if labels_report {
                 return labels_report_cmd(&store, &f, compare_db.as_deref(), json);
             }
@@ -2565,6 +2579,118 @@ fn cohen_kappa(pairs: &[(String, String)]) -> Option<f64> {
     Some((po - pe) / (1.0 - pe))
 }
 
+/// Seeded sample of sessions with no findings at any confidence (recall pass).
+fn recall_sample_cmd(store: &Store, f: &Filter, n: usize, seed: u64, json: bool) -> R<()> {
+    let (findings, _) = run_diagnosis(store, f)?;
+    let flagged: std::collections::HashSet<&str> =
+        findings.iter().map(|x| x.session_id.as_str()).collect();
+    let reviewed: std::collections::HashSet<String> = store
+        .session_reviews()?
+        .into_iter()
+        .map(|(_, s, _)| s)
+        .collect();
+    let mut pool: Vec<_> = store
+        .sessions(f)?
+        .into_iter()
+        .filter(|s| {
+            s.events > 0
+                && !flagged.contains(s.session_id.as_str())
+                && !reviewed.contains(&s.session_id)
+        })
+        .collect();
+    pool.sort_by(|a, b| a.session_id.cmp(&b.session_id));
+    // Seeded Fisher–Yates (SplitMix64): same seed, same sample.
+    let mut x = seed;
+    let mut next = || {
+        x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = x;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    for i in (1..pool.len()).rev() {
+        let j = (next() % (i as u64 + 1)) as usize;
+        pool.swap(i, j);
+    }
+    pool.truncate(n);
+    if json {
+        let v: Vec<_> = pool
+            .iter()
+            .map(|s| json!({ "session_id": s.session_id, "provider": s.provider, "events": s.events, "requests": s.usage.requests }))
+            .collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({ "seed": seed, "sessions_without_findings": v }))?
+        );
+        return Ok(());
+    }
+    println!(
+        "Recall pass, seed {seed}: {} session(s) with no findings (not reviewed yet).",
+        pool.len()
+    );
+    println!(
+        "Open each one (`{APP} sessions`, the Session Explorer, or `timeline --session ID`) and look for waste the rules missed."
+    );
+    println!("Then record: `{APP} diagnose --review ID=none` or `--review ID=R01,R03`.\n");
+    for s in &pool {
+        println!(
+            "  {}  {}  {} events, {} requests",
+            s.provider, s.session_id, s.events, s.usage.requests
+        );
+    }
+    Ok(())
+}
+
+fn review_cmd(store: &Store, spec: &str, agent: Option<Agent>, json: bool) -> R<()> {
+    let (sid, missed) = spec
+        .split_once('=')
+        .ok_or("expected SESSION_ID=none or SESSION_ID=R01,R03")?;
+    let missed: Vec<String> = if missed.eq_ignore_ascii_case("none") {
+        vec![]
+    } else {
+        missed
+            .split(',')
+            .map(|r| r.trim().to_ascii_uppercase())
+            .collect()
+    };
+    if let Some(bad) = missed.iter().find(|r| {
+        !matches!(
+            r.as_str(),
+            "R01" | "R02" | "R03" | "R04" | "R05" | "R06" | "R07" | "R08"
+        )
+    }) {
+        return Err(format!("unknown rule {bad:?}").into());
+    }
+    let provider = match agent {
+        Some(a) => a.provider(),
+        None => {
+            let hits = store.sessions(&Filter {
+                session_id: Some(sid.to_owned()),
+                ..Default::default()
+            })?;
+            match hits.as_slice() {
+                [s] => Provider::parse(s.provider),
+                [] => return Err(format!("no session {sid:?}").into()),
+                _ => return Err("several agents have this session id; pass --agent".into()),
+            }
+        }
+    };
+    store.review_session(provider, sid, &missed)?;
+    if json {
+        println!("{}", json!({ "session_id": sid, "missed": missed }));
+    } else {
+        println!(
+            "reviewed {sid}: {}",
+            if missed.is_empty() {
+                "no missed waste".into()
+            } else {
+                missed.join(", ")
+            }
+        );
+    }
+    Ok(())
+}
+
 fn labels_report_cmd(store: &Store, f: &Filter, compare: Option<&Path>, json: bool) -> R<()> {
     let (findings, _) = run_diagnosis(store, f)?;
     let labels = store.feedback()?;
@@ -2611,6 +2737,23 @@ fn labels_report_cmd(store: &Store, f: &Filter, compare: Option<&Path>, json: bo
         c.ci95 = wilson(c.accept, judged);
         c.exploratory = judged < 10;
     }
+    // Recall pass (P4-07c): reviewed sessions without findings that still had waste.
+    let reviews = store.session_reviews()?;
+    let missed_sessions = reviews.iter().filter(|r| !r.2.is_empty()).count() as u64;
+    let mut by_rule: std::collections::BTreeMap<String, u64> = Default::default();
+    for r in &reviews {
+        for m in &r.2 {
+            *by_rule.entry(m.clone()).or_default() += 1;
+        }
+    }
+    let recall = json!({
+        "reviewed_sessions": reviews.len(),
+        "sessions_with_missed_waste": missed_sessions,
+        "miss_rate": (!reviews.is_empty()).then(|| missed_sessions as f64 / reviews.len() as f64),
+        "ci95": wilson(missed_sessions, reviews.len() as u64),
+        "missed_by_rule": by_rule,
+        "exploratory": reviews.len() < 10,
+    });
     let agreement = match compare {
         Some(p) => {
             let other = Store::open(p)?.feedback()?;
@@ -2638,7 +2781,8 @@ fn labels_report_cmd(store: &Store, f: &Filter, compare: Option<&Path>, json: bo
                 "precision_definition": "accept / (accept + reject); ignore = could not judge, excluded",
                 "cells": cells,
                 "agreement": agreement,
-                "note": "Precision only. Recall needs labelled sessions with no findings (missed waste); see the rubric.",
+                "recall_pass": recall,
+                "note": "Precision from finding labels; the recall pass estimates how often a reviewed session without findings still had waste.",
             }))?
         );
         return Ok(());
@@ -2672,8 +2816,9 @@ fn labels_report_cmd(store: &Store, f: &Filter, compare: Option<&Path>, json: bo
     if let Some(a) = agreement {
         println!("\nSecond annotator: {a}");
     }
+    println!("\nRecall pass: {recall}");
     println!(
-        "\nThis measures precision only. Recall needs a separate pass over sessions without findings (see the rubric)."
+        "A miss rate over reviewed sessions without findings; it bounds recall, it is not recall itself (see the rubric §5)."
     );
     Ok(())
 }
