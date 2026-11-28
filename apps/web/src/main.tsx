@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { client, takeToken } from "./api";
-import { AppProvider, filtersOf, navigate, prefs, useApp, useLoc } from "./app";
+import { AppProvider, filtersOf, navigate, prefs, useApp, useAsync, useLoc } from "./app";
 import { translator, type Lang } from "./i18n";
 import { Overview } from "./pages/Overview";
 import { Sessions, SessionDetail } from "./pages/Sessions";
@@ -101,6 +101,7 @@ function Shell(props: { lang: Lang; setLang: (l: Lang) => void; theme: Theme; se
               <option value="air">AIR import</option>
             </select>
           </label>
+          <ProjectFilter value={f.project} onChange={(v) => setFilter("project", v)} />
           <label>
             {t("filter_since")}
             <input type="date" value={f.since ?? ""} onChange={(e) => setFilter("since", e.target.value)} />
@@ -109,15 +110,37 @@ function Shell(props: { lang: Lang; setLang: (l: Lang) => void; theme: Theme; se
             {t("filter_until")}
             <input type="date" value={f.until ?? ""} onChange={(e) => setFilter("until", e.target.value)} />
           </label>
-          {(f.agent || f.since || f.until) && (
-            <button className="btn" onClick={() => navigate(loc.path, { agent: null, since: null, until: null })}>
+          {(f.agent || f.since || f.until || f.project) && (
+            <button className="btn" onClick={() => navigate(loc.path, { agent: null, since: null, until: null, project: null })}>
               {t("filter_clear")}
             </button>
           )}
         </header>
-        <main className="content" id="main">{page}</main>
+        {/* Remount pages when the project changes so every query refetches. */}
+        <main className="content" id="main" key={f.project ?? ""}>{page}</main>
       </div>
     </div>
+  );
+}
+
+/** Projects are salted working-directory fingerprints; shown by a short ID. */
+function ProjectFilter({ value, onChange }: { value?: string; onChange: (v: string) => void }) {
+  const { api, t } = useApp();
+  const p = useAsync(() => api.projects(), []);
+  const items = (p.data?.items ?? []).filter((x) => x.project_id);
+  if (items.length === 0 && !value) return null;
+  return (
+    <label title={p.data?.note}>
+      {t("filter_project")}
+      <select value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{t("filter_all")}</option>
+        {items.map((x) => (
+          <option key={x.project_id} value={x.project_id ?? ""}>
+            {`project ${(x.project_id ?? "").slice(0, 8)} · ${x.sessions}`}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

@@ -160,6 +160,13 @@ impl Adapter for AirAdapter {
                     // Unknown top-level fields from newer minors are dropped
                     // here: they could carry content.
                     e.extra = Map::new();
+                    // A project ID must be an opaque token: anything else
+                    // (e.g. a path) is replaced by its digest.
+                    if let Some(p) = &e.project_id
+                        && !(p.len() <= 64 && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+                    {
+                        e.project_id = Some(crate::hex_digest(p.as_bytes())[..16].to_owned());
+                    }
                     e.source_ref = source_ref(ctx);
                     if e.parent_session_id.is_some() {
                         out.sessions.push(SessionInfo {

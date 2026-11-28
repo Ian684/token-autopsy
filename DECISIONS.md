@@ -36,6 +36,13 @@ Goals: I med · D high · T high · S high (numbers people can trust).
 **Unterminated final line:** consumed only when it parses as a complete JSON value at EOF (an object cannot be a strict prefix of another valid object). Otherwise it waits for the next import.
 Goals: I low · D high · T med · S med.
 
+## ADR-0025 · 2026-11-28 · Accepted
+**Projects are salted working-directory fingerprints; the API is described by OpenAPI.**
+1. Adapters set AIR `project_id` to the session's salted working-directory fingerprint (the same salt as the other fingerprints), so the path is never stored. Migration 9 adds `sessions.project_id`: the first project seen for a session wins. Rows imported earlier have no project until they are re-imported (`data rebuild`). AIR files may carry a `project_id`; one that is not an opaque token (≤64 alphanumerics) is replaced by its digest.
+2. `Filter.project` restricts usage, events and sessions through the sessions table. It is exposed as `?project=` on every filtered endpoint, `GET /api/v1/projects`, `agentdoctor projects`, `usage --project`, `data purge --project` (the spec's example) and a top-bar filter in the Web Studio.
+3. `crates/server/openapi.json` (OpenAPI 3.1) documents every route, parameter, request body and the typed error object, and is served at `/api/v1/openapi.json`. A test parses the router source and fails if a route is missing from the document or the document lists a route that does not exist.
+
+Goals: I low · D med · T high · S med (integrators can generate clients; users can split by project without exposing paths).
 ## ADR-0024 · 2026-11-28 · Accepted
 **Integrations write AIR JSONL; the SDK helps produce it; no plugins.**
 1. Canonical AIR v1 JSONL is a third import format (`scan --agent air`). Sources of provider `other` use the AIR adapter. The store now takes each row's provider from the record instead of the scanned folder, so one AIR file can hold Codex, Claude Code and other records. For the built-in adapters nothing changes: their records always carry the folder's provider.

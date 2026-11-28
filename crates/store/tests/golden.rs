@@ -241,10 +241,10 @@ fn file_database_persists_and_migrations_are_idempotent() {
         let mut s = Store::open(&db).unwrap();
         s.ingest_file(Provider::Codex, &fixture("codex/normal.jsonl"))
             .unwrap();
-        assert_eq!(s.schema_version().unwrap(), 8);
+        assert_eq!(s.schema_version().unwrap(), 9);
     }
     let s = Store::open(&db).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 8);
+    assert_eq!(s.schema_version().unwrap(), 9);
     assert_eq!(
         s.usage_totals(&Filter::default()).unwrap().total.known,
         3850
@@ -274,7 +274,7 @@ fn v1_database_upgrades_without_losing_rows() {
         .unwrap();
     }
     let s = Store::open(&db).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 8);
+    assert_eq!(s.schema_version().unwrap(), 9);
     let rows = s.usage_rows(&Filter::default()).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].total(), Some(10));
@@ -729,4 +729,85 @@ fn usage_totals_sql_matches_rows() {
             "{f:?}"
         );
     }
+}
+
+#[test]
+fn projects_group_sessions_by_salted_cwd_and_filter_and_purge() {
+    use agentdoctor_store::purge::PurgeScope;
+    let mut store = Store::open_in_memory().unwrap();
+    // waste.jsonl: every record has cwd "/work/repo" (one project).
+    store
+        .ingest_file(Provider::ClaudeCode, &fixture("claude/waste.jsonl"))
+        .unwrap();
+    store
+        .ingest_file(Provider::Codex, &fixture("codex/normal.jsonl"))
+        .unwrap();
+    let projects = store.projects(None).unwrap();
+    let known: Vec<_> = projects.iter().filter(|p| p.project_id.is_some()).collect();
+    assert!(!known.is_empty());
+    let pid = known
+        .iter()
+        .find(|p| p.sessions == 3)
+        .expect("the three waste sessions share one project")
+        .project_id
+        .clone()
+        .unwrap();
+    // The ID is a fingerprint, not the path.
+    assert!(!pid.contains("work") && !pid.contains('/'));
+    let f = Filter {
+        project: Some(pid.clone()),
+        ..Default::default()
+    };
+    let in_project = store.usage_totals(&f).unwrap();
+    let claude = store
+        .usage_totals(&Filter {
+            provider: Some(Provider::ClaudeCode),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(
+        in_project, claude,
+        "the project holds exactly the waste sessions"
+    );
+    assert_eq!(store.sessions(&f).unwrap().len(), 3);
+    assert!(
+        store
+            .sessions(&f)
+            .unwrap()
+            .iter()
+            .all(|s| s.project_id.as_deref() == Some(pid.as_str()))
+    );
+    // Project totals agree with the filter.
+    let p = projects
+        .iter()
+        .find(|p| p.project_id.as_deref() == Some(pid.as_str()))
+        .unwrap();
+    assert_eq!(p.usage, in_project);
+    // Purge by project removes exactly that project's rows.
+    let scope = PurgeScope {
+        project: Some(pid.clone()),
+        ..Default::default()
+    };
+    let plan = store.purge_preview(&scope).unwrap();
+    assert_eq!(plan.counts.usage, in_project.requests);
+    store.purge(&scope, &plan.confirm_token).unwrap();
+    assert_eq!(store.usage_totals(&f).unwrap().requests, 0);
+    assert!(
+        store
+            .usage_totals(&Filter {
+                provider: Some(Provider::Codex),
+                ..Default::default()
+            })
+            .unwrap()
+            .requests
+            > 0
+    );
+    assert!(
+        store
+            .purge_preview(&PurgeScope {
+                project: Some("../x".into()),
+                ..Default::default()
+            })
+            .is_err()
+    );
 }

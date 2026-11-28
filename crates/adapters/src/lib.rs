@@ -276,7 +276,9 @@ pub(crate) fn push_event(
         request_id: spec.request_id,
         tool_call_id: spec.tool_call_id,
         task_id: None,
-        project_id: None,
+        // Salted working-directory fingerprint: groups sessions by project
+        // without storing the path.
+        project_id: state.cwd_fp.clone(),
         event_type: spec.event_type,
         timestamp_utc: ctx.timestamp.clone(),
         sequence: Some(state.sequence),

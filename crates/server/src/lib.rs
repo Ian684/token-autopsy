@@ -243,6 +243,7 @@ pub struct Q {
     period: Option<String>,
     date: Option<String>,
     format: Option<String>,
+    project: Option<String>,
 }
 
 fn day(s: &Option<String>) -> Result<Option<String>, ApiError> {
@@ -271,7 +272,42 @@ fn filter(q: &Q) -> Result<Filter, ApiError> {
         session_id: q.session.clone().filter(|s| !s.is_empty()),
         since: day(&q.since)?,
         until: day(&q.until)?,
+        project: match q.project.as_deref() {
+            None | Some("") => None,
+            Some(p) if p.len() <= 64 && p.bytes().all(|b| b.is_ascii_alphanumeric()) => {
+                Some(p.to_owned())
+            }
+            Some(_) => return Err(bad("invalid project id")),
+        },
     })
+}
+
+/// The OpenAPI 3.1 description of this API (also checked against the
+/// router by a test).
+pub const OPENAPI: &str = include_str!("../openapi.json");
+
+async fn openapi() -> Response {
+    let mut r = (StatusCode::OK, OPENAPI).into_response();
+    r.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    r
+}
+
+async fn projects(State(st): State<AppState>, Query(q): Query<Q>) -> ApiResult {
+    let p = filter(&q)?.provider;
+    let label = st.label();
+    let v = with_store(&st, move |s| {
+        let items = s.projects(p)?;
+        Ok(json!({
+            "data": label,
+            "items": items,
+            "note": "A project is a salted fingerprint of the working directory; paths are never stored. Sessions imported before this existed, or without a working directory, are under project_id null until re-imported.",
+        }))
+    })
+    .await?;
+    Ok(Json(v))
 }
 
 fn page(q: &Q) -> Result<(usize, usize), ApiError> {
@@ -1232,6 +1268,8 @@ pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/health", get(health))
         .route("/capabilities", get(capabilities))
+        .route("/openapi.json", get(openapi))
+        .route("/projects", get(projects))
         .route("/sessions", get(sessions))
         .route("/sessions/{id}", get(session_detail))
         .route("/sessions/{id}/events", get(session_events))

@@ -515,6 +515,7 @@ export function client(token: string) {
     optimizePreview: (text: string, patch_ids: string[], session?: string) =>
       call<{ patch: StrategyPatch; text: string }>("/optimize/preview", { method: "POST", body: JSON.stringify({ text, patch_ids, session }) }),
     pareto: () => call<{ data: DataLabel; items: ArmPoint[] }>("/experiments/pareto"),
+    projects: () => call<{ data: DataLabel; items: ProjectSummary[]; note: string }>("/projects"),
     attribution: (f: Filters) => call<AttributionResponse>(`/attribution${qs(f)}`),
     settings: () => call<Settings>("/settings"),
     setSettings: (retention_days: number | null) => call<Settings>("/settings", { method: "PUT", body: JSON.stringify({ retention_days }) }),
@@ -585,4 +586,5 @@ export function client(token: string) {
 }
 export type Client = ReturnType<typeof client>;
 
-export type Filters = { agent?: string; since?: string; until?: string; session?: string };
+export type Filters = { agent?: string; since?: string; until?: string; session?: string; project?: string };
+export type ProjectSummary = { project_id: string | null; sessions: number; first_timestamp_utc: string | null; last_timestamp_utc: string | null; usage: UsageTotals };

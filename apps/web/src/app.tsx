@@ -42,6 +42,7 @@ export function filtersOf(loc: Loc): Filters {
     agent: loc.params.get("agent") ?? undefined,
     since: loc.params.get("since") ?? undefined,
     until: loc.params.get("until") ?? undefined,
+    project: loc.params.get("project") ?? undefined,
   };
 }
 

@@ -30,6 +30,9 @@ pub struct PurgeScope {
     /// Rows without a timestamp are kept.
     #[serde(default)]
     pub before: Option<String>,
+    /// Only sessions of this project (salted working-directory fingerprint).
+    #[serde(default)]
+    pub project: Option<String>,
     /// Everything imported (all agents). Local labels, acceptance specs,
     /// experiments and authorized folders are kept unless `everything`.
     #[serde(default)]
@@ -65,7 +68,15 @@ pub struct PurgePlan {
 
 impl PurgeScope {
     pub fn validate(&self) -> std::result::Result<Option<Provider>, String> {
-        let narrow = self.agent.is_some() || self.session_id.is_some() || self.before.is_some();
+        let narrow = self.agent.is_some()
+            || self.session_id.is_some()
+            || self.before.is_some()
+            || self.project.is_some();
+        if self.project.as_deref().is_some_and(|p| {
+            p.is_empty() || p.len() > 64 || !p.bytes().all(|b| b.is_ascii_alphanumeric())
+        }) {
+            return Err("project: invalid id".into());
+        }
         let wide = self.all || self.everything;
         if narrow == wide {
             return Err(
@@ -112,6 +123,13 @@ impl PurgeScope {
         if let Some(s) = &self.session_id {
             v.push(s.clone());
             c.push(format!("session_id = ?{}", v.len()));
+        }
+        if let Some(pid) = &self.project {
+            v.push(pid.clone());
+            c.push(format!(
+                "(provider || char(0) || session_id) IN (SELECT provider || char(0) || id FROM sessions WHERE project_id = ?{})",
+                v.len()
+            ));
         }
         if let Some(d) = &self.before {
             v.push(format!("{d}T00:00:00"));
@@ -310,7 +328,10 @@ fn run(tx: &Transaction, scope: &PurgeScope, p: Option<Provider>) -> Result<Purg
 
     let forget_cursors = scope.all
         || scope.everything
-        || (p.is_some() && scope.session_id.is_none() && scope.before.is_none());
+        || (p.is_some()
+            && scope.session_id.is_none()
+            && scope.before.is_none()
+            && scope.project.is_none());
     if forget_cursors {
         c.cursors_forgotten = match p.filter(|_| !(scope.all || scope.everything)) {
             Some(p) => tx.execute(

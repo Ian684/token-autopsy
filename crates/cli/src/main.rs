@@ -92,6 +92,13 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Projects: sessions grouped by a salted working-directory fingerprint (no paths).
+    Projects {
+        #[arg(long, value_enum)]
+        agent: Option<Agent>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Token usage totals (unknown values are counted, never shown as 0).
     Usage {
         #[arg(long, value_enum)]
@@ -113,6 +120,9 @@ enum Cmd {
         /// Split tokens by primary category (exploration, implementation, …).
         #[arg(long)]
         by_category: bool,
+        /// Only this project (ID from `agentdoctor projects`).
+        #[arg(long)]
+        project: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -394,6 +404,44 @@ fn run(cli: Cli) -> R<()> {
             let (mut store, _) = open_db(&cli.db)?;
             watch(&mut store, agent, interval, json, polls)
         }
+        Cmd::Projects { agent, json } => {
+            let (store, _) = open_db(&cli.db)?;
+            let items = store.projects(agent.map(Agent::provider))?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({ "data": "local", "projects": items }))?
+                );
+            } else {
+                println!(
+                    "{:<18} {:>8} {:>16}  {:<20}  last request (UTC)",
+                    "project", "sessions", "known tokens", "requests"
+                );
+                for p in &items {
+                    let t = p.usage.total;
+                    println!(
+                        "{:<18} {:>8} {:>16}  {:<20}  {}",
+                        p.project_id.as_deref().unwrap_or("(unknown)"),
+                        p.sessions,
+                        group(t.known),
+                        format!(
+                            "{}{}",
+                            p.usage.requests,
+                            if t.unknown_count > 0 {
+                                format!(" (+{} unknown)", t.unknown_count)
+                            } else {
+                                String::new()
+                            }
+                        ),
+                        p.last_timestamp_utc.as_deref().unwrap_or("-")
+                    );
+                }
+                println!(
+                    "Project IDs are salted fingerprints of the working directory; paths are never stored."
+                );
+            }
+            Ok(())
+        }
         Cmd::Sessions { agent, json } => {
             let (store, _) = open_db(&cli.db)?;
             sessions(&store, agent, json)
@@ -406,6 +454,7 @@ fn run(cli: Cli) -> R<()> {
             cost,
             prices,
             by_category,
+            project,
             json,
         } => {
             let (store, _) = open_db(&cli.db)?;
@@ -414,6 +463,7 @@ fn run(cli: Cli) -> R<()> {
                 session_id: session,
                 since,
                 until,
+                project,
             };
             let t = store.usage_totals(&f)?;
             let cost = if cost || prices.is_some() {
@@ -530,6 +580,7 @@ fn run(cli: Cli) -> R<()> {
                 session_id: session,
                 since,
                 until,
+                project: None,
             };
             let table = price_table(prices.as_deref())?;
             let r = agentdoctor_server::service::build_report(
@@ -1369,6 +1420,9 @@ enum DataCmd {
         /// Only rows strictly before this UTC day.
         #[arg(long, value_parser = parse_day)]
         before: Option<String>,
+        /// Only sessions of this project (ID from `agentdoctor projects`).
+        #[arg(long)]
+        project: Option<String>,
         /// Everything imported (labels, specs, experiments and allowed folders stay).
         #[arg(long)]
         all: bool,
@@ -2542,6 +2596,7 @@ fn data_cmd(store: &mut Store, cmd: DataCmd) -> R<()> {
             agent,
             session,
             before,
+            project,
             all,
             everything,
             yes,
@@ -2551,6 +2606,7 @@ fn data_cmd(store: &mut Store, cmd: DataCmd) -> R<()> {
                 agent: agent.map(|a| a.provider().as_str().to_owned()),
                 session_id: session,
                 before,
+                project,
                 all,
                 everything,
             };

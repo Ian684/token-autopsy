@@ -61,6 +61,12 @@ test("filters live in the URL and change the numbers", async ({ page }) => {
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page.getByText("58,985 + 2 unknown")).toBeVisible();
   expect(page.url()).not.toContain("agent=");
+  // Project filter (salted working-directory fingerprint, shown by short ID).
+  const proj = page.getByLabel("Project");
+  const value = await proj.locator("option").nth(1).getAttribute("value");
+  await proj.selectOption(value!);
+  await expect(page).toHaveURL(/project=[0-9a-f]+/);
+  await expect(page.getByText("58,985 + 2 unknown")).toHaveCount(0);
 });
 
 test("profiler zooms and reconciles", async ({ page }) => {

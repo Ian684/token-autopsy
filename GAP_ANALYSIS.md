@@ -39,7 +39,7 @@ Status key:
 | Optimization Lab | DONE (2026-11-28) | Candidates, diffs, estimated Pareto front, preview, verification status, measured Pareto (P8-01…04). |
 | Reports & Wrapped | DONE (2026-11-28) | Week/month/all summary, PNG/SVG share card (aggregates only), redacted HTML/JSON/CSV downloads with CSV preview (G-13, ADR-0022). |
 | Settings & Data Health | DONE (2026-11-28) | Capabilities, authorized roots, diagnostics, rescan, retention, purge with preview token, rebuild with missing-file warning (G-14, ADR-0023). Export = report/wrapped downloads. |
-| Global filters | PARTIAL | Agent and date filters live in the URL. Missing: project, model, session. |
+| Global filters | PARTIAL | Agent, project and date filters live in the URL. Model filter still missing; session is per page. |
 
 ### §4 Architecture and repository
 
@@ -90,7 +90,7 @@ Status key:
 | API: stream (SSE), watch | DONE (G-04) |
 | API: wrapped, reports (html/json/csv) | DONE (G-13) |
 | API: settings, data/purge, data/rebuild | DONE (G-14) |
-| API: projects, OpenAPI document | TODO (G-07) |
+| API: projects, OpenAPI document | DONE (G-07, ADR-0025) |
 | SQLite: derived tables (findings, requests) | ADJUST: recomputed from events instead of stored, which §7 explicitly allows ("衍生資料可重建") |
 
 ### §8 Security
@@ -121,7 +121,7 @@ Status key:
 | Gate | Status |
 |---|---|
 | P0 | Code part DONE. Three-OS CI, release binaries, checksums and GIF are **BLOCKED** on push/release authorization and a recording. |
-| V1.0 | Open items (2026-11-28): API projects/OpenAPI, E3, remaining G-15 (Overview week/month, project/model filters, profiler cost/time), P2-08/P2-10/P3-05/P4-11. Blocked on the user: push/release (CI, audit, checksums, report channel), name check. |
+| V1.0 | Open items (2026-11-28): E3, remaining G-15 (Overview week/month, project/model filters, profiler cost/time), P2-08/P2-10/P3-05/P4-11. Blocked on the user: push/release (CI, audit, checksums, report channel), name check. |
 
 ## 3. Re-prioritized remaining work (sequential, single Agent)
 

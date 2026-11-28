@@ -7,6 +7,7 @@ Nothing has been released yet. Everything below is in the `Unreleased` section a
 ## [Unreleased]
 
 ### Added
+- **Projects and OpenAPI:** sessions are grouped by a salted working-directory fingerprint (never the path). Available as `agentdoctor projects`, `?project=` on every filtered endpoint, `data purge --project`, and a top-bar filter. The OpenAPI 3.1 document is served at `/api/v1/openapi.json`, and a test keeps it in sync with the router (ADR-0025).
 - **E7 robustness and E8 performance:** reproducible reports in `benchmarks/results`, plus gates in `crates/bench/tests`.
 
 - **Primary category attribution:** every request gets exactly one category (exploration, implementation, verification, recovery, suspected redundant, overhead, unknown), and the categories add up to the total. Available as `usage --by-category`, `GET /api/v1/attribution` and on the Token Profiler page. Shell calls now store a coarse `cmd_kind`, never the command.

@@ -147,6 +147,13 @@ CREATE INDEX usage_session ON usage(provider, session_id);
         // the manifest was registered before the runs started).
         "ALTER TABLE experiment_batches ADD COLUMN meta_json TEXT;",
     ),
+    (
+        9,
+        // Project = salted fingerprint of the session's working directory
+        // (never the path). NULL for rows imported before v9 or without a cwd.
+        "ALTER TABLE sessions ADD COLUMN project_id TEXT;
+         CREATE INDEX sessions_project ON sessions(project_id);",
+    ),
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -249,6 +256,8 @@ pub struct Filter {
     /// without a timestamp are excluded when a bound is set.
     pub since: Option<String>,
     pub until: Option<String>,
+    /// Only sessions of this project (salted working-directory fingerprint).
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -260,6 +269,17 @@ pub struct SessionSummary {
     pub last_timestamp_utc: Option<String>,
     pub models: Vec<String>,
     pub events: u64,
+    pub usage: UsageTotals,
+    /// Salted working-directory fingerprint; None when unknown.
+    pub project_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ProjectSummary {
+    pub project_id: Option<String>,
+    pub sessions: u64,
+    pub first_timestamp_utc: Option<String>,
+    pub last_timestamp_utc: Option<String>,
     pub usage: UsageTotals,
 }
 
@@ -855,6 +875,7 @@ impl Store {
              WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
                AND (?3 IS NULL OR substr(timestamp_utc, 1, 10) >= ?3)
                AND (?4 IS NULL OR substr(timestamp_utc, 1, 10) <= ?4)
+               AND (?5 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = usage.provider AND s.id = usage.session_id AND s.project_id = ?5))
              ORDER BY timestamp_utc, request_key",
         )?;
         let rows = st.query_map(
@@ -862,7 +883,8 @@ impl Store {
                 f.provider.map(|p| p.as_str()),
                 f.session_id,
                 f.since,
-                f.until
+                f.until,
+                f.project
             ],
             |r| {
                 let flags: String = r.get(15)?;
@@ -909,7 +931,8 @@ impl Store {
             "SELECT {TOTALS_SQL} FROM usage
              WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
                AND (?3 IS NULL OR substr(timestamp_utc, 1, 10) >= ?3)
-               AND (?4 IS NULL OR substr(timestamp_utc, 1, 10) <= ?4)"
+               AND (?4 IS NULL OR substr(timestamp_utc, 1, 10) <= ?4)
+               AND (?5 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = usage.provider AND s.id = usage.session_id AND s.project_id = ?5))"
         );
         Ok(self.conn.query_row(
             &sql,
@@ -917,7 +940,8 @@ impl Store {
                 f.provider.map(|p| p.as_str()),
                 f.session_id,
                 f.since,
-                f.until
+                f.until,
+                f.project
             ],
             |r| totals_from_row(r, 0),
         )?)
@@ -950,31 +974,38 @@ impl Store {
                     event_id, request_id, payload_json
              FROM events
              WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
+               AND (?3 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = events.provider AND s.id = events.session_id AND s.project_id = ?3))
              ORDER BY provider, session_id, timestamp_utc, sequence, event_id",
         )?;
-        let rows = st.query_map(params![f.provider.map(|p| p.as_str()), f.session_id], |r| {
-            let payload: String = r.get(10)?;
-            Ok(EventRow {
-                event_id: r.get(8)?,
-                provider: Provider::parse(&r.get::<_, String>(0)?),
-                session_id: r.get(1)?,
-                event_type: r.get(2)?,
-                timestamp_utc: r.get(3)?,
-                sequence: to_u(r.get(4)?),
-                tool_call_id: r.get(5)?,
-                request_id: r.get(9)?,
-                tool_name: r.get(6)?,
-                is_error: r.get::<_, Option<i64>>(7)?.map(|v| v != 0),
-                payload: serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null),
-            })
-        })?;
+        let rows = st.query_map(
+            params![f.provider.map(|p| p.as_str()), f.session_id, f.project],
+            |r| {
+                let payload: String = r.get(10)?;
+                Ok(EventRow {
+                    event_id: r.get(8)?,
+                    provider: Provider::parse(&r.get::<_, String>(0)?),
+                    session_id: r.get(1)?,
+                    event_type: r.get(2)?,
+                    timestamp_utc: r.get(3)?,
+                    sequence: to_u(r.get(4)?),
+                    tool_call_id: r.get(5)?,
+                    request_id: r.get(9)?,
+                    tool_name: r.get(6)?,
+                    is_error: r.get::<_, Option<i64>>(7)?.map(|v| v != 0),
+                    payload: serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null),
+                })
+            },
+        )?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     pub fn event_count(&self, f: &Filter) -> Result<u64> {
         let n: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM events WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)",
-            params![f.provider.map(|p| p.as_str()), f.session_id],
+            &format!(
+                "SELECT COUNT(*) FROM events WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2) AND {}",
+                "(?3 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = events.provider AND s.id = events.session_id AND s.project_id = ?3))"
+            ),
+            params![f.provider.map(|p| p.as_str()), f.session_id, f.project],
             |r| r.get(0),
         )?;
         Ok(n as u64)
@@ -983,7 +1014,11 @@ impl Store {
     pub fn sessions(&self, f: &Filter) -> Result<Vec<SessionSummary>> {
         // Three grouped queries instead of one usage query per session
         // (E8: 45 s → well under a second at 1M events).
-        let (p, sid) = (f.provider.map(|p| p.as_str()), f.session_id.clone());
+        let (p, sid, proj) = (
+            f.provider.map(|p| p.as_str()),
+            f.session_id.clone(),
+            f.project.clone(),
+        );
         // (first event, last event, event count) per (provider, session).
         type Span = (Option<String>, Option<String>, i64);
         let mut ev: std::collections::HashMap<(String, String), Span> =
@@ -992,9 +1027,10 @@ impl Store {
             let mut st = self.conn.prepare(
                 "SELECT provider, session_id, MIN(timestamp_utc), MAX(timestamp_utc), COUNT(*) FROM events
                  WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
+                   AND (?3 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = events.provider AND s.id = events.session_id AND s.project_id = ?3))
                  GROUP BY provider, session_id",
             )?;
-            let rows = st.query_map(params![p, sid], |r| {
+            let rows = st.query_map(params![p, sid, proj], |r| {
                 Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?, r.get(4)?)))
             })?;
             for row in rows {
@@ -1008,9 +1044,10 @@ impl Store {
             let mut st = self.conn.prepare(&format!(
                 "SELECT provider, session_id, {TOTALS_SQL} FROM usage
                  WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
+                   AND (?3 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = usage.provider AND s.id = usage.session_id AND s.project_id = ?3))
                  GROUP BY provider, session_id"
             ))?;
-            let rows = st.query_map(params![p, sid], |r| {
+            let rows = st.query_map(params![p, sid, proj], |r| {
                 Ok((
                     (r.get::<_, String>(0)?, r.get::<_, String>(1)?),
                     totals_from_row(r, 2)?,
@@ -1028,10 +1065,11 @@ impl Store {
             let mut st = self.conn.prepare(
                 "SELECT provider, session_id, model FROM usage
                  WHERE model IS NOT NULL AND (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
+                   AND (?3 IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.provider = usage.provider AND s.id = usage.session_id AND s.project_id = ?3))
                  GROUP BY provider, session_id, model
                  ORDER BY provider, session_id, MIN(COALESCE(timestamp_utc, '') || char(1) || request_key)",
             )?;
-            let rows = st.query_map(params![p, sid], |r| {
+            let rows = st.query_map(params![p, sid, proj], |r| {
                 Ok((
                     (r.get::<_, String>(0)?, r.get::<_, String>(1)?),
                     r.get::<_, String>(2)?,
@@ -1043,21 +1081,23 @@ impl Store {
             }
         }
         let mut st = self.conn.prepare(
-            "SELECT provider, id, parent_session_id FROM sessions
-             WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR id = ?2)",
+            "SELECT provider, id, parent_session_id, project_id FROM sessions
+             WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR id = ?2)
+               AND (?3 IS NULL OR project_id = ?3)",
         )?;
         let base = st
-            .query_map(params![p, sid], |r| {
+            .query_map(params![p, sid, proj], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
                 ))
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let mut out: Vec<SessionSummary> = base
             .into_iter()
-            .map(|(prov, id, parent)| {
+            .map(|(prov, id, parent, project)| {
                 let k = (prov, id);
                 let (first, last, events) = ev.remove(&k).unwrap_or((None, None, 0));
                 SessionSummary {
@@ -1068,6 +1108,7 @@ impl Store {
                     models: models.remove(&k).unwrap_or_default(),
                     events: events as u64,
                     usage: usage.remove(&k).unwrap_or_default(),
+                    project_id: project,
                     session_id: k.1,
                 }
             })
@@ -1079,6 +1120,59 @@ impl Store {
                 .then_with(|| a.session_id.cmp(&b.session_id))
         });
         Ok(out)
+    }
+
+    /// Projects: sessions grouped by salted working-directory fingerprint
+    /// (None = unknown), with usage totals and the first/last request time.
+    pub fn projects(&self, provider: Option<Provider>) -> Result<Vec<ProjectSummary>> {
+        let mut out: BTreeMap<Option<String>, ProjectSummary> = BTreeMap::new();
+        let mut st = self.conn.prepare(
+            "SELECT project_id, COUNT(*) FROM sessions WHERE (?1 IS NULL OR provider = ?1) GROUP BY project_id",
+        )?;
+        for row in st.query_map(params![provider.map(|p| p.as_str())], |r| {
+            Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)?))
+        })? {
+            let (pid, n) = row?;
+            out.insert(
+                pid.clone(),
+                ProjectSummary {
+                    project_id: pid,
+                    sessions: n as u64,
+                    ..Default::default()
+                },
+            );
+        }
+        let mut st = self.conn.prepare(&format!(
+            "SELECT s.project_id, MIN(u.timestamp_utc), MAX(u.timestamp_utc), {TOTALS_SQL}
+             FROM usage u JOIN sessions s ON s.provider = u.provider AND s.id = u.session_id
+             WHERE (?1 IS NULL OR u.provider = ?1) GROUP BY s.project_id"
+        ))?;
+        for row in st.query_map(params![provider.map(|p| p.as_str())], |r| {
+            Ok((
+                r.get::<_, Option<String>>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                totals_from_row(r, 3)?,
+            ))
+        })? {
+            let (pid, first, last, t) = row?;
+            let e = out.entry(pid.clone()).or_insert_with(|| ProjectSummary {
+                project_id: pid,
+                ..Default::default()
+            });
+            e.first_timestamp_utc = first;
+            e.last_timestamp_utc = last;
+            e.usage = t;
+        }
+        let mut v: Vec<ProjectSummary> = out.into_values().collect();
+        v.sort_by(|a, b| {
+            b.usage
+                .total
+                .known
+                .cmp(&a.usage.total.known)
+                .then_with(|| a.project_id.cmp(&b.project_id))
+        });
+        Ok(v)
     }
 
     pub fn import_diagnostics(&self) -> Result<Diagnostics> {
@@ -1275,6 +1369,12 @@ fn commit_output(
             ],
         )?;
         rep.events_inserted += n as u64;
+        if let Some(pid) = &e.project_id {
+            tx.execute(
+                "UPDATE sessions SET project_id = ?3 WHERE provider = ?1 AND id = ?2 AND project_id IS NULL",
+                params![e.provider.as_str(), e.session_id, pid],
+            )?;
+        }
         if n > 0 {
             rep.touch(&e.session_id);
         }

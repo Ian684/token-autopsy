@@ -57,6 +57,13 @@ impl Adapter for ClaudeAdapter {
         out: &mut Output,
     ) {
         let kind = get_str(rec, "type").unwrap_or("");
+        if let Some(c) = get_str(rec, "cwd") {
+            state.cwd_fp = Some(fingerprint::fp(
+                &state.salt,
+                "cwd",
+                &[&fingerprint::norm_path(c)],
+            ));
+        }
         if let Some(sid) = get_str(rec, "sessionId")
             && state.session_id.as_deref() != Some(sid)
         {

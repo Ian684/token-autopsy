@@ -891,3 +891,54 @@ async fn settings_purge_and_rebuild_need_preview_and_refuse_demo() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn openapi_document_lists_exactly_the_router_paths() {
+    let doc: Value = serde_json::from_str(agentdoctor_server::OPENAPI).unwrap();
+    assert_eq!(doc["openapi"], "3.1.0");
+    let documented: std::collections::BTreeSet<String> =
+        doc["paths"].as_object().unwrap().keys().cloned().collect();
+    let src = include_str!("../src/lib.rs");
+    let routed: std::collections::BTreeSet<String> = src
+        .match_indices(".route(\"")
+        .map(|(i, m)| {
+            let rest = &src[i + m.len()..];
+            rest[..rest.find('"').unwrap()].to_owned()
+        })
+        .collect();
+    assert_eq!(
+        documented, routed,
+        "openapi.json and the router must list the same paths"
+    );
+    // Every operation declares the typed error response.
+    for (p, ops) in doc["paths"].as_object().unwrap() {
+        for (m, op) in ops.as_object().unwrap() {
+            assert!(op["responses"]["400"].is_object(), "{m} {p}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn openapi_and_projects_are_served() {
+    let a = app(false);
+    let doc = get_json(&a, "/api/v1/openapi.json").await;
+    assert_eq!(doc["info"]["title"], "AgentDoctor local API");
+    let p = get_json(&a, "/api/v1/projects").await;
+    let items = p["items"].as_array().unwrap();
+    assert!(!items.is_empty());
+    let sessions: u64 = items.iter().map(|x| x["sessions"].as_u64().unwrap()).sum();
+    let all = get_json(&a, "/api/v1/sessions?limit=500").await;
+    assert_eq!(
+        sessions,
+        all["total"].as_u64().unwrap(),
+        "every session is in exactly one project row"
+    );
+    let (s, _, _) = send(
+        &a,
+        req("GET", "/api/v1/usage?project=..%2Fetc")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
