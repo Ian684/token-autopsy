@@ -131,7 +131,7 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | P4-07d | Second annotator | kappa reported | DEFERRED (optional, ADR-0020) | v1.1 §9: no invented second annotator or agreement numbers; tool --compare-db kept for a real person |
 | P4-08 | Behaviour graph (petgraph nodes/edges with evidence IDs, state-cycle SCC candidates) | §6.2 graph + `graph` CLI (text/json/dot); invariants on all scenarios; linear-time build | VERIFIED | `cargo test -p agentdoctor-bench --test graph` (4), `graph_command_formats_and_cycles`; docs/algorithms/behavior-graph.md. Fixed a stack overflow by switching Tarjan → Kosaraju. Real run: 259 sessions in 0.3 s, 30 unlabelled cycles |
 | P4-11 | Use graph cycles as evidence inside findings (e.g. raise R04 confidence when a state cycle confirms it) | ablation shows a gain | TODO | |
-| P4-09 | E3 attribution study (session-only vs request/task/graph) | report | TODO | |
+| P4-09 | E3 attribution study (session-only vs request/task/graph) | report | VERIFIED (2026-11-28, synthetic) | benchmarks/results/E3-attribution.{md,json}; gate `attribution_levels_conserve_and_report_coverage`; no agreement figure (single Agent, no second annotator) |
 | P4-10 | Codex edits made via exec scripts invisible to R01/R04 | documented capability gap | VERIFIED | capabilities report `file_edits: unavailable (made through shell commands)` for codex |
 
 ## Phase 3 — Profiler

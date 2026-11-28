@@ -110,7 +110,7 @@ Status key:
 | E1 | DONE (real, aggregates only) |
 | E2 / E4 / E5 | DONE (synthetic only) |
 | E6 | Replay synthetic DONE; live BLOCKED (needs real tasks plus voluntary manual runs by the user) |
-| E3 | TODO (P4-09) |
+| E3 | DONE (synthetic; no annotator agreement by design, P4-09) |
 | E7 robustness report | DONE (synthetic perturbations, G-10) |
 | E8 performance | DONE on this machine (G-11); reference-hardware run open |
 | 12 real coding tasks (P6-08) | TODO |
@@ -121,7 +121,7 @@ Status key:
 | Gate | Status |
 |---|---|
 | P0 | Code part DONE. Three-OS CI, release binaries, checksums and GIF are **BLOCKED** on push/release authorization and a recording. |
-| V1.0 | Open items (2026-11-28): E3, remaining G-15 (Overview week/month, project/model filters, profiler cost/time), P2-08/P2-10/P3-05/P4-11. Blocked on the user: push/release (CI, audit, checksums, report channel), name check. |
+| V1.0 | Open items (2026-11-28): remaining G-15 (Overview week/month, project/model filters, profiler cost/time), P2-08/P2-10/P3-05/P4-11. Blocked on the user: push/release (CI, audit, checksums, report channel), name check. |
 
 ## 3. Re-prioritized remaining work (sequential, single Agent)
 
