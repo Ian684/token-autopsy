@@ -101,7 +101,7 @@ Status key:
 | Report channel and supported versions in SECURITY.md | Policy DONE; channel needs the published repository (G-08, BLOCKED) |
 | License list (allowlist, completeness test) | DONE (G-09) |
 | Dependency vulnerability scan | DONE: CI `cargo audit` + `pnpm audit --prod` pass (2026-11-28) |
-| Release checksums | BLOCKED (needs a release) |
+| Release checksums | DONE (SHA256SUMS on v0.1.0) |
 
 ### §9 Experiments
 
@@ -120,7 +120,7 @@ Status key:
 
 | Gate | Status |
 |---|---|
-| P0 | Code part DONE; three-OS CI passes (2026-11-28). Release binaries, checksums and the demo GIF still need a release and a recording. |
+| P0 | DONE (2026-11-29): three-OS CI, v0.1.0 release binaries with SHA256SUMS, demo GIF, install/uninstall docs. |
 | V1.0 | Code complete for every gate that does not need the user (2026-11-28). Blocked on the user: push/release (three-OS CI, audits, binaries, checksums, report channel, GIF); web research for P0-04/P0-05; optional real-data evidence (labels, live E6, 12 real tasks). |
 
 ## 3. Re-prioritized remaining work (sequential, single Agent)

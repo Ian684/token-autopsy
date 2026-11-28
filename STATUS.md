@@ -14,6 +14,11 @@ Open, needing the user:
 - optional: real labels (P4-07b), recall reviews, manual live runs for E6, and the 12 real tasks (P6-08);
 - optional and not a blocker: P7-09, the automated live runner.
 
+## Update 2026-11-29 (twenty-second round): v0.1.0 released
+- Release workflow added (ADR-0027): three-OS build, smoke test, SHA-256 checksums; a version tag publishes when all builds pass.
+- Demo GIF recorded from the real binary on demo data (`scripts/demo-gif`).
+- The dry run passed. **v0.1.0 is published** at github.com/Ian684/token-autopsy/releases/tag/v0.1.0: Linux x86_64, macOS arm64, Windows x86_64, plus SHA256SUMS. The Windows archive was re-downloaded, its checksum matched, and `demo` ran from it.
+
 ## Update 2026-11-28 (twenty-first round): rename, push, three-OS CI green
 - Renamed to token-autopsy (ADR-0026) and pushed to github.com/Ian684/token-autopsy, with the user's approval each time.
 - First CI run: audit and Windows passed; Linux and macOS failed. Reproduced in WSL Ubuntu with Rust 1.100.1 (installed in the WSL user home with approval): a manifest-path test treated `C:\...` as a relative name on Unix. Manifests now reject backslashes and drive letters on every OS (093bee9).
