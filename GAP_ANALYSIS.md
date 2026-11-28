@@ -121,7 +121,7 @@ Status key:
 | Gate | Status |
 |---|---|
 | P0 | Code part DONE. Three-OS CI, release binaries, checksums and GIF are **BLOCKED** on push/release authorization and a recording. |
-| V1.0 | Open items (2026-11-28): remaining G-15 (Overview week/month, project/model filters, profiler cost/time), P2-08/P2-10/P3-05/P4-11. Blocked on the user: push/release (CI, audit, checksums, report channel), name check. |
+| V1.0 | Code complete for every gate that does not need the user (2026-11-28). Blocked on the user: push/release (three-OS CI, audits, binaries, checksums, report channel, GIF); web research for P0-04/P0-05; optional real-data evidence (labels, live E6, 12 real tasks). |
 
 ## 3. Re-prioritized remaining work (sequential, single Agent)
 

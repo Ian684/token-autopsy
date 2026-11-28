@@ -3,21 +3,23 @@
 _Last updated: 2026-11-28_
 
 ## Current phase
-Spec AGENTS.md v1.1. Phase 9 V1.0 gaps G-01…G-15 are done, except the parts blocked on publishing: G-08 report channel, G-09 CI audit run, checksums. Also done: P2-10, P4-09 (E3), P4-10 and P4-11 (neutral ablation).
+Spec AGENTS.md v1.1. All coding tasks that need nothing from the user are done:
+- Phase 9 G-01…G-15;
+- P2-08, P2-10, P3-05, P4-07c, P4-09 (E3), P4-10, P4-11 (neutral ablation), E1-02;
+- every §3 page.
 
-Still open and unblocked:
-- P2-08 (Codex subagent linkage, needs a read-only look at real log structure);
-- P3-05 (task level);
-- P4-07c (recall tooling);
-- E1-02 (scripted ccusage cross-check);
-- P0-05 (related work).
+Open, needing the user:
+- push/release authorization, which unlocks three-OS CI, `cargo audit`/`pnpm audit`, release binaries and checksums, the security report channel, and the demo GIF;
+- web research permission for P0-05 (related work) and P0-04 (name check); the automated check refused the fetch;
+- optional: real labels (P4-07b), recall reviews, manual live runs for E6, and the 12 real tasks (P6-08);
+- optional and not a blocker: P7-09, the automated live runner.
 
-Waiting on the user:
-- push/release, which unlocks three-OS CI, `cargo audit`, release checksums and the security report channel;
-- the name check (P0-04);
-- optional real labels;
-- optional manual live runs (E6 live);
-- the 12 real tasks (P6-08).
+## Update 2026-11-28 (twentieth round): P2-08, E1-02, P3-05, P4-07c, page gaps
+- P2-08: Codex subagent threads link to their parent (`parent_thread_id`, checked on real log structure, aggregates only); the Session Explorer shows parent and subagent sessions.
+- E1-02: `usage --daily` and `scripts/e1_crosscheck.py`, which prints only per-day differences against ccusage.
+- P3-05: user-linked tasks (migration 10); flame graph `group=task`, conserved.
+- P4-07c: recall pass (migration 11): seeded sample of sessions without findings, `--review`, miss rate with a Wilson interval.
+- Overview shows sessions and findings per period; Progress points jump to their event. Every §3 page is now DONE in GAP_ANALYSIS.md.
 
 ## Update 2026-11-28 (nineteenth round): G-07, G-15, P2-10, E3, P4-11
 - G-07: projects as salted working-directory fingerprints (migration 9, filter, `/projects`, `data purge --project`); OpenAPI 3.1 document kept in sync with the router by a test.
