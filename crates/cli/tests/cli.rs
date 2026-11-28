@@ -1237,3 +1237,34 @@ fn data_purge_previews_then_deletes_and_rebuild_restores() {
     assert_eq!(ret["retention_days"], serde_json::Value::Null);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn scan_air_jsonl_from_any_producer() {
+    let dir = tmpdir("air");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+    let logs = dir.join("air");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::copy(fixtures().join("air/normal.jsonl"), logs.join("x.jsonl")).unwrap();
+    // No default folder for AIR.
+    assert_eq!(
+        run(&["--db", db_s, "scan", "--agent", "air"]).status.code(),
+        Some(1)
+    );
+    let r = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "scan",
+        "--agent",
+        "air",
+        "--path",
+        logs.to_str().unwrap(),
+        "--allow",
+        "--json",
+    ]));
+    assert_eq!(r["report"]["usage_inserted"], 3);
+    let u = stdout_json(&run(&["--db", db_s, "usage", "--agent", "air", "--json"]));
+    assert_eq!(u["usage"]["total"]["known"], 1085);
+    assert_eq!(u["usage"]["total"]["unknown_count"], 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}

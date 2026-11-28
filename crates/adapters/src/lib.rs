@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+pub mod air;
 pub mod claude;
 pub mod codex;
 pub mod fingerprint;
@@ -105,7 +106,8 @@ pub fn adapter_for(provider: Provider) -> Option<Box<dyn Adapter>> {
     match provider {
         Provider::Codex => Some(Box::new(codex::CodexAdapter)),
         Provider::ClaudeCode => Some(Box::new(claude::ClaudeAdapter)),
-        Provider::Other => None,
+        // "other" sources are canonical AIR JSONL (any producer).
+        Provider::Other => Some(Box::new(air::AirAdapter)),
     }
 }
 

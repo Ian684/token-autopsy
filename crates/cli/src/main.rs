@@ -35,6 +35,8 @@ struct Cli {
 enum Agent {
     Codex,
     Claude,
+    /// Canonical AIR v1 JSONL written by any producer (see crates/sdk).
+    Air,
 }
 
 impl Agent {
@@ -42,6 +44,7 @@ impl Agent {
         match self {
             Agent::Codex => Provider::Codex,
             Agent::Claude => Provider::ClaudeCode,
+            Agent::Air => Provider::Other,
         }
     }
 }
@@ -338,6 +341,7 @@ fn default_roots(agent: Agent) -> R<Vec<PathBuf>> {
             Some(h) => PathBuf::from(h).join("projects"),
             None => home()?.join(".claude").join("projects"),
         }],
+        Agent::Air => return Err("AIR files have no default folder; pass --path DIR".into()),
     };
     let found: Vec<PathBuf> = roots.iter().filter(|p| p.is_dir()).cloned().collect();
     if found.is_empty() {

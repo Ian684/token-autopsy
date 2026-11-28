@@ -164,6 +164,12 @@ function Replay({ id }: { id: string }) {
   const items: EventItem[] = useMemo(() => ev.data?.items ?? [], [ev.data]);
   const [pos, setPos] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const target = useLoc().params.get("event");
+  useEffect(() => {
+    if (!target) return;
+    const i = items.findIndex((e) => e.event_id === target);
+    if (i >= 0) setPos(i);
+  }, [target, items]);
   useEffect(() => {
     if (!playing) return;
     const h = setInterval(() => setPos((p) => {

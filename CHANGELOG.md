@@ -7,6 +7,9 @@ Nothing has been released yet. Everything below is in the `Unreleased` section a
 ## [Unreleased]
 
 ### Added
+- **Behavior Graph page:** an interactive graph per session with node and edge filters, observed/inferred edges, state cycles, and a jump from a node to its event in the session replay (`/sessions/ID?event=…`).
+- **AIR JSONL import and SDK:** `scan --agent air` imports canonical AIR v1 from any producer. The importer validates and scrubs it, and records keep their own provider. `agentdoctor-sdk` provides the schemas, constructors, `AirWriter`, the `LogConverter` trait, `check()` and an example converter (ADR-0024).
+- **License audit:** `docs/release/THIRD_PARTY_LICENSES.md`, an allowlist test, and CI `cargo audit` / `pnpm audit`.
 - **Data management:** `data purge`, `data rebuild` and `data retention`, plus the settings API and a data management section on the Settings & Data Health page. A purge is always previewed; applying it needs the preview's token, so exactly the previewed rows are deleted. Log files are never touched (ADR-0023).
 - **Reports & Wrapped:** `wrapped --period week|month|all` with text, JSON, SVG and PNG output. The PNG/SVG share card holds aggregates only. `report --format csv` neutralizes cells that start with `= + - @`. New API endpoints `GET /api/v1/wrapped` and `GET /api/v1/reports` (always redacted), and a new Reports & Wrapped page (ADR-0022).
 - **Live Monitor:** `watch` and `dashboard --watch`. `GET /api/v1/stream` is SSE behind the bearer token, and it resumes from `Last-Event-ID`. The page shows active and idle sessions and non-blocking waste hints, and has a Pause button (ADR-0021).

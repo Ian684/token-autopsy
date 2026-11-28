@@ -1128,7 +1128,7 @@ impl Read for ZstReader {
 
 fn commit_output(
     tx: &Transaction,
-    provider: Provider,
+    _provider: Provider, // rows carry their own provider (AIR files mix providers)
     out: &Output,
     rep: &mut ImportReport,
 ) -> Result<()> {
@@ -1137,14 +1137,14 @@ fn commit_output(
             "INSERT INTO sessions(provider, id, parent_session_id) VALUES (?1, ?2, ?3)
              ON CONFLICT(provider, id) DO UPDATE SET
                parent_session_id = COALESCE(sessions.parent_session_id, excluded.parent_session_id)",
-            params![provider.as_str(), s.session_id, s.parent_session_id],
+            params![s.provider.as_str(), s.session_id, s.parent_session_id],
         )?;
     }
     for e in &out.events {
         // Records that appear before any session id still need a session row.
         tx.execute(
             "INSERT OR IGNORE INTO sessions(provider, id) VALUES (?1, ?2)",
-            params![provider.as_str(), e.session_id],
+            params![e.provider.as_str(), e.session_id],
         )?;
         let n = tx.execute(
             "INSERT OR IGNORE INTO events(event_id, provider, session_id, type, timestamp_utc, sequence,
@@ -1152,7 +1152,7 @@ fn commit_output(
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 e.event_id,
-                provider.as_str(),
+                e.provider.as_str(),
                 e.session_id,
                 e.event_type.as_str(),
                 e.timestamp_utc,
@@ -1176,7 +1176,7 @@ fn commit_output(
         let existing: Option<(Option<i64>, String)> = tx
             .query_row(
                 "SELECT output_total, quality_flags_json FROM usage WHERE provider = ?1 AND request_key = ?2",
-                params![provider.as_str(), u.request_key],
+                params![u.provider.as_str(), u.request_key],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
@@ -1223,7 +1223,7 @@ fn commit_output(
                cache_write_1h = excluded.cache_write_1h, speed = excluded.speed,
                inference_geo = excluded.inference_geo",
             params![
-                provider.as_str(),
+                u.provider.as_str(),
                 u.request_key,
                 u.session_id,
                 u.agent_id,

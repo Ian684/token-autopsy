@@ -83,6 +83,7 @@ export function DataSettings() {
                 <select aria-label={t("set_scope_agent")} value={value || "codex"} onChange={(e) => { setValue(e.target.value); setPlan(null); }}>
                   <option value="codex">codex</option>
                   <option value="claude">claude</option>
+                  <option value="air">air</option>
                 </select>
               )}
               {kind === "session" && <input aria-label={t("set_scope_session")} value={value} onChange={(e) => { setValue(e.target.value); setPlan(null); }} />}

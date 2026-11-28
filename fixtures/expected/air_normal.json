@@ -1,0 +1,25 @@
+{
+  "_comment": "Hand-computed. Requests: air-r1 (1000 input + 50 output), air-r2 (cache_read unknown → input and total unknown), air-r3 (15 + 20); the second air-r1 line is a duplicate. reasoning: 10 + unknown + 30 (air-r3 is flagged reasoning_exceeds_output, not fixed). Events: e1, e2, e3; e9 has schema air/2 and is skipped as unknown; one corrupt usage line; one unknown kind.",
+  "totals": {
+    "requests": 3,
+    "input_uncached": { "known": 310, "unknown_count": 0 },
+    "input_cache_read": { "known": 900, "unknown_count": 1 },
+    "input_cache_write": { "known": 5, "unknown_count": 0 },
+    "output_total": { "known": 150, "unknown_count": 0 },
+    "reasoning_subset": { "known": 40, "unknown_count": 1 },
+    "input_total": { "known": 1015, "unknown_count": 1 },
+    "total": { "known": 1085, "unknown_count": 1 }
+  },
+  "diagnostics": {
+    "records": 10,
+    "empty_lines": 0,
+    "corrupt_lines": 1,
+    "oversized_lines": 0,
+    "duplicate_records": 0,
+    "unknown_types": { "air_kind:weird": 1, "air_schema:air/2": 1 }
+  },
+  "events": 3,
+  "sessions": ["syn-air-0002", "syn-air-0001"],
+  "flagged_requests": { "imported_air": 3, "reasoning_exceeds_output": 1 },
+  "store": { "inserted": 3, "duplicates": 1, "updated": 0 }
+}

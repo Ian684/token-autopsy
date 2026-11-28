@@ -36,6 +36,14 @@ Goals: I med · D high · T high · S high (numbers people can trust).
 **Unterminated final line:** consumed only when it parses as a complete JSON value at EOF (an object cannot be a strict prefix of another valid object). Otherwise it waits for the next import.
 Goals: I low · D high · T med · S med.
 
+## ADR-0024 · 2026-11-28 · Accepted
+**Integrations write AIR JSONL; the SDK helps produce it; no plugins.**
+1. Canonical AIR v1 JSONL is a third import format (`scan --agent air`). Sources of provider `other` use the AIR adapter. The store now takes each row's provider from the record instead of the scanned folder, so one AIR file can hold Codex, Claude Code and other records. For the built-in adapters nothing changes: their records always carry the folder's provider.
+2. The importer treats AIR files as untrusted. The major version must be `air/1`. `source_ref` is rewritten to the real file and line. Payloads lose content-like keys and long strings, and unknown top-level fields are dropped. Invariant violations are flagged, never fixed.
+3. `crates/sdk` has the JSON Schemas, constructors, a writer, a `LogConverter` trait, and `check()`, which runs the real importer in memory. The spec asks for a "Rust trait and adapter example" without loading unreviewed code, so the trait is for converters that run on their own, not for plugins loaded into AgentDoctor.
+4. Provider names other than codex/claude_code are stored as `other`; the original name is not kept. A later schema version can add a free-form provider column.
+
+Goals: I med (an open protocol others can target) · D med (untrusted-input import) · T high (reuses the import pipeline and its tests) · S high (any agent can be supported by a small converter).
 ## ADR-0023 · 2026-11-28 · Accepted
 **Data purge with a preview token; retention; rebuild.**
 1. `data purge` (CLI) and `POST /api/v1/data/purge` delete only AgentDoctor's own rows, never log files. Scopes: rows before a UTC day, one agent, one session, all imported data, or everything (also labels, acceptance specs, experiments and allowed folders).

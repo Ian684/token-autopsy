@@ -116,14 +116,30 @@ export type FindingsResponse = {
 };
 export type ExplainRow = { event_id: string; time: string | null; type: string; role: "first" | "counted" | "context"; shown: string };
 export type ExplainResponse = { data: DataLabel; notice: string; source_file: string | null; events: ExplainRow[]; omitted_middle_events: number };
+export type GraphNode = {
+  id: string;
+  kind: string;
+  time: string | null;
+  evidence: string[];
+  name?: string;
+  class?: string;
+  failed?: boolean | null;
+  request_id?: string;
+  file?: string;
+  version?: number;
+  error_class?: string;
+};
+export type GraphEdge = { from: string; to: string; kind: string; provenance: string; evidence: string[] };
 export type GraphResponse = {
   data: DataLabel;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
   summary: {
     nodes: Record<string, number>;
     edges: Record<string, number>;
     observations: number;
     distinct_states: number;
-    cycles: { states: number; visits: number; first_time: string | null; last_time: string | null; involves_failure: boolean }[];
+    cycles: { states: number; visits: number; first_time: string | null; last_time: string | null; involves_failure: boolean; evidence?: string[] }[];
     limitations: string[];
   };
 };

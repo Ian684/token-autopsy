@@ -397,7 +397,11 @@ pub fn capabilities() -> Value {
                   "cache_write": "observed (5-minute / 1-hour split)", "reasoning": "partial (thinking_tokens when present)",
                   "tool_calls": "observed (name + salted fingerprints)", "subagents": "observed (sidechain/agentId)",
                   "file_edits": "observed (Edit/Write tools)", "compaction": "observed",
-                  "tests": "unavailable", "state_snapshots": "unavailable"}
+                  "tests": "unavailable", "state_snapshots": "unavailable"},
+        "air": {"usage": "as written by the producer (validated, flagged)", "model": "as written",
+                  "cache_read": "as written", "cache_write": "as written", "reasoning": "as written (subset of output)",
+                  "tool_calls": "metadata only (content keys dropped on import)", "parent_sessions": "observed (parent_session_id)",
+                  "file_edits": "as written", "compaction": "as written", "tests": "as written", "state_snapshots": "as written"}
     })
 }
 

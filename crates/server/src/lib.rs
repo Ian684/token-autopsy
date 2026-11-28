@@ -263,6 +263,7 @@ fn filter(q: &Q) -> Result<Filter, ApiError> {
         None | Some("") | Some("all") => None,
         Some("codex") => Some(Provider::Codex),
         Some("claude") | Some("claude_code") => Some(Provider::ClaudeCode),
+        Some("air") | Some("other") => Some(Provider::Other),
         Some(o) => return Err(bad(format!("unknown agent {o:?}"))),
     };
     Ok(Filter {
@@ -335,7 +336,7 @@ async fn capabilities(State(st): State<AppState>) -> ApiResult {
             "data": label,
             "version": version,
             "air_schema": agentdoctor_air::SCHEMA_VERSION,
-            "adapters": { "codex": agentdoctor_adapters::codex::VERSION, "claude_code": agentdoctor_adapters::claude::VERSION },
+            "adapters": { "codex": agentdoctor_adapters::codex::VERSION, "claude_code": agentdoctor_adapters::claude::VERSION, "air": agentdoctor_adapters::air::VERSION },
             "rule_version": diagnose::RULE_VERSION,
             "capabilities": service::capabilities(),
             "db_schema_version": s.schema_version()?,

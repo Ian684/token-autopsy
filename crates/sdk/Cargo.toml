@@ -1,0 +1,19 @@
+[package]
+name = "agentdoctor-sdk"
+description = "Write canonical AIR v1 JSONL that AgentDoctor imports: schemas, a converter trait, a writer and a checker."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+agentdoctor-air.workspace = true
+agentdoctor-adapters.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+agentdoctor-store.workspace = true
+
+[lints]
+workspace = true

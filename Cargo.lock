@@ -88,6 +88,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "agentdoctor-sdk"
+version = "0.0.1"
+dependencies = [
+ "agentdoctor-adapters",
+ "agentdoctor-air",
+ "agentdoctor-store",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "agentdoctor-server"
 version = "0.0.1"
 dependencies = [

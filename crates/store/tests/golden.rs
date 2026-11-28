@@ -55,13 +55,15 @@ fn check(store: &Store, provider: Provider, name: &str) {
     assert_eq!(sessions, exp_sessions, "{name}: sessions");
 }
 
-fn cases() -> [(Provider, &'static str, &'static str); 5] {
+fn cases() -> [(Provider, &'static str, &'static str); 6] {
     [
         (Provider::Codex, "codex/normal.jsonl", "codex_normal"),
         (Provider::Codex, "codex/edge.jsonl", "codex_edge"),
         (Provider::Codex, "codex/records.jsonl", "codex_records"),
         (Provider::ClaudeCode, "claude/normal.jsonl", "claude_normal"),
         (Provider::ClaudeCode, "claude/edge.jsonl", "claude_edge"),
+        // Canonical AIR JSONL from any producer ("other" sources).
+        (Provider::Other, "air/normal.jsonl", "air_normal"),
     ]
 }
 
@@ -118,9 +120,10 @@ fn per_session_and_global_sums_agree() {
         sum.merge(&s.usage);
     }
     assert_eq!(global, sum);
-    assert_eq!(global.requests, 3 + 2 + 4 + 3 + 1);
-    assert_eq!(global.total.known, 3850 + 110 + 3990 + 15885);
-    assert_eq!(global.total.unknown_count, 2);
+    // + air_normal: 3 requests, 1085 known, 1 unknown (hand-computed).
+    assert_eq!(global.requests, 3 + 2 + 4 + 3 + 1 + 3);
+    assert_eq!(global.total.known, 3850 + 110 + 3990 + 15885 + 1085);
+    assert_eq!(global.total.unknown_count, 2 + 1);
 }
 
 #[test]
@@ -167,11 +170,14 @@ fn copied_file_is_not_double_counted() {
     for (provider, _, name) in cases() {
         // Each provider has two fixtures, so check the per-session totals.
         let exp = expected(name);
-        let sid = exp["sessions"][0].as_str().unwrap().to_owned();
+        // A fixture with several sessions is the only one of its provider:
+        // compare the provider total then.
+        let sessions = exp["sessions"].as_array().unwrap();
+        let sid = (sessions.len() == 1).then(|| sessions[0].as_str().unwrap().to_owned());
         let t = store
             .usage_totals(&Filter {
                 provider: Some(provider),
-                session_id: Some(sid),
+                session_id: sid,
                 ..Default::default()
             })
             .unwrap();
@@ -402,6 +408,8 @@ fn private_content_is_not_stored() {
         "SYNTHETIC FILE",
         "/synthetic/a.rs",
         "\"cmd\"",
+        "SYNTHETIC SECRET ARGS",
+        "SYNTHETIC CONTENT",
     ] {
         assert!(
             !hay.contains(needle),

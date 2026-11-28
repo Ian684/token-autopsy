@@ -45,6 +45,7 @@ test("every page loads without errors", async ({ page }) => {
     ["Progress Inspector", "Progress Inspector"],
     ["Prompt Doctor", "Prompt Doctor"],
     ["Live Monitor", "Live Monitor"],
+    ["Behavior Graph", "Behavior Graph"],
     ["Reports & Wrapped", "Reports & Wrapped"],
     ["Overview", "Overview"],
   ]) {
@@ -141,6 +142,27 @@ test("settings: data actions are disabled on demo data", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test("behavior graph: nodes, filters, details and jump to the timeline", async ({ page }) => {
+  const problems = await open(page, "/graph?session=mix_storm_then_loop");
+  const svg = page.getByRole("img", { name: /Behavior Graph: \d+ nodes/ });
+  await expect(svg).toBeVisible();
+  const nodes = page.locator("svg.graph .gnode");
+  expect(await nodes.count()).toBeGreaterThan(0);
+  await nodes.first().click();
+  const detail = page.getByRole("region", { name: "Node details" });
+  await expect(detail).toBeVisible();
+  // Hiding tool calls removes their nodes.
+  const before = await nodes.count();
+  await page.getByRole("group", { name: "Nodes" }).getByLabel("Tool call").uncheck();
+  expect(await nodes.count()).toBeLessThan(before);
+  await page.getByRole("group", { name: "Nodes" }).getByLabel("Tool call").check();
+  await nodes.first().click();
+  await page.getByRole("button", { name: "Open in session timeline" }).click();
+  await expect(page).toHaveURL(/\/sessions\/.+event=/);
+  await expect(page.locator("tr.ev-row.current")).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test("data health: rescan is disabled for demo data", async ({ page }) => {
   await open(page, "/health");
   await expect(page.getByRole("button", { name: "Rescan authorized folders" })).toBeDisabled();
@@ -217,7 +239,7 @@ test("optimization lab: candidates from pasted text, preview, measured Pareto", 
 });
 test("no horizontal page scroll at phone width", async ({ page }) => {  await page.setViewportSize({ width: 375, height: 812 });
   await open(page);
-  for (const path of ["/", "/sessions", "/profiler", "/waste?min=high", "/health", "/progress", "/prompt", "/arena", "/optimize", "/live", "/reports"]) {
+  for (const path of ["/", "/sessions", "/profiler", "/waste?min=high", "/health", "/progress", "/prompt", "/arena", "/optimize", "/live", "/reports", "/graph"]) {
     await page.goto(`${base}${path}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

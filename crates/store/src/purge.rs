@@ -76,6 +76,7 @@ impl PurgeScope {
             None => None,
             Some("codex") => Some(Provider::Codex),
             Some("claude" | "claude_code") => Some(Provider::ClaudeCode),
+            Some("air" | "other") => Some(Provider::Other),
             Some(o) => return Err(format!("unknown agent {o:?}")),
         };
         if let Some(d) = &self.before {

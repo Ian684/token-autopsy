@@ -3,7 +3,14 @@
 _Last updated: 2026-11-28_
 
 ## Current phase
-Spec AGENTS.md v1.1 (see GAP_ANALYSIS.md). Phases 7 and 8 are done except the live-data experiments (P7-08, P8-05: need real tasks and runs the user executes by hand). Phase 9 has started: G-04 (watch, SSE, Live Monitor) G-13 (Wrapped, CSV, PNG card) and G-14 (purge, retention, rebuild) are done. Next: the other V1.0 gaps ( SDK, Behavior Graph page, E3/E7/E8, docs), then the remaining Phase 2–4 items. Waiting on the user: publishing authorization, the name check, optional real labels and manual runs.
+Spec AGENTS.md v1.1 (see GAP_ANALYSIS.md). Phases 7 and 8 are done except the live-data experiments (P7-08, P8-05: need real tasks and runs the user executes by hand). Phase 9 has started: G-04 (watch, SSE, Live Monitor) G-13, G-14, G-01/G-03 (SDK, AIR import), G-02 and G-09 (licenses) are done. Next: the other V1.0 gaps ( SDK, Behavior Graph page, E3/E7/E8, docs), then the remaining Phase 2–4 items. Waiting on the user: publishing authorization, the name check, optional real labels and manual runs.
+
+## Update 2026-11-28 (seventeenth round): G-01 SDK, G-03 AIR JSONL import, G-02, G-08 policy, G-09 licenses
+- `scan --agent air` with an untrusted-input AIR adapter. The store takes the provider from each record. A hand-computed `air_normal` fixture runs through every golden test (ADR-0024).
+- `crates/sdk`: schemas, constructors, `AirWriter`, the `LogConverter` trait, `check()` and an example converter with an end-to-end test.
+- CHANGELOG.md and CONTRIBUTING.md; SECURITY.md versions and reporting policy (the channel waits for the published repo).
+- License list and allowlist test; CI `cargo audit` and `pnpm audit` (run after a push).
+- Behavior Graph page (G-15, part): lanes by node kind over time, filters, cycles, details, jump to replay; E2E.
 
 ## Update 2026-11-28 (sixteenth round): G-14 data purge, retention, rebuild
 - `data purge` (before/agent/session/all/everything; preview, then `--yes`), `data rebuild`, `data retention`; `GET/PUT /api/v1/settings`, `POST /api/v1/data/purge` (preview token), `POST /api/v1/data/rebuild` (ADR-0023).

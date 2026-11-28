@@ -14,6 +14,7 @@ import { Arena } from "./pages/Arena";
 import { Optimize } from "./pages/Optimize";
 import { Live } from "./pages/Live";
 import { Reports } from "./pages/Reports";
+import { Graph } from "./pages/Graph";
 import "./styles.css";
 
 type Theme = "auto" | "light" | "dark";
@@ -22,6 +23,7 @@ const PAGES = [
   ["/live", "nav_live"],
   ["/sessions", "nav_sessions"],
   ["/profiler", "nav_profiler"],
+  ["/graph", "nav_graph"],
   ["/waste", "nav_waste"],
   ["/progress", "nav_progress"],
   ["/prompt", "nav_prompt"],
@@ -50,6 +52,7 @@ function Shell(props: { lang: Lang; setLang: (l: Lang) => void; theme: Theme; se
       case "/optimize": return <Optimize />;
       case "/live": return <Live />;
       case "/reports": return <Reports />;
+      case "/graph": return <Graph />;
       default: return <Overview />;
     }
   })();
@@ -95,6 +98,7 @@ function Shell(props: { lang: Lang; setLang: (l: Lang) => void; theme: Theme; se
               <option value="">{t("filter_all")}</option>
               <option value="codex">Codex</option>
               <option value="claude">Claude Code</option>
+              <option value="air">AIR import</option>
             </select>
           </label>
           <label>

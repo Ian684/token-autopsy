@@ -122,3 +122,18 @@ ul.plain { margin: 4px 0; padding-left: 18px; }
 .card-img { display: block; width: 100%; max-width: 600px; height: auto; border-radius: 8px; margin: 10px 0; }
 .bar { display: inline-block; height: 10px; background: var(--accent); border-radius: 2px; vertical-align: middle; }
 .btn.danger { border-color: var(--danger); color: var(--danger); }
+svg.graph { background: var(--card); border-radius: 6px; font: 11px system-ui, sans-serif; }
+svg.graph .lane { stroke: var(--line); stroke-dasharray: 2 4; }
+svg.graph .lane-label { fill: var(--muted); }
+svg.graph .edge { fill: none; stroke: var(--muted); stroke-width: 1.4; opacity: .75; }
+svg.graph .edge.inferred { stroke-dasharray: 5 4; }
+svg.graph .ek-read { stroke: #3b82f6; } svg.graph .ek-write { stroke: #16a34a; } svg.graph .ek-produced_error { stroke: var(--danger); }
+svg.graph .ek-retry_of { stroke: #d97706; } svg.graph .ek-inferred_dependency { stroke: #8b5cf6; } svg.graph .ek-request_tool { stroke: var(--muted); }
+svg.graph .gnode { cursor: pointer; } svg.graph .gnode circle { fill: var(--bg); stroke: var(--accent); stroke-width: 2; }
+svg.graph .gk-file_version circle { stroke: #16a34a; } svg.graph .gk-error_cluster circle { stroke: var(--danger); fill: var(--danger); }
+svg.graph .gk-request circle { stroke: var(--muted); } svg.graph .gnode.failed circle { stroke: var(--danger); }
+svg.graph .gnode.cyc circle { stroke-width: 4; } svg.graph .gnode.sel circle { fill: var(--accent); }
+svg.graph .gnode:focus-visible circle { outline: 2px solid var(--accent); }
+.ek { border-bottom: 2px solid var(--muted); } .ek-read { border-color: #3b82f6; } .ek-write { border-color: #16a34a; } .ek-produced_error { border-color: var(--danger); }
+.ek-retry_of { border-color: #d97706; } .ek-inferred_dependency { border-color: #8b5cf6; border-bottom-style: dashed; }
+fieldset.toolbar { border: 0; padding: 0; margin: 6px 0 0; }
