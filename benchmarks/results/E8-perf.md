@@ -1,4 +1,4 @@
-# E8 performance (synthetic, 2026-11-28)
+# E8 performance (synthetic, 2026-11-28; reference runner 2026-11-29)
 
 The raw numbers are in `E8-perf.json`. Reproduce them with:
 
@@ -32,16 +32,39 @@ Warm query latency, p50 / p95 in ms:
 - **Re-import** of an unchanged file reads nothing: the cursor is at the end of the file. The benchmark asserts that it adds no rows.
 - **Peak RSS** is the process peak (Windows `PeakWorkingSet64`). It is cumulative across the three sizes, which run in one process.
 
+## Reference-class runner (GitHub Actions, 2026-11-29)
+
+`.github/workflows/perf.yml` runs the same benchmark on GitHub's standard Linux runner for public repositories, which matches the §9 reference class (4 vCPU, 16 GB, SSD). The numbers are published as run annotations (run 46168990301, commit 7d4740d).
+
+**Machine:** `cpus=4 mem=15GiB AMD EPYC 9V74`, Ubuntu, release build. A shared cloud VM, so a second run can differ; an earlier run on an Intel Xeon 6975P-C runner gave 2.21 s at 100k.
+
+| Events | First import | Events/s | Re-import | DB size | Peak RSS |
+|---|---|---|---|---|---|
+| 998 | 0.03 s | 33,741 | 0.00 s | 0.6 MiB | 12 MiB |
+| 99,874 | 3.29 s | 30,388 | 0.00 s | 50 MiB | 54 MiB |
+| 998,755 | 52.5 s | 19,011 | 0.00 s | 507 MiB | 61 MiB |
+
+Warm query latency, p50 / p95 in ms:
+
+| Query | 1k | 100k | 1M |
+|---|---|---|---|
+| usage totals (all) | 0.24 / 0.25 | 21.4 / 21.6 | 204 / 213 |
+| session list (all) | 0.59 / 0.62 | 63.6 / 64.2 | 644 / 660 |
+| flame graph (one session) | 0.48 / 0.54 | 2.9 / 3.2 | 31.7 / 32.1 |
+| waste rules (one session) | 4.5 / 4.7 | 9.7 / 9.8 | 94.7 / 96.2 |
+
+Peak RSS is Linux `VmHWM`, cumulative across the three sizes in one process.
+
 ## Against the §9 engineering targets
 
-| Target (reference machine: 4-core, 16 GB, SSD) | Measured here | Status |
-|---|---|---|
-| 100k metadata events, first import ≤ 30 s | 2.5 s | Met on this machine |
-| Warm query p95 ≤ 500 ms at 100k | worst 56 ms (session list) | Met on this machine |
-| Core RSS ≤ 512 MiB | 52 MiB at 1M | Met on this machine |
-| 1M events without OOM | 1M imported, 52 MiB peak | Met |
+| Target (reference machine: 4-core, 16 GB, SSD) | 4-vCPU reference runner | 16-CPU dev machine | Status |
+|---|---|---|---|
+| 100k metadata events, first import ≤ 30 s | 3.3 s | 2.5 s | **Met** |
+| Warm query p95 ≤ 500 ms at 100k | worst 64 ms (session list) | worst 56 ms | **Met** |
+| Core RSS ≤ 512 MiB | 61 MiB at 1M | 52 MiB at 1M | **Met** |
+| 1M events without OOM | 1M imported, 61 MiB peak | same | **Met** |
 
-This is not the 4-core reference machine, so the reference targets are not claimed as achieved; a run on reference hardware is still needed. At 1M events, the session list (585 ms) is above 500 ms. The target is stated for 100k, so this is reported, not hidden.
+The targets are met on a machine of the reference class. Limits of this claim: the input is synthetic; the runner is a shared VM, not dedicated hardware; and only one run per size was taken. At 1M events the session list (660 ms p95) is above 500 ms. The target is stated for 100k, so this is reported, not hidden.
 
 ## What changed because of this benchmark
 

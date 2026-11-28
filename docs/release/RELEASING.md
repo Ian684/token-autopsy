@@ -6,7 +6,7 @@
 
 Run it from **Actions → release → Run workflow**. A push to `main` that changes the workflow file also triggers a dry run.
 
-For Linux x86_64, macOS arm64 and Windows x86_64, the workflow:
+For Linux x86_64, macOS arm64, macOS x86_64 (cross-compiled, smoke-tested through Rosetta when available) and Windows x86_64, the workflow:
 1. builds with the Web Studio embedded;
 2. smoke-tests the binary: `--version`, `demo`, and `doctor` must report `network: none`;
 3. packages the binary with LICENSE, README, CHANGELOG and THIRD_PARTY_LICENSES;
@@ -23,4 +23,3 @@ For Linux x86_64, macOS arm64 and Windows x86_64, the workflow:
 
 - No crates.io or npm publishing.
 - No code signing or notarization. macOS may ask users to allow the unsigned binary.
-- No Intel macOS build. Add `x86_64-apple-darwin` on `macos-13` to the matrix if it is needed.

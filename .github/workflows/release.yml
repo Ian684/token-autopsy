@@ -26,6 +26,8 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - os: macos-latest
             target: aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
@@ -33,14 +35,14 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
         with:
           version: 12
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: lts/*
           cache: pnpm
@@ -63,9 +65,15 @@ jobs:
         run: |
           bin=target/${{ matrix.target }}/release/token-autopsy
           [[ -f "$bin.exe" ]] && bin="$bin.exe"
-          "$bin" --version
-          "$bin" demo --json > /dev/null
-          "$bin" doctor --json --db "$RUNNER_TEMP/smoke.db" | grep -q '"network": "none'
+          # Intel macOS is cross-compiled on Apple Silicon: run it through
+          # Rosetta when the runner has it, otherwise only check the format.
+          if [[ "${{ matrix.target }}" == x86_64-apple-darwin && "$(uname -m)" == arm64 ]]; then
+            file "$bin" | grep -q x86_64
+            if arch -x86_64 /usr/bin/true 2>/dev/null; then bin="arch -x86_64 $bin"; else echo "::notice::Rosetta not available: x86_64 binary built but not executed"; exit 0; fi
+          fi
+          $bin --version
+          $bin demo --json > /dev/null
+          $bin doctor --json --db "$RUNNER_TEMP/smoke.db" | grep -q '"network": "none'
       - name: package
         id: pkg
         run: |
@@ -85,7 +93,7 @@ jobs:
           if command -v sha256sum > /dev/null; then sha256sum "$archive" > "$archive.sha256"; else shasum -a 256 "$archive" > "$archive.sha256"; fi
           cat "$archive.sha256"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.target }}
           path: |
@@ -100,14 +108,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: notes from CHANGELOG.md
         run: |
           v="${GITHUB_REF#refs/tags/v}"
           awk -v h="## [$v]" 'index($0, h) == 1 {on = 1; next} on && /^## \[/ {exit} on {print}' CHANGELOG.md > notes.md
           test -s notes.md
           printf '\n---\nVerify downloads against SHA256SUMS. Built by the release workflow; binaries are not code-signed.\n' >> notes.md
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: dist
           merge-multiple: true

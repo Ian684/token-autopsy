@@ -112,7 +112,7 @@ Status key:
 | E6 | Replay synthetic DONE; live BLOCKED (needs real tasks plus voluntary manual runs by the user) |
 | E3 | DONE (synthetic; no annotator agreement by design, P4-09) |
 | E7 robustness report | DONE (synthetic perturbations, G-10) |
-| E8 performance | DONE on this machine (G-11); reference-hardware run open |
+| E8 performance | DONE (G-11); §9 targets also met on a 4-vCPU/15 GiB reference-class CI runner (2026-11-29) |
 | 12 real coding tasks (P6-08) | TODO |
 | Related work: remaining competitors | PARTIAL (P0-05) |
 

@@ -1,5 +1,7 @@
 # token-autopsy
 
+English | [繁體中文](README.zh-TW.md)
+
 **Find out where your AI coding agent's tokens went, and whether they bought any progress.**
 
 A local-first profiler for **Claude Code** and **Codex CLI** sessions:

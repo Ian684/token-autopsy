@@ -14,7 +14,7 @@ jobs:
   e8:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - name: machine
         run: |
@@ -43,7 +43,7 @@ jobs:
           # One annotation per size (GitHub shows at most 10 per step).
           grep -v '^wrote' perf.txt | sed 's/  */ /g' | awk '/ events / { if (buf) print buf; buf = $0; next } { buf = buf " |" $0 } END { if (buf) print buf }' |
             while IFS= read -r line; do echo "::notice title=E8::$line"; done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: e8-reference
           path: |
