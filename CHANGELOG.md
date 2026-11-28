@@ -7,6 +7,8 @@ Nothing has been released yet. Everything below is in the `Unreleased` section a
 ## [Unreleased]
 
 ### Added
+- **E7 robustness and E8 performance:** reproducible reports in `benchmarks/results`, plus gates in `crates/bench/tests`.
+
 - **Primary category attribution:** every request gets exactly one category (exploration, implementation, verification, recovery, suspected redundant, overhead, unknown), and the categories add up to the total. Available as `usage --by-category`, `GET /api/v1/attribution` and on the Token Profiler page. Shell calls now store a coarse `cmd_kind`, never the command.
 - **Progress time view:** time to first pass, time to acceptance, and regression → recovery times (median, unrecovered count); unknown when timestamps are missing.
 - **Behavior Graph page:** an interactive graph per session with node and edge filters, observed/inferred edges, state cycles, and a jump from a node to its event in the session replay (`/sessions/ID?event=…`).
@@ -23,6 +25,9 @@ Nothing has been released yet. Everything below is in the `Unreleased` section a
 - **Diagnostics:** waste rules R01–R06 with evidence and counter-evidence, a behaviour graph with state cycles, and local labels.
 - **Profiler:** a token flame graph with conservation checks, timelines, a cost estimate from verified list prices, and redacted offline HTML/JSON reports.
 - **Ingestion:** incremental, idempotent import of Codex CLI and Claude Code logs, including `.jsonl.zst`, truncation, copies and stream duplicates. Unknown usage is counted, never shown as 0.
+
+### Changed
+- **Faster session list and usage totals:** both are now computed with grouped SQL aggregates, with the same unknown semantics. At 1M events the session list dropped from 45 s to 0.59 s and peak RSS from 290 to 52 MiB.
 
 ### Security
 - Loopback only, with a random token per start, Host and Origin checks, a strict CSP and no CORS.

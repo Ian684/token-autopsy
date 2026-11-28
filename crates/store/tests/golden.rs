@@ -680,3 +680,53 @@ fn rebuild_preview_counts_missing_files_and_clear_reimports() {
     check(&store, Provider::ClaudeCode, "claude_normal");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn usage_totals_sql_matches_rows() {
+    // The SQL aggregate must equal the row-by-row reference on every
+    // fixture, per provider, per session and with date filters.
+    let mut store = Store::open_in_memory().unwrap();
+    for (provider, rel, _) in cases() {
+        store.ingest_file(provider, &fixture(rel)).unwrap();
+    }
+    let mut filters = vec![Filter::default()];
+    for p in [Provider::Codex, Provider::ClaudeCode, Provider::Other] {
+        filters.push(Filter {
+            provider: Some(p),
+            ..Default::default()
+        });
+    }
+    for s in store.sessions(&Filter::default()).unwrap() {
+        filters.push(Filter {
+            session_id: Some(s.session_id.clone()),
+            ..Default::default()
+        });
+        // Session summaries use the same aggregate.
+        let f = Filter {
+            session_id: Some(s.session_id.clone()),
+            ..Default::default()
+        };
+        let mut by_provider = agentdoctor_air::UsageTotals::default();
+        for u in store
+            .usage_rows(&f)
+            .unwrap()
+            .iter()
+            .filter(|u| u.provider.as_str() == s.provider)
+        {
+            by_provider.add(u);
+        }
+        assert_eq!(s.usage, by_provider, "session {}", s.session_id);
+    }
+    filters.push(Filter {
+        since: Some("2026-11-03".into()),
+        until: Some("2026-11-04".into()),
+        ..Default::default()
+    });
+    for f in &filters {
+        assert_eq!(
+            store.usage_totals(f).unwrap(),
+            store.usage_totals_by_rows(f).unwrap(),
+            "{f:?}"
+        );
+    }
+}

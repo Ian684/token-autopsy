@@ -70,8 +70,8 @@ I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 | G-07 | API: projects, reports, settings; OpenAPI document | TODO |
 | G-08 | SECURITY.md: report channel and supported versions | PARTIAL (2026-11-28): policy, scope and response times written; the channel (GitHub private reporting) needs the published repository → BLOCKED on publishing |
 | G-09 | Dependency vulnerability and license audit (offline-capable `cargo` metadata check) | PARTIAL (2026-11-28): license list + allowlist + completeness test VERIFIED (`third_party_license_list_covers_cargo_lock_and_is_allowed`); `cargo audit` / `pnpm audit` CI job added, unverified until pushed (BLOCKED on push) |
-| G-10 | E7 robustness report (truncation, parallel, unknown events, both agents) | TODO |
-| G-11 | E8 performance: 1k/100k/1M events, RSS, p50/p95 | TODO |
+| G-10 | E7 robustness report (truncation, parallel, unknown events, both agents) | VERIFIED (2026-11-28): benchmarks/results/E7-robustness.{md,json}; gate `perturbed_logs_keep_totals_or_degrade_safely` (6 fixtures × 9 perturbations) |
+| G-11 | E8 performance: 1k/100k/1M events, RSS, p50/p95 | VERIFIED (2026-11-28): benchmarks/results/E8-perf.{md,json}; gate `thirty_thousand_events_import_and_query_quickly`; session list 45 s → 0.59 s at 1M after SQL aggregation (`usage_totals_sql_matches_rows`). Reference-machine run still open |
 | G-12 | Test gate: no LLM/HTTP client in the product; `network: none` | VERIFIED: `crates/cli/tests/offline.rs` (lockfile deny-list; doctor reports `network`/`ai_api` none; demo without key variables) |
 | G-13 | Wrapped (`wrapped --period`), CSV export (formula-safe), PNG share card | VERIFIED (2026-11-28): `wrapped_card_formats_and_csv_report`, `wrapped_and_reports_are_aggregates_and_agree_with_usage`, report unit tests, E2E `reports & wrapped` (browser decodes the PNG) |
 | G-14 | `data purge` (preview + confirm, own data only), Settings: retention, rebuild | VERIFIED (2026-11-28): store purge/retention/rebuild tests, `data_purge_previews_then_deletes_and_rebuild_restores`, `settings_purge_and_rebuild_need_preview_and_refuse_demo`, E2E `settings` |

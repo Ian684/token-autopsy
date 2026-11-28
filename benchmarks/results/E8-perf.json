@@ -1,0 +1,110 @@
+{
+  "arch": "x86_64",
+  "cpus": 16,
+  "experiment": "E8 performance (synthetic Claude Code log, release build)",
+  "os": "windows",
+  "results": [
+    {
+      "db_bytes": 647168,
+      "events": 998,
+      "events_per_second": 24459.645261617716,
+      "import_seconds": 0.0408019,
+      "lines": 666,
+      "log_bytes": 257839,
+      "peak_rss_bytes": 16711680,
+      "queries": [
+        {
+          "name": "usage totals (all)",
+          "p50_ms": 0.1683,
+          "p95_ms": 0.2072
+        },
+        {
+          "name": "session list (all)",
+          "p50_ms": 0.42769999999999997,
+          "p95_ms": 0.5077
+        },
+        {
+          "name": "flame graph (one session)",
+          "p50_ms": 0.4965,
+          "p95_ms": 0.709
+        },
+        {
+          "name": "waste rules (one session)",
+          "p50_ms": 2.7975,
+          "p95_ms": 3.1543
+        }
+      ],
+      "reimport_seconds": 0.0006705,
+      "requests": 332,
+      "sessions": 1
+    },
+    {
+      "db_bytes": 52690944,
+      "events": 99874,
+      "events_per_second": 39312.102368125714,
+      "import_seconds": 2.5405408,
+      "lines": 66666,
+      "log_bytes": 26219667,
+      "peak_rss_bytes": 51802112,
+      "queries": [
+        {
+          "name": "usage totals (all)",
+          "p50_ms": 15.2973,
+          "p95_ms": 15.776200000000001
+        },
+        {
+          "name": "session list (all)",
+          "p50_ms": 55.7019,
+          "p95_ms": 56.089
+        },
+        {
+          "name": "flame graph (one session)",
+          "p50_ms": 4.2385,
+          "p95_ms": 4.5935999999999995
+        },
+        {
+          "name": "waste rules (one session)",
+          "p50_ms": 11.1253,
+          "p95_ms": 11.8635
+        }
+      ],
+      "reimport_seconds": 0.0042708,
+      "requests": 33208,
+      "sessions": 84
+    },
+    {
+      "db_bytes": 531746816,
+      "events": 998755,
+      "events_per_second": 25344.22236295029,
+      "import_seconds": 39.4076009,
+      "lines": 666667,
+      "log_bytes": 264326107,
+      "peak_rss_bytes": 54468608,
+      "queries": [
+        {
+          "name": "usage totals (all)",
+          "p50_ms": 155.8528,
+          "p95_ms": 160.6699
+        },
+        {
+          "name": "session list (all)",
+          "p50_ms": 584.6084999999999,
+          "p95_ms": 592.4168
+        },
+        {
+          "name": "flame graph (one session)",
+          "p50_ms": 46.6645,
+          "p95_ms": 49.1344
+        },
+        {
+          "name": "waste rules (one session)",
+          "p50_ms": 115.81710000000001,
+          "p95_ms": 118.508
+        }
+      ],
+      "reimport_seconds": 0.002469,
+      "requests": 332088,
+      "sessions": 831
+    }
+  ]
+}

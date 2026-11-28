@@ -5,6 +5,12 @@ _Last updated: 2026-11-28_
 ## Current phase
 Spec AGENTS.md v1.1 (see GAP_ANALYSIS.md). Phases 7 and 8 are done except the live-data experiments (P7-08, P8-05: need real tasks and runs the user executes by hand). Phase 9 has started: G-04 (watch, SSE, Live Monitor) G-13, G-14, G-01/G-03 (SDK, AIR import), G-02 and G-09 (licenses) are done. Next: the other V1.0 gaps ( SDK, Behavior Graph page, E3/E7/E8, docs), then the remaining Phase 2–4 items. Waiting on the user: publishing authorization, the name check, optional real labels and manual runs.
 
+## Update 2026-11-28 (eighteenth round): G-06, G-05, G-10 E7, G-11 E8
+- G-06: time to first pass, time to acceptance, and recovery times in the progress report.
+- G-05: primary category attribution with conservation; coarse `cmd_kind` for shell calls.
+- G-10 E7: 6 fixtures × 9 perturbations through the real pipeline. Totals hold for duplicates, injected corrupt/blank/unknown lines, reordering, stripped timestamps and oversized lines; truncation never adds.
+- G-11 E8: 1k/100k/1M events. 100k imports in 2.5 s; the worst warm p95 at 100k is 56 ms; peak RSS is 52 MiB at 1M. The benchmark exposed an N+1 session list (45 s at 1M), now 0.59 s with SQL aggregates proven equal to the row-by-row sums.
+
 ## Update 2026-11-28 (seventeenth round): G-01 SDK, G-03 AIR JSONL import, G-02, G-08 policy, G-09 licenses
 - `scan --agent air` with an untrusted-input AIR adapter. The store takes the provider from each record. A hand-computed `air_normal` fixture runs through every golden test (ADR-0024).
 - `crates/sdk`: schemas, constructors, `AirWriter`, the `LogConverter` trait, `check()` and an example converter with an end-to-end test.

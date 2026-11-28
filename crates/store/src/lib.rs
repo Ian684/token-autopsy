@@ -290,6 +290,44 @@ fn to_i(v: Option<u64>) -> Option<i64> {
     v.map(|x| i64::try_from(x).unwrap_or(i64::MAX))
 }
 
+/// Aggregate columns reproducing `UsageTotals::add` per row: a value is
+/// known when it is not NULL and not negative (as `to_u`); input_total and
+/// total are known only when all their parts are.
+const TOTALS_SQL: &str = "COUNT(*),
+  SUM(CASE WHEN input_uncached >= 0 THEN input_uncached ELSE 0 END), SUM(NOT COALESCE(input_uncached >= 0, 0)),
+  SUM(CASE WHEN input_cache_read >= 0 THEN input_cache_read ELSE 0 END), SUM(NOT COALESCE(input_cache_read >= 0, 0)),
+  SUM(CASE WHEN input_cache_write >= 0 THEN input_cache_write ELSE 0 END), SUM(NOT COALESCE(input_cache_write >= 0, 0)),
+  SUM(CASE WHEN output_total >= 0 THEN output_total ELSE 0 END), SUM(NOT COALESCE(output_total >= 0, 0)),
+  SUM(CASE WHEN reasoning_subset >= 0 THEN reasoning_subset ELSE 0 END), SUM(NOT COALESCE(reasoning_subset >= 0, 0)),
+  SUM(CASE WHEN input_uncached >= 0 AND input_cache_read >= 0 AND input_cache_write >= 0
+           THEN input_uncached + input_cache_read + input_cache_write ELSE 0 END),
+  SUM(NOT COALESCE(input_uncached >= 0 AND input_cache_read >= 0 AND input_cache_write >= 0, 0)),
+  SUM(CASE WHEN input_uncached >= 0 AND input_cache_read >= 0 AND input_cache_write >= 0 AND output_total >= 0
+           THEN input_uncached + input_cache_read + input_cache_write + output_total ELSE 0 END),
+  SUM(NOT COALESCE(input_uncached >= 0 AND input_cache_read >= 0 AND input_cache_write >= 0 AND output_total >= 0, 0))";
+
+fn totals_from_row(r: &rusqlite::Row, at: usize) -> rusqlite::Result<UsageTotals> {
+    let n = |i: usize| -> rusqlite::Result<u64> {
+        Ok(r.get::<_, Option<i64>>(at + i)?.unwrap_or(0).max(0) as u64)
+    };
+    let t = |i: usize| -> rusqlite::Result<agentdoctor_air::Tally> {
+        Ok(agentdoctor_air::Tally {
+            known: n(i)?,
+            unknown_count: n(i + 1)?,
+        })
+    };
+    Ok(UsageTotals {
+        requests: n(0)?,
+        input_uncached: t(1)?,
+        input_cache_read: t(3)?,
+        input_cache_write: t(5)?,
+        output_total: t(7)?,
+        reasoning_subset: t(9)?,
+        input_total: t(11)?,
+        total: t(13)?,
+    })
+}
+
 fn to_u(v: Option<i64>) -> Option<u64> {
     v.and_then(|x| u64::try_from(x).ok())
 }
@@ -865,6 +903,28 @@ impl Store {
     }
 
     pub fn usage_totals(&self, f: &Filter) -> Result<UsageTotals> {
+        // Same semantics as summing `usage_rows` with `UsageTotals::add`,
+        // computed in SQL (tested against it in `usage_totals_sql_matches_rows`).
+        let sql = format!(
+            "SELECT {TOTALS_SQL} FROM usage
+             WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
+               AND (?3 IS NULL OR substr(timestamp_utc, 1, 10) >= ?3)
+               AND (?4 IS NULL OR substr(timestamp_utc, 1, 10) <= ?4)"
+        );
+        Ok(self.conn.query_row(
+            &sql,
+            params![
+                f.provider.map(|p| p.as_str()),
+                f.session_id,
+                f.since,
+                f.until
+            ],
+            |r| totals_from_row(r, 0),
+        )?)
+    }
+
+    /// Reference implementation of `usage_totals` (row by row), kept for tests.
+    pub fn usage_totals_by_rows(&self, f: &Filter) -> Result<UsageTotals> {
         let mut t = UsageTotals::default();
         for u in self.usage_rows(f)? {
             t.add(&u);
@@ -921,56 +981,103 @@ impl Store {
     }
 
     pub fn sessions(&self, f: &Filter) -> Result<Vec<SessionSummary>> {
+        // Three grouped queries instead of one usage query per session
+        // (E8: 45 s → well under a second at 1M events).
+        let (p, sid) = (f.provider.map(|p| p.as_str()), f.session_id.clone());
+        // (first event, last event, event count) per (provider, session).
+        type Span = (Option<String>, Option<String>, i64);
+        let mut ev: std::collections::HashMap<(String, String), Span> =
+            std::collections::HashMap::new();
+        {
+            let mut st = self.conn.prepare(
+                "SELECT provider, session_id, MIN(timestamp_utc), MAX(timestamp_utc), COUNT(*) FROM events
+                 WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
+                 GROUP BY provider, session_id",
+            )?;
+            let rows = st.query_map(params![p, sid], |r| {
+                Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?, r.get(4)?)))
+            })?;
+            for row in rows {
+                let (k, v) = row?;
+                ev.insert(k, v);
+            }
+        }
+        let mut usage: std::collections::HashMap<(String, String), UsageTotals> =
+            std::collections::HashMap::new();
+        {
+            let mut st = self.conn.prepare(&format!(
+                "SELECT provider, session_id, {TOTALS_SQL} FROM usage
+                 WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
+                 GROUP BY provider, session_id"
+            ))?;
+            let rows = st.query_map(params![p, sid], |r| {
+                Ok((
+                    (r.get::<_, String>(0)?, r.get::<_, String>(1)?),
+                    totals_from_row(r, 2)?,
+                ))
+            })?;
+            for row in rows {
+                let (k, v) = row?;
+                usage.insert(k, v);
+            }
+        }
+        let mut models: std::collections::HashMap<(String, String), Vec<String>> =
+            std::collections::HashMap::new();
+        {
+            // First-seen order, as in usage_rows (timestamp, then request key).
+            let mut st = self.conn.prepare(
+                "SELECT provider, session_id, model FROM usage
+                 WHERE model IS NOT NULL AND (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR session_id = ?2)
+                 GROUP BY provider, session_id, model
+                 ORDER BY provider, session_id, MIN(COALESCE(timestamp_utc, '') || char(1) || request_key)",
+            )?;
+            let rows = st.query_map(params![p, sid], |r| {
+                Ok((
+                    (r.get::<_, String>(0)?, r.get::<_, String>(1)?),
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
+            for row in rows {
+                let (k, m) = row?;
+                models.entry(k).or_default().push(m);
+            }
+        }
         let mut st = self.conn.prepare(
-            "SELECT s.provider, s.id, s.parent_session_id,
-                    (SELECT MIN(timestamp_utc) FROM events e WHERE e.provider = s.provider AND e.session_id = s.id),
-                    (SELECT MAX(timestamp_utc) FROM events e WHERE e.provider = s.provider AND e.session_id = s.id),
-                    (SELECT COUNT(*) FROM events e WHERE e.provider = s.provider AND e.session_id = s.id)
-             FROM sessions s
-             WHERE (?1 IS NULL OR s.provider = ?1) AND (?2 IS NULL OR s.id = ?2)
-             ORDER BY 4 DESC, s.id",
+            "SELECT provider, id, parent_session_id FROM sessions
+             WHERE (?1 IS NULL OR provider = ?1) AND (?2 IS NULL OR id = ?2)",
         )?;
         let base = st
-            .query_map(params![f.provider.map(|p| p.as_str()), f.session_id], |r| {
+            .query_map(params![p, sid], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, Option<String>>(2)?,
-                    r.get::<_, Option<String>>(3)?,
-                    r.get::<_, Option<String>>(4)?,
-                    r.get::<_, i64>(5)?,
                 ))
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let mut out = Vec::with_capacity(base.len());
-        for (prov, id, parent, first, last, events) in base {
-            let provider = Provider::parse(&prov);
-            let rows = self.usage_rows(&Filter {
-                provider: Some(provider),
-                session_id: Some(id.clone()),
-                ..Default::default()
-            })?;
-            let mut usage = UsageTotals::default();
-            let mut models: Vec<String> = Vec::new();
-            for u in &rows {
-                usage.add(u);
-                if let Some(m) = &u.model
-                    && !models.contains(m)
-                {
-                    models.push(m.clone());
+        let mut out: Vec<SessionSummary> = base
+            .into_iter()
+            .map(|(prov, id, parent)| {
+                let k = (prov, id);
+                let (first, last, events) = ev.remove(&k).unwrap_or((None, None, 0));
+                SessionSummary {
+                    provider: Provider::parse(&k.0).as_str(),
+                    parent_session_id: parent,
+                    first_timestamp_utc: first,
+                    last_timestamp_utc: last,
+                    models: models.remove(&k).unwrap_or_default(),
+                    events: events as u64,
+                    usage: usage.remove(&k).unwrap_or_default(),
+                    session_id: k.1,
                 }
-            }
-            out.push(SessionSummary {
-                provider: provider.as_str(),
-                session_id: id,
-                parent_session_id: parent,
-                first_timestamp_utc: first,
-                last_timestamp_utc: last,
-                models,
-                events: events as u64,
-                usage,
-            });
-        }
+            })
+            .collect();
+        // Newest first by first event (NULL last), then id — as before.
+        out.sort_by(|a, b| {
+            b.first_timestamp_utc
+                .cmp(&a.first_timestamp_utc)
+                .then_with(|| a.session_id.cmp(&b.session_id))
+        });
         Ok(out)
     }
 
