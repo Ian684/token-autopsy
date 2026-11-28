@@ -7,6 +7,7 @@ Nothing has been released yet. Everything below is in the `Unreleased` section a
 ## [Unreleased]
 
 ### Added
+- **Codex subagents and E1 script:** Codex subagent threads link to their parent (`parent_thread_id`, confirmed on real log structure), and the Session Explorer shows parent and subagent sessions. `usage --daily` and `scripts/e1_crosscheck.py` script the ccusage cross-check.
 - **Model filter:** `?model=` on every filtered endpoint, `GET /api/v1/models`, and a top-bar select.
 - **Overview and Profiler:** the Overview groups by day, ISO week or month. The flame graph adds cost (list-price estimate) and inferred active time; both stay conserved.
 - **Projects and OpenAPI:** sessions are grouped by a salted working-directory fingerprint (never the path). Available as `agentdoctor projects`, `?project=` on every filtered endpoint, `data purge --project`, and a top-bar filter. The OpenAPI 3.1 document is served at `/api/v1/openapi.json`, and a test keeps it in sync with the router (ADR-0025).

@@ -29,7 +29,7 @@ Status key:
 |---|---|---|
 | Overview | PARTIAL | KPIs, day/week/month trend with exact sums, cost coverage, unknown counts and drill-down. Missing: session/anomaly trend. |
 | Live Monitor | DONE (2026-11-28) | Watch toggle (off by default, pause at once), SSE with resume, active/idle sessions, per-poll log, truncation/failure counts, waste hints (G-04, ADR-0021). |
-| Session Explorer & Replay | PARTIAL | Search, detail, timeline, step replay and graph summary exist. Missing: sorting options; parent/child agent tree in the UI. |
+| Session Explorer & Replay | PARTIAL | Search, sorting, detail, timeline, step replay, graph summary, parent and subagent sessions. |
 | Token Profiler | PARTIAL | Zoomable flame graph with 6 token metrics plus cost (micro-USD, list-price estimate) and inferred active time, all conserved; primary categories. Missing: the task level (P3-05). |
 | Behavior Graph | DONE (2026-11-28) | Lane layout by time, node/edge-kind filters, observed vs inferred, cycles-only, one node per file, details with evidence, jump to the event in the session replay, table alternative. |
 | Waste Inspector | DONE | Filters, evidence/counter-evidence, explain, local labels, de-duplicated impact. |
@@ -62,7 +62,7 @@ Status key:
 | `watch` (P2-06) | DONE (polling, ADR-0021) |
 | Canonical AIR JSONL import (§5.1) | DONE (G-03, ADR-0024) |
 | Remaining fixtures: parallel requests, model switch, time-zone offsets, resume copies (P2-10) | DONE (claude_mixed; timestamps normalized to UTC) |
-| Codex subagent linkage (P2-08) | TODO |
+| Codex subagent linkage (P2-08) | DONE (observed `parent_thread_id`) |
 
 ### §6 Algorithms
 

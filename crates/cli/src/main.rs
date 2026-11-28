@@ -126,6 +126,9 @@ enum Cmd {
         /// Only usage of this model.
         #[arg(long)]
         model: Option<String>,
+        /// Add per-UTC-day totals (used by scripts/e1_crosscheck.py).
+        #[arg(long)]
+        daily: bool,
         #[arg(long)]
         json: bool,
     },
@@ -459,6 +462,7 @@ fn run(cli: Cli) -> R<()> {
             by_category,
             project,
             model,
+            daily,
             json,
         } => {
             let (store, _) = open_db(&cli.db)?;
@@ -485,9 +489,13 @@ fn run(cli: Cli) -> R<()> {
             if json {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(
-                        &json!({ "data": "local", "usage": t, "cost": cost, "categories": cats })
-                    )?
+                    serde_json::to_string_pretty(&json!({
+                        "data": "local",
+                        "usage": t,
+                        "cost": cost,
+                        "categories": cats,
+                        "daily": if daily { Some(agentdoctor_server::service::daily_usage(&store, &f)?) } else { None },
+                    }))?
                 );
             } else {
                 if let Some(a) = &cats {

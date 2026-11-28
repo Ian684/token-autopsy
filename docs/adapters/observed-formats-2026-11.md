@@ -48,3 +48,12 @@ Usage: `assistant` lines → `message.usage { input_tokens, cache_read_input_tok
 | `isSidechain == true` | 39 | – | subagent turns are in the same session file; `agentId` identifies them |
 
 `input_tokens` is treated as **uncached** input, with cache read and write as separate components. This follows Anthropic's prompt-caching documentation and is consistent with `iterations[]` sums (4972/4973). It is still ASSUMED until it is cross-checked against ccusage (task P2-E1).
+
+## Codex subagent threads (checked 2026-11-28, aggregates only)
+
+- 37 `session_meta` records were found; 33 carry `payload.parent_thread_id`, a 36-character UUID.
+- On those 33 threads, `payload.id` differs from `payload.session_id`, and `parent_thread_id` equals `session_id` in 33 of 33 cases.
+- `thread_source` is `guardian_review` on all 33, `user` on 3 and `chatgpt_handoff` on 1.
+- Other keys next to the parent field: `multi_agent_version`, `history_mode`, and `subagent_history_start_ordinal` (on 30 of the 33).
+
+The adapter keys sessions by `id` and records `parent_thread_id` as an observed `parent_session_id`. Only key paths, counts and value lengths were read; no values were stored.

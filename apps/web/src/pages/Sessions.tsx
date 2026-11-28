@@ -123,6 +123,7 @@ export function SessionDetail({ id }: { id: string }) {
               <button className="btn" onClick={() => navigate("/profiler", { session: id })}>{t("open_profiler")}</button>
               <button className="btn" onClick={() => navigate("/waste", { session: id })}>{t("open_waste")}</button>
             </div>
+            <Family id={id} parent={d.session.parent_session_id} />
             {d.timeline && d.timeline.idle_gaps.length > 0 && (
               <p className="muted small">
                 {t("idle_gaps")}: {d.timeline.idle_gaps.map((x) => fmtMs(x.end_ms - x.start_ms)).join(", ")}
@@ -155,6 +156,28 @@ export function SessionDetail({ id }: { id: string }) {
       </section>
       <Replay id={id} />
     </>
+  );
+}
+
+/** Parent and child sessions (subagents), from observed parent links. */
+function Family({ id, parent }: { id: string; parent: string | null }) {
+  const { api, t } = useApp();
+  const all = useAsync(() => api.sessions({ limit: 500 }), []);
+  const children = (all.data?.items ?? []).filter((x) => x.parent_session_id === id);
+  if (!parent && children.length === 0) return null;
+  const link = (sid: string) => (
+    <a key={sid} href="#" className="mono" onClick={(e) => { e.preventDefault(); navigate(`/sessions/${encodeURIComponent(sid)}`); }}>{sid}</a>
+  );
+  return (
+    <section className="card small" aria-label={t("family")}>
+      {parent && <p>{t("parent_session")}: {link(parent)}</p>}
+      {children.length > 0 && (
+        <p>
+          {t("child_sessions")} ({children.length}):{" "}
+          {children.map((c, i) => <span key={c.session_id}>{i > 0 ? ", " : ""}{link(c.session_id)}</span>)}
+        </p>
+      )}
+    </section>
   );
 }
 

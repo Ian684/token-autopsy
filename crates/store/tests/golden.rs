@@ -883,3 +883,33 @@ fn offsets_are_stored_in_utc_and_filter_by_utc_day() {
         ]
     );
 }
+
+#[test]
+fn codex_subagent_thread_links_to_its_parent() {
+    // Real Codex logs (schema checked 2026-11-28, aggregates only): a
+    // subagent thread's session_meta has its own `id` and the parent in
+    // `parent_thread_id`.
+    let dir = tmpdir("codex-sub");
+    let sub = dir.join("sub.jsonl");
+    std::fs::write(
+        &sub,
+        "{\"timestamp\":\"2026-11-01T10:05:00.000Z\",\"type\":\"session_meta\",\"payload\":{\"id\":\"syn-codex-sub-1\",\"session_id\":\"syn-codex-0001\",\"parent_thread_id\":\"syn-codex-0001\",\"thread_source\":\"guardian_review\",\"cli_version\":\"0.0.0-synthetic\"}}\n",
+    )
+    .unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .ingest_file(Provider::Codex, &fixture("codex/normal.jsonl"))
+        .unwrap();
+    store.ingest_file(Provider::Codex, &sub).unwrap();
+    let all = store.sessions(&Filter::default()).unwrap();
+    let s = all
+        .iter()
+        .find(|s| s.session_id == "syn-codex-sub-1")
+        .unwrap();
+    assert_eq!(s.parent_session_id.as_deref(), Some("syn-codex-0001"));
+    assert!(
+        all.iter()
+            .any(|p| p.session_id == "syn-codex-0001" && p.parent_session_id.is_none())
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
