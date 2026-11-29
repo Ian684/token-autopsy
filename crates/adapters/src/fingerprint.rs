@@ -236,7 +236,11 @@ pub fn call_payload(
             if exit1_means_no_match(&cmd) {
                 m.insert("exit1_ok".into(), Value::Bool(true));
             }
-            fp(salt, "cmd", &[&cmd, cwd])
+            // A per-call working folder (Codex `workdir`) overrides the
+            // session's: the same command in another folder is another call.
+            let wd = s(input, &["workdir", "cwd", "working_directory"]).map(norm_path);
+            let wd_fp = wd.as_deref().map(|w| fp(salt, "cwd", &[w]));
+            fp(salt, "cmd", &[&cmd, wd_fp.as_deref().unwrap_or(cwd)])
         }
         "edit" => {
             let p = path.as_deref().unwrap_or("");
@@ -755,6 +759,18 @@ mod tests {
             c("cargo test", Some("w1")),
             c("cargo test --release", Some("w1"))
         );
+        // A per-call workdir (Codex) counts as the folder.
+        let w = |dir: &str| {
+            call_payload(
+                "s",
+                "shell_command",
+                &serde_json::json!({"command": "git status", "workdir": dir}),
+                Some("w1"),
+            )["target_fp"]
+                .clone()
+        };
+        assert_ne!(w(r"C:\a\repo"), w(r"C:\a"));
+        assert_eq!(w(r"C:\a\repo"), w("c:/a/repo"));
     }
 
     #[test]

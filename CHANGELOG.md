@@ -17,7 +17,9 @@ Release binaries are on the GitHub Releases page; every archive is listed in SHA
 ### Changed
 - **Waste rules 0.2**, from the first real-data label sample (30 findings, 5 accepted; see `docs/research/LABELS-2026-11-29.md`): image reads are fingerprinted by their data; shell commands that may write count as writes (for R01 only when they name the file or the content is unknown); R03 attempts must be within 30 min and one context epoch, and error signatures keep `line N`; `rg`/`grep` exit 1 (no match) is not a failure; R06 retries must follow the previous failure and share its error signature, and wrapper banners are skipped. On the same data, medium/high findings went from 51 to 4, keeping 4 of the 5 accepted ones. That is not held-out evidence.
 - crates.io: all nine crates published at 0.1.0 (`cargo install token-autopsy`).
-- Recall pass sampler: only sessions with at least 5 tool calls, and only shown (medium/high) findings count as flagged. First recall pass: 1 of 10 sessions had missed waste (R06).
+- Recall pass sampler: only sessions with at least 5 tool calls, and only shown (medium/high) findings count as flagged. First recall pass: 0 of 10 sessions had missed waste, after correcting one wrong review.
+- Command fingerprints include a per-call working folder (Codex `workdir`), so the same command in different folders is no longer one repeated call.
+- R06 non-consecutive form: the same failure re-sent within one context epoch, with other commands succeeding in between (synthetic tests; no real-data finding yet).
 - CI actions moved to Node 24 versions.
 - Related work: CodeBurn and agentburn run on synthetic data, ToolBurn read, AgentPProf full text read.
 

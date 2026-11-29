@@ -307,3 +307,50 @@ fn r06_parallel_calls_are_not_retries() {
     }
     assert!(rules(&l.findings()).contains(&"R06"));
 }
+
+/// The miss found in the recall pass: a known failure re-sent while other
+/// commands succeed in between.
+#[test]
+fn r06_a_known_failure_resent_between_other_successes() {
+    const NOT_A_REPO: &str =
+        "Exit code 128\nfatal: not a git repository (or any of the parent directories): .git";
+    let resent = |gap: u64, between: &str| {
+        let mut l = Log::default();
+        for i in 0..3u64 {
+            l.bash(i * gap, "git status --short", NOT_A_REPO, true);
+            l.bash(i * gap + 4, between, "ok", false);
+        }
+        l.findings()
+    };
+    let r06 = |f: &[Finding]| {
+        f.iter()
+            .find(|f| f.rule_id == "R06")
+            .map(|f| f.confidence_level)
+    };
+    use token_autopsy_analysis::diagnose::Level;
+
+    // Seconds apart, only reads between: high confidence.
+    assert_eq!(r06(&resent(10, "ls src")), Some(Level::High));
+
+    // A command that may change files between: a retry can be reasonable.
+    assert_eq!(r06(&resent(10, "git init > init.log")), None);
+
+    // A minute or more apart: may be waiting for something; low only.
+    assert_eq!(r06(&resent(90, "ls src")), Some(Level::Low));
+
+    // Hours apart: separate work.
+    assert_eq!(r06(&resent(4 * 3600, "ls src")), None);
+
+    // Parallel copies of the failing command are not retries.
+    let mut l = Log::default();
+    for i in 0..2u64 {
+        let ids: Vec<String> = (0..2)
+            .map(|_| l.call(i * 20, "Bash", json!({"command": "git status --short"})))
+            .collect();
+        for id in &ids {
+            l.result(i * 20 + 2, id, json!(NOT_A_REPO), true);
+        }
+        l.bash(i * 20 + 5, "ls src", "ok", false);
+    }
+    assert_eq!(r06(&l.findings()), None, "two rounds of a parallel pair");
+}

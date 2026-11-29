@@ -954,6 +954,148 @@ fn failure_storms(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) 
     flush(&mut streak, None, out);
 }
 
+/// R06, non-consecutive form: the same command keeps failing with the same
+/// error in one context epoch, each attempt sent after the previous failure
+/// came back, with no edit or possible write in between, even though other
+/// commands succeed between the attempts. The consecutive form above misses
+/// this because any success resets its streak.
+fn repeated_known_failures(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
+    struct Run {
+        members: Vec<usize>,
+    }
+    let mut runs: HashMap<(String, String), Run> = HashMap::new();
+    let mut finished: Vec<Vec<usize>> = Vec::new();
+    let mut marker_i = 0;
+    for (ci, c) in s.calls.iter().enumerate() {
+        // A compaction starts a new context: the agent may no longer know.
+        let mut compacted = false;
+        while marker_i < s.markers.len() && s.markers[marker_i].0 < c.pos {
+            compacted |= cfg.use_epoch && s.markers[marker_i].1 == Marker::Compaction;
+            marker_i += 1;
+        }
+        let changes_state = matches!(c.class.as_str(), "edit" | "write")
+            || (cfg.use_write_tracking && c.class == "exec" && c.may_write);
+        if compacted || changes_state {
+            finished.extend(runs.drain().map(|(_, r)| r.members));
+            if changes_state {
+                continue;
+            }
+        }
+        if c.class != "exec" {
+            continue;
+        }
+        let Some(target) = c.target.clone() else {
+            continue;
+        };
+        match c.failed {
+            Some(true) => {
+                let Some(sig) = c.error_sig.clone() else {
+                    continue; // abstain: cannot tell it is the same error
+                };
+                let key = (target, sig);
+                let fresh = match runs.get(&key) {
+                    Some(r) => {
+                        let prev = &s.calls[*r.members.last().expect("non-empty")];
+                        let after_result = prev.result_pos.is_some_and(|rp| c.pos > rp);
+                        let in_time = match (prev.ts_ms, c.ts_ms) {
+                            (Some(a), Some(b)) => b - a <= cfg.window_ms,
+                            _ => true,
+                        };
+                        if !after_result {
+                            continue; // parallel copy, not a retry
+                        }
+                        !in_time
+                    }
+                    None => true,
+                };
+                if fresh {
+                    if let Some(old) = runs.remove(&key) {
+                        finished.push(old.members);
+                    }
+                    runs.insert(key, Run { members: vec![ci] });
+                } else if let Some(r) = runs.get_mut(&key) {
+                    r.members.push(ci);
+                }
+            }
+            Some(false) => {
+                // The same command succeeded: whatever was wrong was fixed.
+                let done: Vec<(String, String)> =
+                    runs.keys().filter(|k| k.0 == target).cloned().collect();
+                for k in done {
+                    if let Some(r) = runs.remove(&k) {
+                        finished.push(r.members);
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+    finished.extend(runs.into_values().map(|r| r.members));
+    finished.sort();
+    for g in finished.into_iter().filter(|g| g.len() >= cfg.storm_min) {
+        let members: Vec<&Call> = g.iter().map(|&i| &s.calls[i]).collect();
+        let (first, last) = (members[0].pos, members[members.len() - 1].pos);
+        // Successes of other commands in between are what makes this form
+        // different; without any, the consecutive form already reports it.
+        let others_succeeded = s
+            .calls
+            .iter()
+            .any(|o| o.pos > first && o.pos < last && o.failed == Some(false));
+        if !others_succeeded {
+            continue;
+        }
+        let gaps: Vec<i64> = members
+            .windows(2)
+            .filter_map(|w| w[0].ts_ms.zip(w[1].ts_ms).map(|(a, b)| b - a))
+            .collect();
+        let mut counter = vec![];
+        let mut conf = Level::High;
+        if !gaps.is_empty() && gaps.iter().all(|&g| g >= cfg.poll_gap_ms) {
+            counter.push(
+                "attempts are a minute or more apart: may be waiting for something external (a server or job) to come up"
+                    .into(),
+            );
+            conf = Level::Low;
+        }
+        let user_between = markers_between(s, first, last, Marker::UserRequest);
+        if user_between > 0 {
+            counter.push(format!(
+                "{user_between} user message(s) in between: the user may have asked for another try"
+            ));
+            conf = conf.min(Level::Medium);
+        }
+        out.push(make(
+            "R06",
+            "tool_failure_storm",
+            sid,
+            &members,
+            &members[1..],
+            vec![
+                format!(
+                    "the same command failed {} times with the same error in one context epoch",
+                    members.len()
+                ),
+                "each attempt was sent after the previous failure came back".into(),
+                "no edit or possible write between the attempts; other commands succeeded in between"
+                    .into(),
+            ],
+            counter,
+            if members.len() >= 5 {
+                Level::Medium
+            } else {
+                Level::Low
+            },
+            conf,
+            "a known failure re-sent without any change that could fix it".into(),
+            "stop_and_check_environment",
+            vec![
+                "Writes are inferred from tool names and command text; a command that changed the environment in a way not visible here can make a retry reasonable."
+                    .into(),
+            ],
+        ));
+    }
+}
+
 /// Runs every rule on one session.
 pub fn diagnose_session(
     session_id: &str,
@@ -968,6 +1110,7 @@ pub fn diagnose_session(
     oscillations(&s, session_id, cfg, &mut out);
     context_bloat(&s, session_id, usages, cfg, &mut out);
     failure_storms(&s, session_id, cfg, &mut out);
+    repeated_known_failures(&s, session_id, cfg, &mut out);
     if cfg.use_graph_evidence {
         corroborate_with_graph(events, &mut out);
     }

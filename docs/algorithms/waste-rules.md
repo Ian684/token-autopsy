@@ -7,7 +7,7 @@ Adapters store **salted fingerprints only**: `sha256(per-database random salt �
 
 | Fingerprint | Material (normalized before hashing) |
 |---|---|
-| `target_fp` | read: path + offset + limit · exec: whitespace-collapsed command + cwd fingerprint · search/other: tool name + key-sorted input + cwd |
+| `target_fp` | read: path + offset + limit · exec: whitespace-collapsed command + folder fingerprint (the call's own `workdir` when given, else the session cwd) · search/other: tool name + key-sorted input + cwd |
 | `path_fp` | path: separators unified; Windows drive paths lower-cased |
 | `edit_fp` / `reverse_edit_fp` | path + (old, new) pairs, and the same pairs reversed: an undo matches the original's reverse |
 | `content_fp` | path + full written content (Write) |
@@ -28,6 +28,7 @@ Adapters store **salted fingerprints only**: `sha256(per-database random salt �
 | R04 oscillation | an edit whose `edit_fp` equals an earlier edit's `reverse_edit_fp`, or a write returning a path to an earlier `content_fp` after another change | — | high for ≥2 undos, medium for 1, low when a user message is between change and undo |
 | R05 context growth | ≥5 main-thread requests in one epoch (same model, no compaction), peak input ≥150k tokens and ≥2× the first | epoch | **always low**: candidate only, because the prompt cannot be split into parts |
 | R06 failure storm | ≥3 consecutive failures of one tool with the same `error_sig`, each sent after the previous failure came back (a parallel batch is not a retry), with no edit/write between | — | high if it never recovered; medium if a later success; low if it later succeeded after increasing gaps (backoff) |
+| R06 (non-consecutive form) | the same command, in the same folder, fails ≥3 times with the same `error_sig` in one context epoch, within 30 min, each attempt sent after the previous failure came back, while other commands succeed in between | no edit or may-write shell command between; a compaction or a success of the same command ends the run | high; medium with a user message between; low when every gap is ≥60 s (may be waiting for a server or job) |
 
 The first call of a repeat group is assumed necessary. Impact is `result bytes / 4` of the *redundant* calls, labelled as an estimate of context added, never a saving. The summary unions redundant events across findings, so overlapping findings (e.g. R03 and R06) are not added twice.
 
