@@ -2699,7 +2699,7 @@ fn review_cmd(store: &Store, spec: &str, agent: Option<Agent>, json: bool) -> R<
     if let Some(bad) = missed.iter().find(|r| {
         !matches!(
             r.as_str(),
-            "R01" | "R02" | "R03" | "R04" | "R05" | "R06" | "R07" | "R08"
+            "R01" | "R02" | "R03" | "R04" | "R05" | "R06" | "R07" | "R08" | "R09"
         )
     }) {
         return Err(format!("unknown rule {bad:?}").into());

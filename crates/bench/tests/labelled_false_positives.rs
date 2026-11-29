@@ -354,3 +354,63 @@ fn r06_a_known_failure_resent_between_other_successes() {
     }
     assert_eq!(r06(&l.findings()), None, "two rounds of a parallel pair");
 }
+
+/// R09 (2026-11-29 sample): an output the harness cut short only counts when
+/// a large part was still shown and the original was much larger.
+#[test]
+fn r09_oversized_output_needs_a_large_shown_part() {
+    use token_autopsy_analysis::diagnose::Level;
+    let big = "x".repeat(40_000); // ~10k tokens shown
+    let small = "x".repeat(3_000);
+    let r09 = |cmd: &str, out: String| {
+        let mut l = Log::default();
+        l.bash(0, cmd, &out, false);
+        l.findings()
+            .into_iter()
+            .find(|f| f.rule_id == "R09")
+            .map(|f| f.confidence_level)
+    };
+    // A search that returned far more than could be shown.
+    assert_eq!(
+        r09(
+            "rg -n x .",
+            format!("Warning: truncated output (original token count: 380000)\n{big}")
+        ),
+        Some(Level::Medium)
+    );
+    // Cut to a small limit the agent set itself: the agent limited output.
+    assert_eq!(
+        r09(
+            "rg -n x .",
+            format!("Warning: truncated output (original token count: 3800)\n{small}")
+        ),
+        None
+    );
+    // Barely over the limit: not "much more than needed".
+    assert_eq!(
+        r09(
+            "rg -n x .",
+            format!("Warning: truncated output (original token count: 12000)\n{big}")
+        ),
+        None
+    );
+    // Claude Code keeps only a 2 KB preview in context.
+    assert_eq!(
+        r09(
+            "cat big.log",
+            format!(
+                "<persisted-output>\nOutput too large (900.0KB). Full output saved to: f\n{}",
+                "x".repeat(2_000)
+            )
+        ),
+        None
+    );
+    // Whole files the agent chose to read: low, shown only on request.
+    assert_eq!(
+        r09(
+            "cat a.sol; cat b.sol",
+            format!("Warning: truncated output (original token count: 60000)\n{big}")
+        ),
+        Some(Level::Low)
+    );
+}

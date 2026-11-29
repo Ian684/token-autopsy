@@ -160,6 +160,13 @@ const TEMPLATES: &[Template] = &[
         hypothesis: "slower context growth per request",
     },
     Template {
+        rule: "R09",
+        strategy: "limit_tool_output",
+        title: "Limit large tool output",
+        line: "- Keep tool output small: search for the lines you need, and page long files or logs instead of printing them whole.",
+        hypothesis: "fewer outputs cut short by the harness, slower context growth",
+    },
+    Template {
         rule: "R06",
         strategy: "check_before_retry",
         title: "Check prerequisites before retrying a failing tool",

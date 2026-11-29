@@ -233,6 +233,9 @@ pub fn call_payload(
                     m.insert("mentions".into(), Value::Array(names));
                 }
             }
+            if plain_file_reads(&cmd) {
+                m.insert("plain_read".into(), Value::Bool(true));
+            }
             if exit1_means_no_match(&cmd) {
                 m.insert("exit1_ok".into(), Value::Bool(true));
             }
@@ -323,6 +326,10 @@ pub fn result_payload(
         )),
     );
     m.insert("result_bytes".into(), Value::from(text.len()));
+    if let Some(original) = truncated_original_tokens(text) {
+        m.insert("truncated".into(), Value::Bool(true));
+        m.insert("original_tokens".into(), Value::from(original));
+    }
     if failed && let Some((sig, class)) = error_signature(text) {
         m.insert("error_sig".into(), Value::String(fp(salt, "err", &[&sig])));
         m.insert("error_class".into(), Value::String(class.into()));
@@ -415,6 +422,32 @@ pub fn may_write(cmd: &str) -> bool {
     .is_match(cmd)
 }
 
+/// When the agent's harness cut a tool output short, its original size in
+/// tokens: Codex writes "truncated output (original token count: N)";
+/// Claude Code writes "Output too large (N KB)" and saves it to a file
+/// (bytes / 4 as an estimate).
+pub fn truncated_original_tokens(text: &str) -> Option<u64> {
+    static CODEX: OnceLock<Regex> = OnceLock::new();
+    static CLAUDE: OnceLock<Regex> = OnceLock::new();
+    let head: String = text.chars().take(600).collect();
+    if let Some(c) = re(
+        &CODEX,
+        r"(?i)truncated output \(original token count: (\d+)\)",
+    )
+    .captures(&head)
+    {
+        return c[1].parse().ok();
+    }
+    let c = re(&CLAUDE, r"(?i)Output too large \(([\d.]+)\s*(KB|MB)\)").captures(&head)?;
+    let n: f64 = c[1].parse().ok()?;
+    let bytes = if c[2].eq_ignore_ascii_case("MB") {
+        n * 1_048_576.0
+    } else {
+        n * 1024.0
+    };
+    Some((bytes / 4.0).round() as u64)
+}
+
 /// Lower-cased file names (`name.ext`) mentioned in a command, at most 64.
 pub fn file_names(cmd: &str) -> Vec<String> {
     static N: OnceLock<Regex> = OnceLock::new();
@@ -426,6 +459,43 @@ pub fn file_names(cmd: &str) -> Vec<String> {
     out.dedup();
     out.truncate(64);
     out
+}
+
+/// Whether a command only prints whole files (`Get-Content`, `cat`,
+/// `type`), each statement a plain read with no pipe. For a script tool
+/// (Codex `exec`), the shell commands inside `cmd:"…"` / `command:"…"` are
+/// checked. A large output of such a read is usually a file the agent chose
+/// to read in full, not an accidental dump.
+pub fn plain_file_reads(cmd: &str) -> bool {
+    static INNER: OnceLock<Regex> = OnceLock::new();
+    static READ: OnceLock<Regex> = OnceLock::new();
+    let inner = re(&INNER, r#"(?:\bcmd|\bcommand)"?\s*:\s*"((?:[^"\\]|\\.)*)""#);
+    let read = re(&READ, r"(?i)^(get-content|gc|cat|type)\s");
+    let parts: Vec<String> = {
+        let found: Vec<String> = inner
+            .captures_iter(cmd)
+            .map(|c| c[1].replace("\\n", "\n"))
+            .collect();
+        if found.is_empty() {
+            vec![cmd.to_owned()]
+        } else {
+            found
+        }
+    };
+    let mut any = false;
+    for p in &parts {
+        for st in p
+            .split([';', '\n'])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if !read.is_match(st) || st.contains('|') {
+                return false;
+            }
+            any = true;
+        }
+    }
+    any
 }
 
 /// Searches whose exit code 1 means "no match", not failure (`rg`, `grep`,
@@ -704,6 +774,55 @@ mod tests {
         let a = result_payload("s", "", None, 1, &image_digest(&img("AAA")));
         let b = result_payload("s", "", None, 1, &image_digest(&img("BBB")));
         assert_ne!(a["result_fp"], b["result_fp"]);
+    }
+
+    #[test]
+    fn plain_reads() {
+        assert!(plain_file_reads(
+            "Get-Content -Raw a.sol; Get-Content -Raw b.sol"
+        ));
+        assert!(plain_file_reads("cat README.md"));
+        assert!(plain_file_reads(
+            r#"const r = await tools.exec_command({cmd:"Get-Content -LiteralPath 'a.md'; Get-Content b.json",max_output_tokens:4000})"#
+        ));
+        assert!(!plain_file_reads("rg -n x src"));
+        assert!(!plain_file_reads("Get-Content a.json | ConvertFrom-Json"));
+        assert!(!plain_file_reads("curl.exe -L https://example.com"));
+        assert!(!plain_file_reads(
+            r#"await Promise.all([tools.exec_command({cmd:"Get-Content a.md"}), tools.exec_command({cmd:"rg -n x ."})])"#
+        ));
+    }
+
+    #[test]
+    fn truncation_markers() {
+        assert_eq!(
+            truncated_original_tokens(
+                "Warning: truncated output (original token count: 51234)\nTotal output lines: 900"
+            ),
+            Some(51234)
+        );
+        assert_eq!(
+            truncated_original_tokens(
+                "<persisted-output>\nOutput too large (88.0KB). Full output saved to: x"
+            ),
+            Some(22528)
+        );
+        assert_eq!(truncated_original_tokens("all fine"), None);
+        // Only a marker at the start counts, not the words in file content.
+        let late = format!(
+            "{}truncated output (original token count: 5)",
+            "x".repeat(700)
+        );
+        assert_eq!(truncated_original_tokens(&late), None);
+        let p = result_payload(
+            "s",
+            "Warning: truncated output (original token count: 9000)",
+            None,
+            0,
+            "",
+        );
+        assert_eq!(p["truncated"], true);
+        assert_eq!(p["original_tokens"], 9000);
     }
 
     #[test]

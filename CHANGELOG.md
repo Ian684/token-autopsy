@@ -19,6 +19,9 @@ Release binaries are on the GitHub Releases page; every archive is listed in SHA
 - crates.io: all nine crates published at 0.1.0 (`cargo install token-autopsy`).
 - Recall pass sampler: only sessions with at least 5 tool calls, and only shown (medium/high) findings count as flagged. First recall pass: 0 of 10 sessions had missed waste, after correcting one wrong review.
 - Command fingerprints include a per-call working folder (Codex `workdir`), so the same command in different folders is no longer one repeated call.
+- **R09 oversized tool output** (ADR-0028): an output the agent's harness cut short, where at least about 4k tokens still entered the context and the original was at least twice that; plain whole-file reads are low confidence. First labels: precision 0.71 at medium confidence (n=17).
+- Recall pass completed: all 16 eligible sessions reviewed, 0 with missed waste [0.00, 0.19].
+- `scripts/publish-crates.ps1` refuses to publish a web build older than the last web source change. The 0.1.0 crate embeds a pre-rename build, so the Web Studio help text says `agentdoctor …`.
 - R06 non-consecutive form: the same failure re-sent within one context epoch, with other commands succeeding in between (synthetic tests; no real-data finding yet).
 - CI actions moved to Node 24 versions.
 - Related work: CodeBurn and agentburn run on synthetic data, ToolBurn read, AgentPProf full text read.

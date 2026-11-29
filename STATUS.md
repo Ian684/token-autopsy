@@ -22,7 +22,10 @@ Open, needing the user (step by step in docs/guides/USER_TODO.zh-TW.md):
 - Checks: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace` (exit 0). Web checks were not run locally (pnpm missing); CI runs them.
 - Recall pass: the sampler now skips sessions with fewer than 5 tool calls, which can never show repeat waste; the first draw contained only those. It also counts only shown findings as flagged. 10 sessions reviewed (AI-assisted, approved). One was first marked as a missed R06, but the "repeated" git commands had run in three different folders (Codex `workdir`). That review was corrected to none: miss rate 0/10 [0.00, 0.28].
 - Fingerprint fix: the command fingerprint now includes the per-call `workdir`. The R06 non-consecutive form was added (synthetic tests); it finds nothing on the real data yet.
-- Next: a held-out label sample from sessions after 2026-11-29, and a larger recall sample (10 sessions only bounds the miss rate at about 0.28).
+- R09 oversized tool output added (ADR-0028). A first version that flagged every truncation was wrong: it caught agents limiting their own output. As shipped, 35 findings remain; 20 sampled gave precision 0.65 overall and 0.71 at medium (AI-assisted).
+- Recall pass completed: every eligible session reviewed (16), 0 with missed waste [0.00, 0.19].
+- crates.io 0.1.0: `cargo install` works and the Web Studio opens, but it embeds a pre-rename web build (help text says `agentdoctor …`). The publish script now refuses a stale web build. A 0.1.1 needs the maintainer's approval.
+- Next: label new findings from later sessions as they appear (R01–R06 now flag very little), and the live A/B (maintainer).
 
 ## Update 2026-11-29 (twenty-third round): reference E8, task suite, live runner, crates.io dry run
 - E8 on GitHub's 4-vCPU/15 GiB runner (reference class): 100k events in 3.3 s, worst warm p95 64 ms, 61 MiB RSS at 1M; all §9 targets met.

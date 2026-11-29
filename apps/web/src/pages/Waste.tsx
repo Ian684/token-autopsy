@@ -3,7 +3,7 @@ import type { ExplainResponse, Finding } from "../api";
 import { LevelPill, Status, filtersOf, navigate, useApp, useAsync, useLoc } from "../app";
 import { fmtInt, fmtTime } from "../format";
 
-const RULES = ["R01", "R02", "R03", "R04", "R05", "R06"];
+const RULES = ["R01", "R02", "R03", "R04", "R05", "R06", "R09"];
 
 export function Waste() {
   const { api, t, locale } = useApp();

@@ -144,6 +144,10 @@ struct Call {
     exit1_ok: bool,
     /// Position of the result event, to tell a retry from a parallel call.
     result_pos: Option<usize>,
+    /// The harness cut the output short; its original size in tokens.
+    truncated_tokens: Option<u64>,
+    /// The command only printed whole files.
+    plain_read: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -195,6 +199,7 @@ fn build_session(events: &[DiagEvent]) -> Session {
                         })
                         .unwrap_or_default(),
                     name_fp: sv(p, "name_fp"),
+                    plain_read: p.get("plain_read").and_then(Value::as_bool) == Some(true),
                     ..Default::default()
                 };
                 if let Some(id) = &e.tool_call_id {
@@ -208,6 +213,9 @@ fn build_session(events: &[DiagEvent]) -> Session {
                     let p = &e.payload;
                     c.result_event = Some(e.event_id.clone());
                     c.result_pos = Some(pos);
+                    if p.get("truncated").and_then(Value::as_bool) == Some(true) {
+                        c.truncated_tokens = p.get("original_tokens").and_then(Value::as_u64);
+                    }
                     c.result_fp = sv(p, "result_fp");
                     c.failed = p.get("is_error").and_then(Value::as_bool);
                     if c.exit1_ok && p.get("exit_code").and_then(Value::as_i64) == Some(1) {
@@ -1096,6 +1104,60 @@ fn repeated_known_failures(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<F
     }
 }
 
+/// R09 thresholds: the shown part fills at least this many tokens of context
+/// (about 16 KB of text), and the original was at least twice as large.
+const OVERSIZED_MIN_SHOWN_TOKENS: u64 = 4_000;
+
+/// R09: a tool output so large that the agent's own harness cut it short
+/// (Codex: "truncated output", Claude Code: "Output too large"). The part
+/// that was shown still entered the context, and the agent did not get what
+/// it asked for in one piece. Reported per call.
+fn oversized_outputs(s: &Session, sid: &str, out: &mut Vec<Finding>) {
+    for c in &s.calls {
+        let Some(original) = c.truncated_tokens else {
+            continue;
+        };
+        let shown = c.bytes.map(|b| b.div_ceil(4));
+        // A cut to a small limit the agent set itself (Codex
+        // `max_output_tokens`), or to a short preview (Claude Code saves the
+        // rest to a file), costs little: that is the agent limiting output.
+        // Waste is a large shown part of a much larger output.
+        let Some(shown_t) = shown else { continue };
+        if shown_t < OVERSIZED_MIN_SHOWN_TOKENS || original < 2 * shown_t {
+            continue;
+        }
+        out.push(make(
+            "R09",
+            "oversized_tool_output",
+            sid,
+            &[c],
+            &[c],
+            vec![
+                format!(
+                    "the {} output was cut short by the agent's harness: about {original} tokens originally",
+                    c.name
+                ),
+                format!(
+                    "about {shown_t} tokens of it were still added to the context (bytes / 4)"
+                ),
+            ],
+            if c.plain_read {
+                vec!["the command only printed whole files: the agent may have chosen to read them in full".into()]
+            } else {
+                vec![]
+            },
+            if original >= 50_000 { Level::Medium } else { Level::Low },
+            if c.plain_read { Level::Low } else { Level::Medium },
+            "the harness's own truncation marker: the output exceeded the size it will show".into(),
+            "limit_tool_output",
+            vec![
+                "Whether the shown part was useful is not visible; a broad first look can be deliberate."
+                    .into(),
+            ],
+        ));
+    }
+}
+
 /// Runs every rule on one session.
 pub fn diagnose_session(
     session_id: &str,
@@ -1111,6 +1173,7 @@ pub fn diagnose_session(
     context_bloat(&s, session_id, usages, cfg, &mut out);
     failure_storms(&s, session_id, cfg, &mut out);
     repeated_known_failures(&s, session_id, cfg, &mut out);
+    oversized_outputs(&s, session_id, &mut out);
     if cfg.use_graph_evidence {
         corroborate_with_graph(events, &mut out);
     }

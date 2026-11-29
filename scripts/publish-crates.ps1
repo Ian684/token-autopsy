@@ -23,7 +23,16 @@ if (Get-Command pnpm -ErrorAction SilentlyContinue) {
     if ($LASTEXITCODE -ne 0) { throw 'pnpm build failed' }
     Pop-Location
 } elseif (Test-Path apps/web/dist/index.html) {
-    Write-Warning 'pnpm not found: using the existing apps/web/dist build'
+    # 0.1.0 shipped a build older than the last web change (pre-rename
+    # help text). Refuse a stale build for a real upload.
+    $built = (Get-Item apps/web/dist/index.html).LastWriteTimeUtc
+    $changed = [datetime]::Parse((git log -1 --format=%cI -- apps/web/src apps/web/index.html)).ToUniversalTime()
+    if ($changed -gt $built) {
+        $msg = "apps/web/dist ($built UTC) is older than the last web source change ($changed UTC); rebuild it (pnpm build)"
+        if ($Publish) { throw $msg } else { Write-Warning $msg }
+    } else {
+        Write-Warning 'pnpm not found: using the existing apps/web/dist build (newer than the last web change)'
+    }
 } elseif ($Publish) {
     throw 'pnpm not found and no apps/web/dist: the published crate would have no Web Studio'
 } else {

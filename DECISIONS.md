@@ -36,6 +36,17 @@ Goals: I med · D high · T high · S high (numbers people can trust).
 **Unterminated final line:** consumed only when it parses as a complete JSON value at EOF (an object cannot be a strict prefix of another valid object). Otherwise it waits for the next import.
 Goals: I low · D high · T med · S med.
 
+## ADR-0028 · 2026-11-29 · Accepted
+**R09 oversized tool output, beyond AGENTS.md's R01–R08.** The recall pass found large tool outputs that no rule covered, apart from R05 at low confidence. R09 fires when the agent's own harness cut an output short and a large part still entered the context:
+- the harness marker is present: Codex "truncated output (original token count: N)", or Claude Code "Output too large (N KB)";
+- at least about 4,000 tokens were shown;
+- the original was at least twice the shown part.
+
+A first version that fired on any truncation was wrong on almost every sampled case. In those cases the agent had cut the output to a small limit it chose itself, which is good practice. A plain whole-file read lowers the finding to low confidence, because the agent chose to read the file in full.
+
+R09 maps to the existing `limit_tool_output` recommendation. Its first labelled sample (20 findings, AI-assisted) gave precision 0.65 overall and 0.71 at medium confidence. The sample was drawn after the size thresholds were fixed and before the read-only downgrade.
+Goals: I med · D med · T high (a 10k-token dump per occurrence) · S med.
+
 ## ADR-0027 · 2026-11-29 · Accepted (user decision)
 **Releases publish directly from a version tag.** The maintainer authorized Claude to publish releases. Pushing `vX.Y.Z`, which must equal the workspace version, builds and smoke-tests Linux x86_64, macOS arm64 and Windows x86_64. Only when all three pass does the workflow publish the release, with checksums and the CHANGELOG notes. There are no drafts, no code signing, and no crates.io or npm publishing.
 
