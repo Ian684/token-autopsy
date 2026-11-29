@@ -11,8 +11,10 @@ Adapters store **salted fingerprints only**: `sha256(per-database random salt �
 | `path_fp` | path: separators unified; Windows drive paths lower-cased |
 | `edit_fp` / `reverse_edit_fp` | path + (old, new) pairs, and the same pairs reversed: an undo matches the original's reverse |
 | `content_fp` | path + full written content (Write) |
-| `result_fp` | output with volatile parts removed (wall time, durations, timestamps, timing/session fields in JSON) + exit code + image count |
-| `error_sig` | the error line (last exception line for Python tracebacks, else the first error-like line): directories dropped but file names kept, numbers and hex replaced, error codes such as `E0425` kept |
+| `result_fp` | output with volatile parts removed (wall time, durations, timestamps, timing/session fields in JSON) + exit code + image count + a digest of the image data (so a regenerated image is a different result) |
+| `error_sig` | the error line (last exception line for Python tracebacks, else the first error-like line, skipping wrapper banners such as `Script error:` or `Exit code 1`): directories dropped but file names kept, numbers and hex replaced except `line N`, error codes such as `E0425` kept |
+| `may_write`, `mentions` | exec only: whether the command may change files (scripts, redirection, file cmdlets, `sed -i`, package installs, …; deliberately broad) and salted fingerprints of the file names it mentions. Edits made through shell commands are otherwise invisible |
+| `exit1_ok` | exec only: the command is a search (`rg`, `grep`, `findstr`) whose exit code 1 means "no match", so it is not counted as a failure |
 
 `error_class` (rust, python, assertion, test_failure, syntax, not_found, permission, timeout, other) is a coarse regex label and is stored in clear text. All regexes use the `regex` crate, which is linear-time, so there is no ReDoS risk.
 
@@ -20,16 +22,16 @@ Adapters store **salted fingerprints only**: `sha256(per-database random salt �
 
 | Rule | Fires when | State checks (each can be switched off for E5) | Confidence |
 |---|---|---|---|
-| R01 repeated read | ≥3 reads with the same `target_fp`, within 30 min and 100 events | same context epoch (no compaction between), no write to that path, identical `result_fp` | high when all results are fingerprinted; medium when results are missing; capped at medium when a user message is in between |
-| R02 repeated command/search | ≥3 successful exec/search calls with the same `target_fp` | same epoch, **no write to any file**, identical `result_fp` | as R01. Spaced runs (≥60 s gaps) with nothing between are treated as possible polling → low |
-| R03 failure loop | ≥3 failures of the same command with the same `error_sig`, each pair separated by ≥1 edit/write, no success in between | `error_sig` must exist, otherwise the rule abstains | high; medium when a user message is in between |
+| R01 repeated read | ≥3 reads with the same `target_fp`, within 30 min and 100 events | same context epoch (no compaction between), no write to that path (an edit tool, or a may-write shell command that names the file; any may-write shell command when the result is not fingerprinted), identical `result_fp` | high when all results are fingerprinted; medium when results are missing; capped at medium when a user message is in between |
+| R02 repeated command/search | ≥3 successful exec/search calls with the same `target_fp` | same epoch, **no write to any file** (edit tools or may-write shell commands), identical `result_fp` | as R01. Spaced runs (≥60 s gaps) with nothing between are treated as possible polling → low |
+| R03 failure loop | ≥3 failures of the same command with the same `error_sig`, each pair separated by ≥1 edit/write and at most 30 min apart, in one context epoch, no success in between | `error_sig` must exist, otherwise the rule abstains | high; medium when a user message is in between |
 | R04 oscillation | an edit whose `edit_fp` equals an earlier edit's `reverse_edit_fp`, or a write returning a path to an earlier `content_fp` after another change | — | high for ≥2 undos, medium for 1, low when a user message is between change and undo |
 | R05 context growth | ≥5 main-thread requests in one epoch (same model, no compaction), peak input ≥150k tokens and ≥2× the first | epoch | **always low**: candidate only, because the prompt cannot be split into parts |
-| R06 failure storm | ≥3 consecutive failures of one tool (same error class), with no edit/write between | — | high if it never recovered; medium if a later success; low if it later succeeded after increasing gaps (backoff) |
+| R06 failure storm | ≥3 consecutive failures of one tool with the same `error_sig`, each sent after the previous failure came back (a parallel batch is not a retry), with no edit/write between | — | high if it never recovered; medium if a later success; low if it later succeeded after increasing gaps (backoff) |
 
 The first call of a repeat group is assumed necessary. Impact is `result bytes / 4` of the *redundant* calls, labelled as an estimate of context added, never a saving. The summary unions redundant events across findings, so overlapping findings (e.g. R03 and R06) are not added twice.
 
 The CLI hides low-confidence findings by default (`--min-confidence low` shows them) and says how many it hid. Findings can be labelled locally (`--mark ID=accept|reject|ignore`). Labels never leave the database.
 
 ## Evaluation
-Synthetic E2/E5: [benchmarks/results/E2-E5-synthetic.md](../../benchmarks/results/E2-E5-synthetic.md). Real-data precision is measured by hand labelling under [docs/research/labeling-rubric.md](../research/labeling-rubric.md); no labelled results exist yet.
+Synthetic E2/E5: [benchmarks/results/E2-E5-synthetic.md](../../benchmarks/results/E2-E5-synthetic.md). Real-data precision is measured by labelling under [docs/research/labeling-rubric.md](../research/labeling-rubric.md). The first labelled sample (30 findings, rule version 0.1, 5/30 accepted) and the 0.2 fixes it led to are in [docs/research/LABELS-2026-11-29.md](../research/LABELS-2026-11-29.md).

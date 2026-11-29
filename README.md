@@ -13,7 +13,7 @@ A local-first profiler for **Claude Code** and **Codex CLI** sessions:
 No API key, no account, no telemetry. Your logs are read; nothing leaves your machine.
 
 [![ci](https://github.com/Ian684/token-autopsy/actions/workflows/ci.yml/badge.svg)](https://github.com/Ian684/token-autopsy/actions/workflows/ci.yml)
-**Status: v0.1.0, pre-1.0.** Binaries for Linux x86_64, macOS arm64 and Windows x86_64 are on the [Releases](https://github.com/Ian684/token-autopsy/releases) page, with SHA256SUMS; they are not code-signed. It also builds from source, and CI is green on all three OSes.
+**Status: v0.1.0, pre-1.0.** Binaries for Linux x86_64, macOS arm64 and Windows x86_64 are on the [Releases](https://github.com/Ian684/token-autopsy/releases) page, with SHA256SUMS; they are not code-signed. With a Rust toolchain, `cargo install token-autopsy` builds it from crates.io. It also builds from source, and CI is green on all three OSes.
 
 ![Demo: profiler, waste findings, behavior graph, arena and share card (synthetic data)](docs/images/demo.gif)
 

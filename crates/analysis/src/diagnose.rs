@@ -19,7 +19,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use token_autopsy_air::{Usage, parse_rfc3339_ms};
 
-pub const RULE_VERSION: &str = "0.1";
+pub const RULE_VERSION: &str = "0.2";
 
 /// Thresholds are configurable starting points, not validated constants (§6.3).
 #[derive(Debug, Clone, Serialize)]
@@ -133,6 +133,17 @@ struct Call {
     error_sig: Option<String>,
     error_class: Option<String>,
     bytes: Option<u64>,
+    /// A shell command that may change files (scripts, redirection, file
+    /// cmdlets): invisible as an edit, so it counts as a possible write.
+    may_write: bool,
+    /// Salted file-name fingerprints a writing shell command mentions.
+    mentions: Vec<String>,
+    /// Salted fingerprint of the read file's name.
+    name_fp: Option<String>,
+    /// Exit code 1 of this command means "no match" (rg, grep, findstr).
+    exit1_ok: bool,
+    /// Position of the result event, to tell a retry from a parallel call.
+    result_pos: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -172,6 +183,18 @@ fn build_session(events: &[DiagEvent]) -> Session {
                     edit_fp: sv(p, "edit_fp"),
                     rev_fp: sv(p, "reverse_edit_fp"),
                     content_fp: sv(p, "content_fp"),
+                    may_write: p.get("may_write").and_then(Value::as_bool) == Some(true),
+                    exit1_ok: p.get("exit1_ok").and_then(Value::as_bool) == Some(true),
+                    mentions: p
+                        .get("mentions")
+                        .and_then(Value::as_array)
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|v| v.as_str().map(str::to_owned))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    name_fp: sv(p, "name_fp"),
                     ..Default::default()
                 };
                 if let Some(id) = &e.tool_call_id {
@@ -184,8 +207,13 @@ fn build_session(events: &[DiagEvent]) -> Session {
                     let c = &mut calls[*i];
                     let p = &e.payload;
                     c.result_event = Some(e.event_id.clone());
+                    c.result_pos = Some(pos);
                     c.result_fp = sv(p, "result_fp");
                     c.failed = p.get("is_error").and_then(Value::as_bool);
+                    if c.exit1_ok && p.get("exit_code").and_then(Value::as_i64) == Some(1) {
+                        // A search that found nothing did not fail.
+                        c.failed = Some(false);
+                    }
                     c.error_sig = sv(p, "error_sig");
                     c.error_class = sv(p, "error_class");
                     c.bytes = p.get("result_bytes").and_then(Value::as_u64);
@@ -296,6 +324,10 @@ fn repeats(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
         // State tokens.
         let mut epoch = 0usize;
         let mut global_writes = 0usize;
+        // Writes through shell commands: the path is unknown, so they count
+        // for every file.
+        let mut shell_writes = 0usize;
+        let mut name_writes: HashMap<String, usize> = HashMap::new();
         let mut path_writes: HashMap<String, usize> = HashMap::new();
         let mut groups: HashMap<String, (String, Vec<usize>)> = HashMap::new();
         let mut done: Vec<Vec<usize>> = Vec::new();
@@ -316,16 +348,43 @@ fn repeats(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
                 }
                 continue;
             }
+            let shell_write = cfg.use_write_tracking && c.class == "exec" && c.may_write;
             if !classes.contains(&c.class.as_str()) || c.failed == Some(true) {
+                if shell_write {
+                    global_writes += 1;
+                    shell_writes += 1;
+                    for n in &c.mentions {
+                        *name_writes.entry(n.clone()).or_default() += 1;
+                    }
+                }
                 continue;
             }
-            let Some(target) = &c.target else { continue };
+            let Some(target) = &c.target else {
+                if shell_write {
+                    global_writes += 1;
+                    shell_writes += 1;
+                    for n in &c.mentions {
+                        *name_writes.entry(n.clone()).or_default() += 1;
+                    }
+                }
+                continue;
+            };
             let writes = if rule_id == "R01" {
-                c.path
-                    .as_ref()
-                    .and_then(|p| path_writes.get(p))
-                    .copied()
-                    .unwrap_or(0)
+                // A shell write counts for this file when it names the file,
+                // or for any file when the read's content is not known
+                // (identical known content means nothing changed it).
+                let unknown = !cfg.use_result_fp || c.result_fp.is_none();
+                (if unknown { shell_writes } else { 0 })
+                    + c.name_fp
+                        .as_ref()
+                        .and_then(|n| name_writes.get(n))
+                        .copied()
+                        .unwrap_or(0)
+                    + c.path
+                        .as_ref()
+                        .and_then(|p| path_writes.get(p))
+                        .copied()
+                        .unwrap_or(0)
             } else {
                 global_writes
             };
@@ -354,6 +413,15 @@ fn repeats(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
                 entry.0 = state;
             }
             entry.1.push(ci);
+            // Counted after grouping: the command's own write changes the
+            // state for the next run.
+            if shell_write {
+                global_writes += 1;
+                shell_writes += 1;
+                for n in &c.mentions {
+                    *name_writes.entry(n.clone()).or_default() += 1;
+                }
+            }
         }
         done.extend(
             groups
@@ -376,9 +444,9 @@ fn repeats(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
             }
             if cfg.use_write_tracking {
                 checks.push(if rule_id == "R01" {
-                    "no write to this file between them"
+                    "no write to this file between them (edit tools or shell commands that may write)"
                 } else {
-                    "no file write between them"
+                    "no file write between them (edit tools or shell commands that may write)"
                 });
             }
             if cfg.use_result_fp && !unknown_result {
@@ -461,6 +529,7 @@ fn failure_loops(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
         members: Vec<usize>,
         edits_between: Vec<usize>,
         last_pos: usize,
+        last_ms: Option<i64>,
     }
     let mut runs: HashMap<String, Run> = HashMap::new();
     let mut finished: Vec<Run> = Vec::new();
@@ -491,15 +560,28 @@ fn failure_loops(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
                         })
                         .count()
                 };
+                // Attempts hours or days apart, or across a compaction, belong
+                // to separate pieces of work, not one loop.
+                let close = |r: &Run| {
+                    let in_time = match (r.last_ms, c.ts_ms) {
+                        (Some(a), Some(b)) => b - a <= cfg.window_ms,
+                        _ => true,
+                    };
+                    in_time
+                        && (!cfg.use_epoch
+                            || markers_between(s, r.last_pos, c.pos, Marker::Compaction) == 0)
+                };
                 match runs.get_mut(&target) {
-                    Some(r) if r.sig == sig && edits_since(r.last_pos) > 0 => {
+                    Some(r) if r.sig == sig && close(r) && edits_since(r.last_pos) > 0 => {
                         r.edits_between.push(edits_since(r.last_pos));
                         r.members.push(ci);
                         r.last_pos = c.pos;
+                        r.last_ms = c.ts_ms;
                     }
-                    Some(r) if r.sig == sig => {
+                    Some(r) if r.sig == sig && close(r) => {
                         // Rerun without any change: a retry, not a fix attempt (R06 territory).
                         r.last_pos = c.pos;
+                        r.last_ms = c.ts_ms;
                     }
                     _ => {
                         if let Some(old) = runs.insert(
@@ -509,6 +591,7 @@ fn failure_loops(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
                                 members: vec![ci],
                                 edits_between: vec![],
                                 last_pos: c.pos,
+                                last_ms: c.ts_ms,
                             },
                         ) {
                             finished.push(old);
@@ -801,7 +884,7 @@ fn failure_storms(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) 
                 &members[1..],
                 vec![
                     format!(
-                        "{} consecutive failures of {}",
+                        "{} consecutive failures of {} with the same error, each sent after the previous one failed",
                         members.len(),
                         members[0].name
                     ),
@@ -839,10 +922,18 @@ fn failure_storms(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) 
         }
         match c.failed {
             Some(true) => {
+                // Calls sent together, before the previous failure came back,
+                // are a parallel batch, not a retry: the agent could not have
+                // reacted to the failure yet.
+                if let Some(&prev) = streak.last()
+                    && s.calls[prev].result_pos.is_none_or(|rp| c.pos < rp)
+                {
+                    continue;
+                }
                 let k = (
                     c.name.clone(),
                     if cfg.use_error_sig {
-                        c.error_class.clone()
+                        c.error_sig.clone().or_else(|| c.error_class.clone())
                     } else {
                         None
                     },

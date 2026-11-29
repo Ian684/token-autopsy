@@ -165,6 +165,7 @@ impl CodexAdapter {
                     &text,
                     None,
                     images,
+                    &fingerprint::image_digest(p.get("output").unwrap_or(&Value::Null)),
                 ));
                 s
             }

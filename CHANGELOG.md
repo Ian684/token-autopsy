@@ -15,6 +15,8 @@ Release binaries are on the GitHub Releases page; every archive is listed in SHA
 - crates.io readiness: each crate carries its embedded files (`scripts/sync-crate-assets.py`, checked by a test), and `scripts/publish-crates.ps1` packages and verifies all nine crates (dry run by default).
 
 ### Changed
+- **Waste rules 0.2**, from the first real-data label sample (30 findings, 5 accepted; see `docs/research/LABELS-2026-11-29.md`): image reads are fingerprinted by their data; shell commands that may write count as writes (for R01 only when they name the file or the content is unknown); R03 attempts must be within 30 min and one context epoch, and error signatures keep `line N`; `rg`/`grep` exit 1 (no match) is not a failure; R06 retries must follow the previous failure and share its error signature, and wrapper banners are skipped. On the same data, medium/high findings went from 51 to 4, keeping 4 of the 5 accepted ones. That is not held-out evidence.
+- crates.io: all nine crates published at 0.1.0 (`cargo install token-autopsy`).
 - CI actions moved to Node 24 versions.
 - Related work: CodeBurn and agentburn run on synthetic data, ToolBurn read, AgentPProf full text read.
 

@@ -21,6 +21,8 @@ token-autopsy scan --agent codex --allow
 
 ## 1. 標註浪費發現（約 30 分鐘）→ 真實精確率
 
+> **2026-11-29 已完成第一批。** 30 筆標註由 AI 判斷、你確認，不是你獨立判斷的人工標註。結果和依此做的修正見 [docs/research/LABELS-2026-11-29.md](../research/LABELS-2026-11-29.md)。下一步是幾週後**用新的 session 再抽一批**，作為沒參與調整的驗證資料。
+
 ```powershell
 token-autopsy diagnose --sample 30 --blind
 ```
@@ -107,6 +109,8 @@ token-autopsy benchmark live benchmarks/tasks/experiments/T03-csv-quotes-ab/mani
 跑失敗或中途放棄的 run 也要算進去：不要寫進 `runs.json`，它會自動記為 cancelled，仍然算在成功率的分母裡。
 
 ## 4. 發布到 crates.io（約 10 分鐘，選做）
+
+> **2026-11-29 已完成：** 9 個 crate 都已發布 0.1.0。以下保留作為之後發新版的參考。
 
 dry run 已經通過：9 個 crate 都能打包並各自建置，什麼都沒有上傳。
 

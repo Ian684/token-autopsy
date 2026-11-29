@@ -21,5 +21,5 @@ For Linux x86_64, macOS arm64, macOS x86_64 (cross-compiled, smoke-tested throug
 
 ## Not done here
 
-- No npm publishing. crates.io: `scripts/publish-crates.ps1` dry-runs all nine crates; `-Publish` uploads them after `cargo login` (the maintainer decides, as an upload cannot be undone).
+- No npm publishing. crates.io: `scripts/publish-crates.ps1` dry-runs all nine crates; `-Publish` uploads them after `cargo login` (the maintainer decides, as an upload cannot be undone). 0.1.0 was published on 2026-11-29. The account needs a verified email, and crates.io rate-limits new crates (about one per 10 min after the first five), so a first publish of all nine takes about 40 min; later versions are not limited this way.
 - No code signing or notarization. macOS may ask users to allow the unsigned binary.

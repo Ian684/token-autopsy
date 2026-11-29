@@ -189,6 +189,8 @@ pub fn call_payload(
     let path = s(input, &["file_path", "notebook_path", "path"]).map(norm_path);
     if let Some(p) = &path {
         m.insert("path_fp".into(), Value::String(fp(salt, "path", &[p])));
+        let base = p.rsplit('/').next().unwrap_or(p).to_lowercase();
+        m.insert("name_fp".into(), Value::String(fp(salt, "name", &[&base])));
     }
     let canonical = || match input {
         Value::String(t) => norm_ws(t),
@@ -218,6 +220,22 @@ pub fn call_payload(
             );
             // Coarse kind only (test/build/lint/…); the command text is not kept.
             m.insert("cmd_kind".into(), Value::String(cmd_kind(&cmd).into()));
+            // Booleans only; the command text is not kept.
+            if may_write(&cmd) {
+                m.insert("may_write".into(), Value::Bool(true));
+                // Salted fingerprints of the file names the command mentions,
+                // so a shell write counts only for files it names.
+                let names: Vec<Value> = file_names(&cmd)
+                    .iter()
+                    .map(|n| Value::String(fp(salt, "name", &[n])))
+                    .collect();
+                if !names.is_empty() {
+                    m.insert("mentions".into(), Value::Array(names));
+                }
+            }
+            if exit1_means_no_match(&cmd) {
+                m.insert("exit1_ok".into(), Value::Bool(true));
+            }
             fp(salt, "cmd", &[&cmd, cwd])
         }
         "edit" => {
@@ -281,6 +299,7 @@ pub fn result_payload(
     text: &str,
     reported_error: Option<bool>,
     images: usize,
+    image_digest: &str,
 ) -> Map<String, Value> {
     let exit = exit_code(text);
     let failed = reported_error == Some(true) || exit.is_some_and(|c| c != 0);
@@ -296,7 +315,7 @@ pub fn result_payload(
         Value::String(fp(
             salt,
             "result",
-            &[&normalize_output(text), &exit_s, &img],
+            &[&normalize_output(text), &exit_s, &img, image_digest],
         )),
     );
     m.insert("result_bytes".into(), Value::from(text.len()));
@@ -331,6 +350,89 @@ pub fn result_text(content: &Value) -> (String, usize) {
         }
         _ => (String::new(), 0),
     }
+}
+
+/// Unsalted digest of the image data in a result (string or list of
+/// blocks), or "" when there is none. Only ever fed into a salted
+/// fingerprint, never stored: without it every read of an image would get
+/// the same result fingerprint, so a regenerated image looked unchanged.
+pub fn image_digest(content: &Value) -> String {
+    let Value::Array(blocks) = content else {
+        return String::new();
+    };
+    let mut h = Sha256::new();
+    let mut any = false;
+    for b in blocks {
+        if matches!(
+            b.get("type").and_then(Value::as_str),
+            Some("image" | "input_image")
+        ) {
+            any = true;
+            let data = b
+                .pointer("/source/data")
+                .or_else(|| b.get("image_url"))
+                .or_else(|| b.get("data"));
+            match data {
+                Some(Value::String(d)) => h.update(d.as_bytes()),
+                Some(other) => h.update(other.to_string().as_bytes()),
+                None => h.update(b"<no data>"),
+            }
+            h.update([0]);
+        }
+    }
+    if !any {
+        return String::new();
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Whether a shell command may change files. Edits made through shell
+/// commands (scripts, redirection, file cmdlets) are invisible as edits, so
+/// a later "identical" read or command may see a different state.
+/// Deliberately broad: a false "may write" only hides a candidate.
+pub fn may_write(cmd: &str) -> bool {
+    static W: OnceLock<Regex> = OnceLock::new();
+    re(
+        &W,
+        r#"(?ix)
+        \bwrite_(text|bytes)\b | \bopen\([^)]*['"][wa]b?\+?['"] | \.write\(
+      | \b(set|add)-content\b | \bout-file\b | \b(new|remove|copy|move|rename)-item\b
+      | \bsed\s+-i | \btee\b | (^|[\s;&|])(mv|cp|rm|del|mkdir|touch|ln)\s
+      | \bapply_patch\b
+      | \bgit\s+(checkout|switch|apply|reset|restore|stash|merge|rebase|commit|pull|am|cherry-pick)\b
+      | \b(npm|pnpm|yarn|pip|uv|cargo|poetry)\s+(install|add|ci|build|run|sync)\b
+      | [^>2&=\-]>\s*[^&\s=]
+      | \bpython[\w.]*(\.exe)?['"]?\s+['"]?[^\s'"-][^\s'"]*\.py\b
+      | \b(node|deno|bun)(\.exe)?['"]?\s+['"]?[^\s'"-][^\s'"]*\.[cm]?[jt]s\b
+      | \b(bash|sh|zsh)\s+[^\s-]
+      | \bwsl(\.exe)?\b | \bsoffice\b | \|\s*python | @' | <<
+    "#,
+    )
+    .is_match(cmd)
+}
+
+/// Lower-cased file names (`name.ext`) mentioned in a command, at most 64.
+pub fn file_names(cmd: &str) -> Vec<String> {
+    static N: OnceLock<Regex> = OnceLock::new();
+    let mut out: Vec<String> = re(&N, r"[\w\-.]+\.[A-Za-z][\w]{0,7}\b")
+        .find_iter(cmd)
+        .map(|m| m.as_str().to_lowercase())
+        .collect();
+    out.sort();
+    out.dedup();
+    out.truncate(64);
+    out
+}
+
+/// Searches whose exit code 1 means "no match", not failure (`rg`, `grep`,
+/// `findstr`); an empty search result is often exactly what was checked for.
+pub fn exit1_means_no_match(cmd: &str) -> bool {
+    static S: OnceLock<Regex> = OnceLock::new();
+    re(
+        &S,
+        r#"(?i)^\s*(&\s*)?['"]?([^\s'"]*[/\\])?(rg|grep|egrep|fgrep|findstr)(\.exe)?['"]?\s"#,
+    )
+    .is_match(cmd)
 }
 
 fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
@@ -406,10 +508,17 @@ pub fn error_signature(text: &str) -> Option<(String, &'static str)> {
     let hex = re(&HEX, r"\b0x[0-9a-fA-F]+\b");
     let num = re(&NUM, r"\b\d+\b");
 
+    // Lines that every failure of a wrapper tool shares (Codex's `exec`
+    // script runner, exit-code banners) say nothing about which error it was.
+    static WRAPPER: OnceLock<Regex> = OnceLock::new();
+    let wrapper = re(
+        &WRAPPER,
+        r"(?i)^(script (failed|error|completed)\b|exit code\b|process exited\b|wall time\b|output:?$|chunk id\b|original token count\b)",
+    );
     let lines: Vec<&str> = text
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty())
+        .filter(|l| !l.is_empty() && !wrapper.is_match(l))
         .collect();
     if lines.is_empty() {
         return None;
@@ -425,6 +534,11 @@ pub fn error_signature(text: &str) -> Option<(String, &'static str)> {
     let class = classify(text);
     let s = path.replace_all(pick, "$1");
     let s = hex.replace_all(&s, "<hex>");
+    // Keep "line N": a syntax error that moves further down the file after
+    // each edit is progress, not the same error again.
+    static LINE_NO: OnceLock<Regex> = OnceLock::new();
+    let line_no = re(&LINE_NO, r"(?i)\bline (\d+)\b");
+    let s = line_no.replace_all(&s, "line L$1");
     let s = num.replace_all(&s, "#");
     let s: String = norm_ws(&s).chars().take(300).collect();
     Some((s, class))
@@ -539,6 +653,76 @@ mod tests {
     }
 
     #[test]
+    fn shell_commands_that_may_write() {
+        for w in [
+            "python - <<'EOF'\nPath('a.py').write_text('x')\nEOF",
+            "echo hi > out.txt",
+            "Set-Content -Path a.txt -Value x",
+            "sed -i 's/a/b/' f",
+            "python build_poster.py",
+            r"& 'C:\py\python.exe' tools\gen.py --all",
+            "wsl -d Ubuntu -- make",
+            "git checkout -- src",
+            "cargo build --release",
+            "rm -rf target",
+        ] {
+            assert!(may_write(w), "{w}");
+        }
+        for r in [
+            "node --check app.js",
+            "python -m py_compile main.py",
+            "git status --short",
+            "rg -n 'x' src 2>/dev/null",
+            "Get-Content a.txt | Select-Object -First 5",
+            "cargo test --workspace",
+            "ls -la",
+        ] {
+            assert!(!may_write(r), "{r}");
+        }
+    }
+
+    #[test]
+    fn searches_whose_exit_1_means_no_match() {
+        assert!(exit1_means_no_match("rg -n 'TODO' src"));
+        assert!(exit1_means_no_match("grep -r x ."));
+        assert!(exit1_means_no_match(r"& 'C:\tools\rg.exe' -n x"));
+        assert!(!exit1_means_no_match("cargo test"));
+        assert!(!exit1_means_no_match("git grep x"));
+    }
+
+    #[test]
+    fn image_results_are_fingerprinted_by_their_data() {
+        let img =
+            |d: &str| serde_json::json!([{"type":"image","source":{"type":"base64","data":d}}]);
+        assert_eq!(image_digest(&img("AAA")), image_digest(&img("AAA")));
+        assert_ne!(image_digest(&img("AAA")), image_digest(&img("BBB")));
+        assert_eq!(image_digest(&serde_json::json!("text only")), "");
+        let a = result_payload("s", "", None, 1, &image_digest(&img("AAA")));
+        let b = result_payload("s", "", None, 1, &image_digest(&img("BBB")));
+        assert_ne!(a["result_fp"], b["result_fp"]);
+    }
+
+    #[test]
+    fn syntax_errors_keep_their_line() {
+        let at = |n: u32| {
+            error_signature(&format!(
+                "  File \"t.py\", line {n}\nSyntaxError: unterminated string literal (detected at line {n})"
+            ))
+            .unwrap()
+            .0
+        };
+        assert_eq!(at(1472), at(1472));
+        assert_ne!(at(1472), at(1508));
+    }
+
+    #[test]
+    fn wrapper_banners_do_not_make_errors_equal() {
+        let a = error_signature("Script failed\nScript error:\nExit code: 1\nERR_PNPM_RECURSIVE_RUN_FIRST_FAIL build failed").unwrap();
+        let b = error_signature("Script failed\nScript error:\nExit code: 1\nGet-Content: Cannot find path package.json").unwrap();
+        assert_ne!(a.0, b.0);
+    }
+
+    #[test]
     fn edit_reverse_fingerprint_detects_undo() {
         let a = call_payload(
             "s",
@@ -575,10 +759,16 @@ mod tests {
 
     #[test]
     fn result_payload_marks_failures() {
-        let ok = result_payload("s", "{\"exit_code\":0}", None, 0);
+        let ok = result_payload("s", "{\"exit_code\":0}", None, 0, "");
         assert_eq!(ok["is_error"], false);
         assert!(ok.get("error_sig").is_none());
-        let bad = result_payload("s", "Exit code 1\nerror[E0425]: cannot find value", None, 0);
+        let bad = result_payload(
+            "s",
+            "Exit code 1\nerror[E0425]: cannot find value",
+            None,
+            0,
+            "",
+        );
         assert_eq!(bad["is_error"], true);
         assert_eq!(bad["error_class"], "rust");
         assert!(bad.get("error_sig").is_some());

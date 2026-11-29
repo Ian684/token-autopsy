@@ -252,6 +252,7 @@ impl ClaudeAdapter {
                             &text,
                             b.get("is_error").and_then(Value::as_bool),
                             images,
+                            &fingerprint::image_digest(b.get("content").unwrap_or(&Value::Null)),
                         ));
                         push_event(self, sid, ctx, state, out, s);
                     }

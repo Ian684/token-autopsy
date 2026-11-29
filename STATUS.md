@@ -13,6 +13,15 @@ Open, needing the user (step by step in docs/guides/USER_TODO.zh-TW.md):
 - manual live A/B runs on the task suite (`benchmarks/tasks`), for E6/P7-08/P8-05;
 - optional: `cargo login` and the crates.io upload (dry run passes); a formal trademark search.
 
+## Update 2026-11-29 (twenty-fourth round): crates.io published, first real labels, waste rules 0.2
+
+- crates.io: all nine crates are published at 0.1.0. crates.io's new-crate rate limit made the last four wait about 10 min each.
+- First real-data labels: 30 blind-sampled findings, 5 accept and 25 reject (precision 0.17). The labels are AI-assisted: the agent judged them and the maintainer approved; they are not independent human labels. Every high-confidence R01/R04 finding was correct and every medium one was wrong.
+- Waste rules 0.2 fix the six causes found (image fingerprints, shell writes, R03 window and line numbers, rg exit 1, R06 parallel and wrapper errors). New tests: `crates/bench/tests/labelled_false_positives.rs`, plus fingerprint unit tests.
+- Re-run on the same data with `data rebuild` (labels kept): 51 medium/high findings became 4, all of them labelled accept; 1 accept was lost (a parallel batch). Not held-out; recall is unknown. Details: `docs/research/LABELS-2026-11-29.md`.
+- Checks: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace` (exit 0). Web checks were not run locally (pnpm missing); CI runs them.
+- Next: label a fresh sample from later sessions (held out), and do the recall pass.
+
 ## Update 2026-11-29 (twenty-third round): reference E8, task suite, live runner, crates.io dry run
 - E8 on GitHub's 4-vCPU/15 GiB runner (reference class): 100k events in 3.3 s, worst warm p95 64 ms, 61 MiB RSS at 1M; all §9 targets met.
 - CI actions on Node 24 versions; Intel macOS added to the release matrix (dry run: four builds and smoke tests green).
