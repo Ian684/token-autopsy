@@ -20,7 +20,8 @@ Open, needing the user (step by step in docs/guides/USER_TODO.zh-TW.md):
 - Waste rules 0.2 fix the six causes found (image fingerprints, shell writes, R03 window and line numbers, rg exit 1, R06 parallel and wrapper errors). New tests: `crates/bench/tests/labelled_false_positives.rs`, plus fingerprint unit tests.
 - Re-run on the same data with `data rebuild` (labels kept): 51 medium/high findings became 4, all of them labelled accept; 1 accept was lost (a parallel batch). Not held-out; recall is unknown. Details: `docs/research/LABELS-2026-11-29.md`.
 - Checks: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace` (exit 0). Web checks were not run locally (pnpm missing); CI runs them.
-- Next: label a fresh sample from later sessions (held out), and do the recall pass.
+- Recall pass: the sampler now skips sessions with fewer than 5 tool calls, which can never show repeat waste; the first draw contained only those. It also counts only shown findings as flagged. 10 sessions reviewed (AI-assisted, approved): 1 miss (R06, a repeated not-a-git-repo failure with successes of other commands between), miss rate 0.10 [0.02, 0.40].
+- Next: an R06 variant for same-command, same-error failures within one epoch; a held-out label sample from later sessions.
 
 ## Update 2026-11-29 (twenty-third round): reference E8, task suite, live runner, crates.io dry run
 - E8 on GitHub's 4-vCPU/15 GiB runner (reference class): 100k events in 3.3 s, worst warm p95 64 ms, 61 MiB RSS at 1M; all §9 targets met.

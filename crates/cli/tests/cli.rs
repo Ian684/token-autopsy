@@ -1428,7 +1428,11 @@ fn recall_pass_samples_sessions_without_findings_and_reports_a_miss_rate() {
             .all(|s| !s.starts_with("mix_") && !s.starts_with("r02_")),
         "{ids:?}"
     );
-    assert!(ids.contains(&"syn-claude-0001".to_owned()));
+    // Sessions with fewer than 5 tool calls cannot show repeat waste, so
+    // they are left out and counted.
+    assert!(!ids.contains(&"syn-claude-0001".to_owned()), "{ids:?}");
+    assert_eq!(a["min_tool_calls"], 5);
+    assert!(a["excluded_too_few_tool_calls"].as_u64().unwrap() >= 1);
     assert!(
         run(&["--db", db_s, "diagnose", "--review", "syn-claude-0001=R01"])
             .status

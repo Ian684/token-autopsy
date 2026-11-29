@@ -1281,6 +1281,17 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Tool calls per session (sessions without any are absent).
+    pub fn tool_call_counts(&self) -> Result<std::collections::HashMap<String, u64>> {
+        let mut st = self.conn.prepare(
+            "SELECT session_id, COUNT(*) FROM events WHERE type = 'TOOL_CALL' GROUP BY session_id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Models seen in usage, with request counts (most used first).
     pub fn models(&self) -> Result<Vec<(String, u64)>> {
         let mut st = self.conn.prepare(

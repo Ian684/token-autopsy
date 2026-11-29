@@ -2602,13 +2602,25 @@ fn cohen_kappa(pairs: &[(String, String)]) -> Option<f64> {
 /// Seeded sample of sessions with no findings at any confidence (recall pass).
 fn recall_sample_cmd(store: &Store, f: &Filter, n: usize, seed: u64, json: bool) -> R<()> {
     let (findings, _) = run_diagnosis(store, f)?;
-    let flagged: std::collections::HashSet<&str> =
-        findings.iter().map(|x| x.session_id.as_str()).collect();
+    // Only findings that are shown by default count: a session whose only
+    // finding is a hidden low-confidence candidate (e.g. R05) is exactly
+    // where missed waste would go unnoticed.
+    let flagged: std::collections::HashSet<&str> = findings
+        .iter()
+        .filter(|x| x.confidence_level >= diagnose::Level::Medium)
+        .map(|x| x.session_id.as_str())
+        .collect();
     let reviewed: std::collections::HashSet<String> = store
         .session_reviews()?
         .into_iter()
         .map(|(_, s, _)| s)
         .collect();
+    // Every rule except R05 needs repeated tool calls, so a session with
+    // fewer than this many cannot show the waste being looked for; sampling
+    // it would only inflate the "nothing missed" count.
+    const MIN_TOOL_CALLS: u64 = 5;
+    let tools = store.tool_call_counts()?;
+    let mut too_small = 0usize;
     let mut pool: Vec<_> = store
         .sessions(f)?
         .into_iter()
@@ -2616,6 +2628,11 @@ fn recall_sample_cmd(store: &Store, f: &Filter, n: usize, seed: u64, json: bool)
             s.events > 0
                 && !flagged.contains(s.session_id.as_str())
                 && !reviewed.contains(&s.session_id)
+        })
+        .filter(|s| {
+            let ok = tools.get(&s.session_id).copied().unwrap_or(0) >= MIN_TOOL_CALLS;
+            too_small += usize::from(!ok);
+            ok
         })
         .collect();
     pool.sort_by(|a, b| a.session_id.cmp(&b.session_id));
@@ -2636,16 +2653,18 @@ fn recall_sample_cmd(store: &Store, f: &Filter, n: usize, seed: u64, json: bool)
     if json {
         let v: Vec<_> = pool
             .iter()
-            .map(|s| json!({ "session_id": s.session_id, "provider": s.provider, "events": s.events, "requests": s.usage.requests }))
+            .map(|s| json!({ "session_id": s.session_id, "provider": s.provider, "events": s.events, "requests": s.usage.requests, "tool_calls": tools.get(&s.session_id).copied().unwrap_or(0) }))
             .collect();
         println!(
             "{}",
-            serde_json::to_string_pretty(&json!({ "seed": seed, "sessions_without_findings": v }))?
+            serde_json::to_string_pretty(
+                &json!({ "seed": seed, "min_tool_calls": MIN_TOOL_CALLS, "excluded_too_few_tool_calls": too_small, "sessions_without_findings": v })
+            )?
         );
         return Ok(());
     }
     println!(
-        "Recall pass, seed {seed}: {} session(s) with no findings (not reviewed yet).",
+        "Recall pass, seed {seed}: {} session(s) with no findings and at least {MIN_TOOL_CALLS} tool calls (not reviewed yet; {too_small} smaller session(s) left out).",
         pool.len()
     );
     println!(
@@ -2654,8 +2673,12 @@ fn recall_sample_cmd(store: &Store, f: &Filter, n: usize, seed: u64, json: bool)
     println!("Then record: `{APP} diagnose --review ID=none` or `--review ID=R01,R03`.\n");
     for s in &pool {
         println!(
-            "  {}  {}  {} events, {} requests",
-            s.provider, s.session_id, s.events, s.usage.requests
+            "  {}  {}  {} events, {} requests, {} tool calls",
+            s.provider,
+            s.session_id,
+            s.events,
+            s.usage.requests,
+            tools.get(&s.session_id).copied().unwrap_or(0)
         );
     }
     Ok(())
