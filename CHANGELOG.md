@@ -7,6 +7,7 @@ Release binaries are on the GitHub Releases page; every archive is listed in SHA
 ## [Unreleased]
 
 ### Added
+- First live A/B (T03, 10 runs per arm): both arms succeeded 10/10, and the working rules gave a 19.5% lower median token count, but the CI includes zero (`no_difference_detected`). See `docs/research/AB-T03-2026-11-30.md`.
 - `benchmark verify RUNS --yes` runs the task's frozen checks in each run's `workspace` and writes the results into the runs file. `benchmark import` then uses them in place of checks observed in the log. Any failed runner check fails the run, including the optional `frozen` check. In the T03 pilot both agents chained the done command with other commands, so the log alone left both runs unverified although both had passed.
 
 ### Fixed

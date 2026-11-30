@@ -29,7 +29,8 @@ Open, needing the user (step by step in docs/guides/USER_TODO.zh-TW.md):
 - A/B pilot run (2026-11-30, T03, Claude desktop app, 1 run per arm). Both runs fixed the bug: frozen tests pass and the tests are untouched (checked with `progress run`). Per run, about 380k known tokens: about 30k cache writes, about 1.2k output, the rest cache reads of a roughly 75k-token base context. That is about $0.33 API-equivalent per run. B used 2,102 tokens fewer than A, which is noise at n=1.
 - Bug found and fixed: `benchmark compare` called this pilot a `verified_improvement`. It now needs at least 5 runs per arm and at least one success.
 - Fixed: runs can now be checked with `benchmark verify`. The pilot then shows 1/1 succeeded per arm, with an `observed_trend` verdict (exploratory, fewer than 5 runs per arm).
-- Next: connect runner-verified acceptance to imported runs, then a full A/B (about 10 runs per arm, about 7.6M tokens, mostly cache reads).
+- **First live A/B (T03, Claude Code CLI, 10 runs per arm; `docs/research/AB-T03-2026-11-30.md`).** Both arms succeeded 10/10. B (working rules) had a 19.5% lower median token count (139.9k against 173.8k), but the 95% CI (−141.8k to +0.2k) includes zero: `no_difference_detected`, not a verified improvement. The gap comes from 3 long A runs, which were partly caused by denied tool calls under the restricted permissions.
+- Next: a second task, or more runs, with normal permissions; keep collecting sessions for held-out labels.
 
 ## Update 2026-11-29 (twenty-third round): reference E8, task suite, live runner, crates.io dry run
 - E8 on GitHub's 4-vCPU/15 GiB runner (reference class): 100k events in 3.3 s, worst warm p95 64 ms, 61 MiB RSS at 1M; all §9 targets met.
