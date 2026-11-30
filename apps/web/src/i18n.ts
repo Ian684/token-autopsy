@@ -4,6 +4,7 @@ export type Lang = "en" | "zh-TW";
 const en = {
   appTagline: "Local performance profiler for AI coding agents",
   demoBanner: "DEMO — synthetic data, not your usage",
+  staticDemo: "online read-only snapshot: filters and actions need the installed app",
   localData: "Your local data",
   nav_overview: "Overview",
   nav_sessions: "Sessions",
@@ -392,6 +393,7 @@ export type Key = keyof typeof en;
 const zh: Record<Key, string> = {
   appTagline: "AI 程式代理的本機效能分析工具",
   demoBanner: "DEMO：合成資料，不是你的用量",
+  staticDemo: "線上唯讀快照：篩選和操作需要安裝後使用",
   localData: "你的本機資料",
   nav_overview: "總覽",
   nav_sessions: "Session",

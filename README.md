@@ -4,39 +4,54 @@ English | [繁體中文](README.zh-TW.md)
 
 **Find out where your AI coding agent's tokens went, and whether they bought any progress.**
 
-A local-first profiler for **Claude Code** and **Codex CLI** sessions:
-- token flame graphs that always add up;
-- waste findings that come with evidence;
-- progress measured against your own acceptance tests;
-- A/B experiments that refuse to overclaim.
-
-No API key, no account, no telemetry. Your logs are read; nothing leaves your machine.
-
 [![ci](https://github.com/Ian684/token-autopsy/actions/workflows/ci.yml/badge.svg)](https://github.com/Ian684/token-autopsy/actions/workflows/ci.yml)
-**Status: v0.1.1, pre-1.0.** Binaries for Linux x86_64, macOS arm64 and Windows x86_64 are on the [Releases](https://github.com/Ian684/token-autopsy/releases) page, with SHA256SUMS; they are not code-signed. With a Rust toolchain, `cargo install token-autopsy` builds it from crates.io. It also builds from source, and CI is green on all three OSes.
+[![crates.io](https://img.shields.io/crates/v/token-autopsy.svg)](https://crates.io/crates/token-autopsy)
+
+```sh
+cargo install token-autopsy       # or a binary from Releases (Linux, macOS, Windows)
+token-autopsy demo                # synthetic data: reads none of your files
+token-autopsy dashboard --demo    # the Web Studio, in your browser
+```
 
 ![Demo: profiler, waste findings, behavior graph, arena and share card (synthetic data)](docs/images/demo.gif)
 
-The GIF is recorded from the real binary on demo data with `scripts/demo-gif/`.
+## In 30 seconds
 
-## Try it in a minute (synthetic data, reads none of your files)
+- **Problem.** Claude Code and Codex spend hundreds of thousands of tokens on a single task. Their logs do not say which tokens were wasted, or what progress they bought.
+- **What it does.** It reads the local session logs and shows:
+  - a token flame graph that always adds up;
+  - waste findings with evidence and counter-evidence;
+  - progress against your own frozen tests;
+  - A/B experiments for instruction changes.
+- **The hard parts.**
+  - **Accounting:** providers report overlapping fields (cache reads, reasoning as a subset of output, cumulative counters), and the totals still have to add up.
+  - **Waste rules:** a repeat only counts when nothing changed in between, which the rules check with salted fingerprints. No prompt or tool output is stored.
+  - **Experiments:** a result is never called an improvement without enough runs, a pre-registered quality gate and passing acceptance.
+- **How it was checked.** On the author's real logs (below), on 42 synthetic scenarios, with golden fixtures, and in CI on three OSes.
+- **Built with** Rust and React. No API key, no account, no network.
+
+## Results on real data
+
+| Question | Result | Details |
+|---|---|---|
+| Do the token totals match? | **Equal to ccusage 20.1.2 on every comparable field**: 47 days of Codex, 14 days of Claude Code. | [E1](benchmarks/results/E1-ccusage-2026-11-27.md) |
+| Are the waste findings real? | **Precision 0.71** [0.47, 0.87] for oversized tool output at medium confidence (n=17). After the rules were fixed (0.2), all 4 remaining repeat and failure findings were confirmed; these were not held out. | [labels](docs/research/LABELS-2026-11-29.md) |
+| Does it miss waste? | **0 of 16** eligible sessions had missed waste [0.00, 0.19]; one held-out session later had none either. | [recall](docs/research/LABELS-2026-11-29.md) |
+| Do its recommendations save tokens? | **No saving shown on small tasks.** Two live A/Bs with Claude Code, 10 runs per arm, every run passed. T03: with the rules the median was 19.5% lower, but the 95% CI includes zero, and the gap came from denied tool calls under restricted permissions. T11, with normal permissions: −1.3%, CI −20k to +17k tokens. No saving is claimed. | [T03](docs/research/AB-T03-2026-11-30.md), [T11](docs/research/AB-T11-2026-11-30.md) |
+
+**Honest notes.**
+- The labels come from one AI-assisted reviewer.
+- The tasks were written by the same author as the rules.
+- The experiment tool once called a 1-run-per-arm pilot a "verified improvement". This was caught and fixed: a verdict now needs at least 5 runs per arm and a passing run.
+
+## Analyse your own sessions
 
 ```sh
-git clone https://github.com/Ian684/token-autopsy.git && cd token-autopsy
-cargo run --release -p token-autopsy -- demo
-cargo run --release -p token-autopsy -- dashboard --demo
-```
-
-For the Web Studio, build it once first: `cd apps/web && pnpm install && pnpm build`. Without it, `dashboard` serves only the API. Installing and uninstalling are covered in [docs/release/INSTALL.md](docs/release/INSTALL.md).
-
-To analyse your own sessions:
-
-```sh
-token-autopsy scan --agent claude --allow
+token-autopsy scan --agent claude --allow   # or --agent codex
 token-autopsy dashboard
 ```
 
-Use `--agent codex` for Codex. The first scan of a folder needs `--allow`; the folder is read-only to the tool.
+The first scan of a folder needs `--allow`. The folder is only read. Installing from source and uninstalling: [docs/release/INSTALL.md](docs/release/INSTALL.md).
 
 ## What makes it different
 
@@ -103,14 +118,14 @@ Security:
 
 - `token-autopsy wrapped [--period week|month|all] [--format text|json|svg|png --out FILE]`: a period summary and a share card with aggregates only (no prompts, paths or session IDs). Try `token-autopsy wrapped --demo --format png --out card.png`. `report --format csv` gives a per-session CSV with formula-safe cells.
 
-- `token-autopsy diagnose [--session ID] [--min-confidence low|medium|high]`: waste findings R01–R06 (repeated reads and commands, failure loops, edit oscillation, context growth, failure storms). Each finding comes with evidence, counter-evidence and a stated confidence basis. Rules only count a repeat when nothing changed in between (no compaction, no relevant write, identical salted result fingerprint) and abstain when data is missing. On a 42-scenario **synthetic** set they reach precision 1.00 vs 0.26 for a count-only baseline. These scenarios share an author with the rules, so real-world accuracy is not yet measured ([details](benchmarks/results/E2-E5-synthetic.md)).
+- `token-autopsy diagnose [--session ID] [--min-confidence low|medium|high]`: waste findings R01–R06 (repeated reads and commands, failure loops, edit oscillation, context growth, failure storms). Each finding comes with evidence, counter-evidence and a stated confidence basis. Rules only count a repeat when nothing changed in between (no compaction, no relevant write, identical salted result fingerprint) and abstain when data is missing. On a 42-scenario **synthetic** set they reach precision 1.00 vs 0.26 for a count-only baseline. These scenarios share an author with the rules ([details](benchmarks/results/E2-E5-synthetic.md)); real-data labels are under [Results on real data](#results-on-real-data).
 
 - `token-autopsy graph [--session ID] [--format text|json|dot]`: a behaviour graph of tool calls, requests, file versions and error clusters. Every edge is marked observed or inferred and carries its evidence. It also reports **state cycles**, where the session went back to a state it had already been in, such as a change made, undone and redone ([how](docs/algorithms/behavior-graph.md)).
 
 - `token-autopsy progress …`: progress against an acceptance spec you write (frozen, versioned). It shows lower/upper bounds and keeps the agent's own observed test runs, your trusted runner (`--yes`, no shell) and manual marks apart. It detects regressions, reports tokens-to-acceptance and finds R08 stalls. No spec, no percentage ([how](docs/algorithms/progress.md)).
 - `token-autopsy prompt audit AGENTS.md`: a read-only check of instruction files for size, duplicates and candidate conflicts (R07).
 - `token-autopsy optimize plan|apply|rollback|experiment --file AGENTS.md`: rule-based instruction patches derived from your findings (no model or API key). Safety and test rules are protected. Patches are applied to a copy, or in place with a safe rollback. Each comes with an Arena experiment to check whether it really helps ([how](docs/algorithms/optimizer.md)).
-- `token-autopsy benchmark plan|run|compare MANIFEST`: Agent Arena. It compares strategies on one frozen task, using a seeded interleaved schedule, all runs in the success-rate denominator, median/IQR and a bootstrap CI. The free **replay** runner measures recorded traces and never claims more than an observed trend. `token-autopsy benchmark demo` replays a bundled synthetic experiment in seconds. For real comparisons, `benchmark register` freezes the manifest; you run your own agent by hand, and `benchmark import runs.json` measures those sessions from your scanned logs. Token Autopsy never starts a model or needs an API key ([how](docs/algorithms/experiments.md)).
+- `token-autopsy benchmark plan|run|compare MANIFEST`: Agent Arena. It compares strategies on one frozen task, using a seeded interleaved schedule, all runs in the success-rate denominator, median/IQR and a bootstrap CI. The free **replay** runner measures recorded traces and never claims more than an observed trend. `token-autopsy benchmark demo` replays a bundled synthetic experiment in seconds. For real comparisons, `benchmark register` freezes the manifest. You then run your own agent, by hand or with the optional `benchmark live … --yes`, which starts your agent CLI once per planned run in a fresh workspace. `benchmark verify` re-runs the frozen checks in each workspace, and `benchmark import runs.json` measures the sessions from your scanned logs. No API key is needed, and nothing starts a model unless you pass `--yes` to `live` ([how](docs/algorithms/experiments.md)).
 
 ![Demo flame graph (synthetic data)](docs/images/demo-flamegraph.svg)
 
@@ -138,7 +153,7 @@ cargo build --release -p token-autopsy
 ./target/release/token-autopsy demo
 ```
 
-Install from source and uninstall: [docs/release/INSTALL.md](docs/release/INSTALL.md). The Web Studio is built first and embedded into the binary: `cd apps/web && pnpm install && pnpm build`. Without that build, `dashboard` still serves the API.
+Install from source and uninstall: [docs/release/INSTALL.md](docs/release/INSTALL.md). From a source checkout, build the Web Studio first so it is embedded into the binary: `cd apps/web && pnpm install && pnpm build`. Without that build, `dashboard` still serves the API. The crates.io package and the release binaries already include it.
 
 Checks: `scripts/check.sh` or `scripts/check.ps1` (web: frozen-lockfile install, typecheck, tests, build; Rust: fmt, clippy `-D warnings`, tests).
 

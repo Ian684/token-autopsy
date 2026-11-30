@@ -470,8 +470,41 @@ export class ApiError extends Error {
   }
 }
 
+/** Set by the static online demo build (GitHub Pages): no server, every GET
+ * is read from a snapshot taken from `token-autopsy dashboard --demo`. */
+export const STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === "1";
+
+/** Snapshot file name for an API path: two 32-bit FNV-1a hashes of its UTF-8
+ * bytes (scripts/static-demo/snapshot.py computes the same). */
+export function staticKey(path: string): string {
+  const bytes = new TextEncoder().encode(path);
+  const fnv = (seed: number) => {
+    let h = seed >>> 0;
+    for (const b of bytes) {
+      h ^= b;
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, "0");
+  };
+  return fnv(0x811c9dc5) + fnv(0x2166136b);
+}
+
+const STATIC_MSG = "This online demo is a read-only snapshot. Install token-autopsy to try this.";
+
+async function staticCall<T>(path: string, init?: RequestInit): Promise<T> {
+  if (init?.method && init.method !== "GET") throw new ApiError(403, "static_demo", STATIC_MSG);
+  const base = path.split("?")[0] ?? path;
+  for (const p of path === base ? [path] : [path, base]) {
+    const res = await fetch(`api/${staticKey(p)}.json`, { credentials: "omit" });
+    if (res.ok) return (await res.json()) as T;
+  }
+  console.warn("static demo: no snapshot for", path);
+  throw new ApiError(404, "static_demo", STATIC_MSG);
+}
+
 export function client(token: string) {
   async function call<T>(path: string, init?: RequestInit): Promise<T> {
+    if (STATIC_DEMO) return staticCall<T>(path, init);
     const res = await fetch(`/api/v1${path}`, {
       ...init,
       headers: { Authorization: `Bearer ${token}`, ...(init?.body ? { "Content-Type": "application/json" } : {}) },
@@ -527,6 +560,12 @@ export function client(token: string) {
     wrapped: (q: WrappedQuery) => call<Wrapped>(`/wrapped${qs(q)}`),
     /** Binary or text download (card images, reports) with the token in a header. */
     blob: async (path: string): Promise<Blob> => {
+      if (STATIC_DEMO) {
+        const res = await fetch(`api/${staticKey(path)}.bin`, { credentials: "omit" });
+        if (res.ok) return res.blob();
+        console.warn("static demo: no snapshot for", path);
+        throw new ApiError(404, "static_demo", STATIC_MSG);
+      }
       const res = await fetch(`/api/v1${path}`, { headers: { Authorization: `Bearer ${token}` }, credentials: "omit", cache: "no-store" });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
@@ -540,6 +579,7 @@ export function client(token: string) {
     /** Reads the SSE stream with fetch (so the token stays in a header, not
      * the URL) until it ends or `signal` aborts. Returns the last event id. */
     stream: async (lastId: number | null, onEvent: (e: StreamEvent) => void, signal: AbortSignal): Promise<number | null> => {
+      if (STATIC_DEMO) throw new ApiError(403, "static_demo", STATIC_MSG);
       const res = await fetch("/api/v1/stream", {
         headers: { Authorization: `Bearer ${token}`, ...(lastId !== null ? { "Last-Event-ID": String(lastId) } : {}) },
         credentials: "omit",

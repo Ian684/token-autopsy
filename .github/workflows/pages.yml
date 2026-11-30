@@ -1,0 +1,60 @@
+name: pages
+# Publishes the read-only online demo of the Web Studio to GitHub Pages.
+# It serves only bundled synthetic data: the snapshot is taken from
+# `token-autopsy dashboard --demo`, which never opens a database
+# (scripts/static-demo/snapshot.py). Needs Settings → Pages → Source:
+# "GitHub Actions".
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - "crates/**"
+      - "fixtures/**"
+      - "scripts/static-demo/**"
+      - ".github/workflows/pages.yml"
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 12
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: build the static demo web app
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:static-demo
+      - name: build token-autopsy
+        run: cargo build --release --locked -p token-autopsy
+      - name: snapshot the demo API
+        run: python3 scripts/static-demo/snapshot.py target/release/token-autopsy apps/web/dist-static-demo site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

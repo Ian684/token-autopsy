@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { client, takeToken } from "./api";
+import { STATIC_DEMO, client, takeToken } from "./api";
 import { AppProvider, filtersOf, navigate, prefs, useApp, useAsync, useLoc } from "./app";
 import { translator, type Lang } from "./i18n";
 import { Overview } from "./pages/Overview";
@@ -88,7 +88,10 @@ function Shell(props: { lang: Lang; setLang: (l: Lang) => void; theme: Theme; se
       <div className="main">
         <header className="topbar">
           {data === "DEMO" ? (
-            <span className="badge demo" role="status">⚠ {t("demoBanner")}</span>
+            <span className="badge demo" role="status">
+              ⚠ {t("demoBanner")}
+              {STATIC_DEMO ? ` · ${t("staticDemo")}` : null}
+            </span>
           ) : data === "local" ? (
             <span className="badge local" role="status">● {t("localData")}</span>
           ) : null}
@@ -164,7 +167,7 @@ function ModelFilter({ value, onChange }: { value?: string; onChange: (v: string
 }
 
 function Root() {
-  const token = useMemo(takeToken, []);
+  const token = useMemo(() => (STATIC_DEMO ? "static-demo" : takeToken()), []);
   const [lang0, saveLang] = prefs<Lang>("token-autopsy.lang", navigator.language.startsWith("zh") ? "zh-TW" : "en", ["en", "zh-TW"]);
   const [theme0, saveTheme] = prefs<Theme>("token-autopsy.theme", "auto", ["auto", "light", "dark"]);
   const [lang, setLang] = useState<Lang>(lang0);

@@ -30,7 +30,9 @@ Open, needing the user (step by step in docs/guides/USER_TODO.zh-TW.md):
 - Bug found and fixed: `benchmark compare` called this pilot a `verified_improvement`. It now needs at least 5 runs per arm and at least one success.
 - Fixed: runs can now be checked with `benchmark verify`. The pilot then shows 1/1 succeeded per arm, with an `observed_trend` verdict (exploratory, fewer than 5 runs per arm).
 - **First live A/B (T03, Claude Code CLI, 10 runs per arm; `docs/research/AB-T03-2026-11-30.md`).** Both arms succeeded 10/10. B (working rules) had a 19.5% lower median token count (139.9k against 173.8k), but the 95% CI (−141.8k to +0.2k) includes zero: `no_difference_detected`, not a verified improvement. The gap comes from 3 long A runs, which were partly caused by denied tool calls under the restricted permissions.
-- Next: a second task, or more runs, with normal permissions; keep collecting sessions for held-out labels.
+- **Second live A/B (T11, normal permissions; `docs/research/AB-T11-2026-11-30.md`).** Both arms 10/10, −1.3% (CI −20.4k to +17.3k): no difference. T03's gap was mostly the permission artifact. On small, well-specified tasks the agent shows little of the waste the rules target.
+- Online demo: `apps/web` has a `static-demo` build mode and `scripts/static-demo/snapshot.py` snapshots `dashboard --demo`; `.github/workflows/pages.yml` publishes it.
+- Next: test the rules on longer, messier tasks where the waste patterns occur; keep collecting sessions for held-out labels.
 
 ## Update 2026-11-29 (twenty-third round): reference E8, task suite, live runner, crates.io dry run
 - E8 on GitHub's 4-vCPU/15 GiB runner (reference class): 100k events in 3.3 s, worst warm p95 64 ms, 61 MiB RSS at 1M; all §9 targets met.

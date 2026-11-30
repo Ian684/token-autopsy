@@ -4,39 +4,54 @@
 
 **看清楚 AI coding agent 的 token 花到哪裡去，以及有沒有換到實際進度。**
 
-一個在本機執行的 **Claude Code** 與 **Codex CLI** session 分析工具：
-- token 火焰圖，每一層的加總都對得起來；
-- 浪費偵測，每一條都附證據；
-- 用你自己的驗收測試衡量進度；
-- A/B 實驗，不會誇大結論。
-
-不需要 API key、不需要帳號、沒有遙測。只讀你的 log，資料不會離開你的電腦。
-
 [![ci](https://github.com/Ian684/token-autopsy/actions/workflows/ci.yml/badge.svg)](https://github.com/Ian684/token-autopsy/actions/workflows/ci.yml)
-**狀態：v0.1.1，1.0 之前的版本。** Linux x86_64、macOS arm64、Windows x86_64 的執行檔放在 [Releases](https://github.com/Ian684/token-autopsy/releases)，附 SHA256SUMS；執行檔沒有程式碼簽章。有 Rust 工具鏈的話，可以用 `cargo install token-autopsy` 從 crates.io 安裝。也可以從原始碼建置，CI 在三個作業系統上都通過。
+[![crates.io](https://img.shields.io/crates/v/token-autopsy.svg)](https://crates.io/crates/token-autopsy)
+
+```sh
+cargo install token-autopsy       # 或從 Releases 下載執行檔（Linux、macOS、Windows）
+token-autopsy demo                # 合成資料，不讀你的任何檔案
+token-autopsy dashboard --demo    # 在瀏覽器打開 Web Studio
+```
 
 ![Demo：profiler、浪費偵測、行為圖、Arena 與分享卡（合成資料）](docs/images/demo.gif)
 
-GIF 是用 `scripts/demo-gif/` 在 demo 資料上錄製真實執行檔的畫面。
+## 30 秒看懂
 
-## 一分鐘試用（合成資料，不讀你的任何檔案）
+- **問題：** Claude Code 和 Codex 做一個任務常常要花幾十萬 token。log 不會告訴你哪些 token 是浪費的，也不會告訴你換到了多少進度。
+- **它做什麼：** 讀取本機的 session log，提供：
+  - 每一層都加總得起來的 token 火焰圖；
+  - 附證據與反證的浪費偵測；
+  - 用你凍結的測試衡量進度；
+  - 檢驗指示修改效果的 A/B 實驗。
+- **難在哪裡：**
+  - **帳務：** 各家欄位互相重疊（快取讀取、推理是輸出的子集合、累計計數器），總數仍然要對得起來。
+  - **浪費規則：** 只有中間什麼都沒變時才算重複，用加鹽指紋判斷，不儲存任何 prompt 或工具輸出。
+  - **實驗：** 次數不夠、沒有預先登記品質門檻、或驗收沒通過時，一律不宣稱改善。
+- **怎麼驗證：** 作者自己的真實 log（見下表）、42 個合成情境、golden fixtures，以及三個作業系統上的 CI。
+- **技術：** Rust、React。不需要 API key、帳號或網路。
+
+## 真實資料上的結果
+
+| 問題 | 結果 | 細節 |
+|---|---|---|
+| token 總數對不對？ | **和 ccusage 20.1.2 在每個可比較的欄位都相同**：Codex 47 天、Claude Code 14 天。 | [E1](benchmarks/results/E1-ccusage-2026-11-27.md) |
+| 浪費偵測準不準？ | 「工具輸出過大」在中信心時**精確率 0.71** [0.47, 0.87]（n=17）。規則修正到 0.2 版後，剩下的 4 筆重複與失敗類發現全部確認是浪費；這 4 筆不是 held-out 資料。 | [標註](docs/research/LABELS-2026-11-29.md) |
+| 會不會漏抓？ | 符合條件的 16 個 session 裡 **0 個**有漏抓 [0.00, 0.19]；之後 1 個 held-out session 也沒有。 | [召回](docs/research/LABELS-2026-11-29.md) |
+| 建議真的能省 token 嗎？ | **在小任務上沒有看到節省。** 用 Claude Code 做了兩次 live A/B，每組 10 次，所有 run 都通過驗收。T03：加了規則的 token 中位數少 19.5%，但 95% 信賴區間包含 0，而且差距來自受限權限下被拒絕的工具呼叫。T11 用正常權限：−1.3%，信賴區間 −2 萬到 +1.7 萬 token。所以不宣稱節省。 | [T03](docs/research/AB-T03-2026-11-30.md)、[T11](docs/research/AB-T11-2026-11-30.md) |
+
+**誠實說明：**
+- 標註由一位 AI 輔助的標註者完成。
+- 測試任務和規則是同一個作者寫的。
+- 實驗工具曾經把每組只有 1 次的試跑判成「已驗證改善」。這個 bug 已經抓到並修好：現在每組至少要 5 次、而且要有通過驗收的 run，才可能得到這個判定。
+
+## 分析你自己的 session
 
 ```sh
-git clone https://github.com/Ian684/token-autopsy.git && cd token-autopsy
-cargo run --release -p token-autopsy -- demo
-cargo run --release -p token-autopsy -- dashboard --demo
-```
-
-要用 Web Studio，先建置一次：`cd apps/web && pnpm install && pnpm build`。沒建置的話，`dashboard` 只提供 API。安裝與移除請看 [docs/release/INSTALL.md](docs/release/INSTALL.md)。
-
-分析你自己的 session：
-
-```sh
-token-autopsy scan --agent claude --allow
+token-autopsy scan --agent claude --allow   # Codex 改用 --agent codex
 token-autopsy dashboard
 ```
 
-Codex 請用 `--agent codex`。第一次掃描某個資料夾需要加 `--allow`；工具對該資料夾只讀不寫。
+第一次掃描某個資料夾需要加 `--allow`，工具對該資料夾只讀不寫。從原始碼安裝與移除請看 [docs/release/INSTALL.md](docs/release/INSTALL.md)。
 
 ## 跟其他工具哪裡不同
 
@@ -100,12 +115,12 @@ token-autopsy dashboard          # 你掃描進來的資料
 - `token-autopsy usage --cost [--since DAY] [--until DAY] [--prices FILE]`：以 API 牌價估算的費用。用精確的十進位運算。未知的模型、速度、區域或 cache TTL 拆分顯示為 **N/A**，絕不猜測。內建價格只有驗證過的 Claude 價格（見 [pricing/](pricing/README.md)）。
 - `token-autopsy report [--format html|json] [--out FILE]`：一個離線檔案，不含 script 與外部資源。session、turn、subagent 的 ID 預設會換成化名（`--no-redact` 可關閉）。
 - `token-autopsy wrapped [--period week|month|all] [--format text|json|svg|png --out FILE]`：期間摘要與分享卡，只含彙總數字（沒有 prompt、路徑或 session ID）。可以試 `token-autopsy wrapped --demo --format png --out card.png`。`report --format csv` 輸出每個 session 一列的 CSV，儲存格經過防公式注入處理。
-- `token-autopsy diagnose [--session ID] [--min-confidence low|medium|high]`：浪費發現 R01–R06（重複讀檔與重複指令、失敗迴圈、編輯來回改、context 膨脹、連續失敗）。每條發現都附證據、反證與信心依據。規則只在中間什麼都沒變時才算重複（沒有 compaction、沒有相關寫入、加鹽的結果指紋相同），資料不足時就不下判斷。在 42 個**合成**情境上精確率 1.00，只數次數的基準線是 0.26。這些情境和規則是同一個作者寫的，所以真實世界的準確度還沒測（[細節](benchmarks/results/E2-E5-synthetic.md)）。
+- `token-autopsy diagnose [--session ID] [--min-confidence low|medium|high]`：浪費發現 R01–R06（重複讀檔與重複指令、失敗迴圈、編輯來回改、context 膨脹、連續失敗）。每條發現都附證據、反證與信心依據。規則只在中間什麼都沒變時才算重複（沒有 compaction、沒有相關寫入、加鹽的結果指紋相同），資料不足時就不下判斷。在 42 個**合成**情境上精確率 1.00，只數次數的基準線是 0.26。這些情境和規則是同一個作者寫的（[細節](benchmarks/results/E2-E5-synthetic.md)）；真實資料上的標註結果見[真實資料上的結果](#真實資料上的結果)。
 - `token-autopsy graph [--session ID] [--format text|json|dot]`：工具呼叫、request、檔案版本與錯誤群組構成的行為圖。每條邊都標明是觀察到的還是推論的，並附證據。也會列出**狀態循環**，也就是 session 回到之前出現過的狀態，例如改了、撤銷、又改回去（[原理](docs/algorithms/behavior-graph.md)）。
 - `token-autopsy progress …`：對照你寫的驗收規格（凍結、有版本）計算進度。顯示上下界，並把 agent 自己跑的測試、你信任的 runner（`--yes`，不經 shell）和手動標記分開。會偵測退步、回報達到驗收所需的 token，並找出 R08 停滯。沒有規格就沒有百分比（[原理](docs/algorithms/progress.md)）。
 - `token-autopsy prompt audit AGENTS.md`：唯讀檢查指令檔的大小、重複內容與可能的衝突（R07）。
 - `token-autopsy optimize plan|apply|rollback|experiment --file AGENTS.md`：從你的浪費發現推導出的規則式指令 patch（不用模型、不用 API key）。安全與測試相關規則受保護。patch 可套用在副本上，或直接套用並可安全回滾。每個 patch 都附一個 Arena 實驗，用來確認它是否真的有用（[原理](docs/algorithms/optimizer.md)）。
-- `token-autopsy benchmark plan|run|compare MANIFEST`：Agent Arena。在同一個凍結任務上比較不同策略：有種子的交錯排程、所有 run 都算進成功率分母、中位數與 IQR、bootstrap 信賴區間。免費的 **replay** runner 量測已錄下的軌跡，結論最多只到觀察到的趨勢。`token-autopsy benchmark demo` 幾秒內重播一個內附的合成實驗。要做真正的比較：`benchmark register` 凍結 manifest，你自己手動跑 agent，再用 `benchmark import runs.json` 從掃描進來的 log 量測那些 session。Token Autopsy 從不啟動模型，也不需要 API key（[原理](docs/algorithms/experiments.md)）。
+- `token-autopsy benchmark plan|run|compare MANIFEST`：Agent Arena。在同一個凍結任務上比較不同策略：有種子的交錯排程、所有 run 都算進成功率分母、中位數與 IQR、bootstrap 信賴區間。免費的 **replay** runner 量測已錄下的軌跡，結論最多只到觀察到的趨勢。`token-autopsy benchmark demo` 幾秒內重播一個內附的合成實驗。要做真正的比較：先用 `benchmark register` 凍結 manifest。接著跑你自己的 agent，可以手動跑，也可以用選用的 `benchmark live … --yes`，它會依計畫每次在全新的工作資料夾啟動你的 agent CLI。`benchmark verify` 在每個工作資料夾重跑凍結的檢查，最後用 `benchmark import runs.json` 從掃描進來的 log 量測那些 session。不需要 API key；除非你對 `live` 加上 `--yes`，否則不會啟動任何模型（[原理](docs/algorithms/experiments.md)）。
 
 ![Demo 火焰圖（合成資料）](docs/images/demo-flamegraph.svg)
 

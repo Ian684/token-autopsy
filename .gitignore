@@ -8,3 +8,4 @@ apps/web/dist/
 fixtures/private/
 crates/server/web-dist/
 benchmarks/tasks/experiments/
+apps/web/dist-static-demo/
