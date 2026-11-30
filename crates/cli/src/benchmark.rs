@@ -56,6 +56,16 @@ pub enum BenchCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Check acceptance with the task's trusted runner in each run's
+    /// `workspace` (named in the runs file) and write the results into the
+    /// runs file for `benchmark import`. An agent that ran the done command
+    /// chained with others is otherwise only "unverified". Shows the commands
+    /// first; needs --yes to execute them.
+    Verify {
+        runs: PathBuf,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Optional and off by default: start YOUR agent CLI once per planned run,
     /// each in a fresh copy of the task repository (no shell, secrets removed
     /// from the environment, wall-clock limit, cancel by creating STOP in the
@@ -384,6 +394,118 @@ pub fn bench_cmd(store: Option<&Store>, cmd: BenchCmd) -> R<()> {
                     "already registered:"
                 },
                 l.manifest_id
+            );
+            Ok(())
+        }
+        BenchCmd::Verify { runs, yes } => {
+            use token_autopsy_experiment::manual::{RunsFile, Verified};
+            let meta = std::fs::metadata(&runs)?;
+            if meta.len() > 1024 * 1024 {
+                return Err("runs file larger than 1 MiB".into());
+            }
+            let mut file = RunsFile::parse(&std::fs::read_to_string(&runs)?)?;
+            let dir = runs
+                .parent()
+                .unwrap_or(std::path::Path::new("."))
+                .canonicalize()?;
+            let loaded = load(&token_autopsy_experiment::resolve_inside(
+                &dir,
+                &file.manifest,
+            )?)?;
+            let checks: Vec<_> = loaded
+                .spec
+                .checks
+                .iter()
+                .filter(|c| c.runner.is_some())
+                .collect();
+            if checks.is_empty() {
+                return Err("no check in the task's spec has a runner".into());
+            }
+            let mut todo = Vec::new();
+            for (i, r) in file.runs.iter().enumerate() {
+                let Some(ws) = &r.workspace else { continue };
+                let p = PathBuf::from(ws);
+                let p = if p.is_absolute() { p } else { dir.join(p) };
+                let p = p
+                    .canonicalize()
+                    .map_err(|e| format!("run {} workspace {ws}: {e}", i + 1))?;
+                if !p.is_dir() {
+                    return Err(format!("run {} workspace {ws} is not a folder", i + 1).into());
+                }
+                todo.push((i, p));
+            }
+            if todo.is_empty() {
+                return Err(
+                    "no run in the runs file names a workspace (add \"workspace\": \"<folder>\")"
+                        .into(),
+                );
+            }
+            eprintln!(
+                "Will run in each of {} workspaces (no shell, cleared environment, output not stored):",
+                todo.len()
+            );
+            for c in &checks {
+                let r = c.runner.as_ref().expect("filtered");
+                eprintln!(
+                    "  [{}] {}   (cwd: {}, timeout {}s)",
+                    c.check_id,
+                    r.argv.join(" "),
+                    r.cwd.as_deref().unwrap_or("."),
+                    r.timeout_s
+                );
+            }
+            for (_, p) in &todo {
+                eprintln!("  in {}", p.display());
+            }
+            if !yes {
+                return Err(
+                    "review the commands above, then re-run with --yes to execute them".into(),
+                );
+            }
+            for (i, ws) in todo {
+                let mut map = std::collections::BTreeMap::new();
+                for c in &checks {
+                    let r = c.runner.as_ref().expect("filtered");
+                    let cwd = ws.join(r.cwd.as_deref().unwrap_or("")).canonicalize()?;
+                    if !cwd.starts_with(&ws) {
+                        return Err(format!(
+                            "check {}: working directory escapes the workspace",
+                            c.check_id
+                        )
+                        .into());
+                    }
+                    let out = crate::run_one(
+                        &r.argv,
+                        &cwd,
+                        r.timeout_s,
+                        c.expected_exit_code.unwrap_or(0),
+                    );
+                    map.insert(c.check_id.clone(), out.passed);
+                }
+                let run = &mut file.runs[i];
+                let shown: Vec<String> = map
+                    .iter()
+                    .map(|(k, v)| {
+                        let m = match v {
+                            Some(true) => "pass",
+                            Some(false) => "fail",
+                            None => "unknown",
+                        };
+                        format!("{k} {m}")
+                    })
+                    .collect();
+                println!("  run {} (arm {}): {}", i + 1, run.arm_id, shown.join(", "));
+                run.verified = Some(Verified {
+                    at: token_autopsy_experiment::now_rfc3339(),
+                    checks: map,
+                });
+            }
+            std::fs::write(&runs, serde_json::to_string_pretty(&file)? + "\n")?;
+            println!(
+                "Wrote the results into {}. Next: `{} benchmark import {}`",
+                runs.display(),
+                crate::APP,
+                runs.display()
             );
             Ok(())
         }

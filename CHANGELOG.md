@@ -6,6 +6,9 @@ Release binaries are on the GitHub Releases page; every archive is listed in SHA
 
 ## [Unreleased]
 
+### Added
+- `benchmark verify RUNS --yes` runs the task's frozen checks in each run's `workspace` and writes the results into the runs file. `benchmark import` then uses them in place of checks observed in the log. Any failed runner check fails the run, including the optional `frozen` check. In the T03 pilot both agents chained the done command with other commands, so the log alone left both runs unverified although both had passed.
+
 ### Fixed
 - `benchmark compare` reported `verified_improvement` for the T03 pilot (1 run per arm, both unverified). A CI now needs at least 5 runs per arm whatever the manifest sets, and no verdict beyond `observed_trend` is given when no run passed acceptance in either arm.
 

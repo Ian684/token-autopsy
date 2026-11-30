@@ -115,13 +115,19 @@ Agent: {a.agent}, model: {a.model}. {a.repeats} runs per arm, {a.repeats * 2} in
    Then note the session ID (Claude Code: `/status`, or the newest file in ~/.claude/projects;
    Codex: the newest file in ~/.codex/sessions) and add it to `runs.json`:
 
-       {{"arm_id": "X", "session_id": "..."}}
+       {{"arm_id": "X", "session_id": "...", "workspace": "<the printed folder>"}}
+
+   Run the arms in the planned order, one at a time, not side by side.
 
 5. After the last run:
 
        token-autopsy scan --agent {"claude" if a.agent == "claude-code" else "codex"}
+       token-autopsy benchmark verify {rel}/runs.json --yes
        token-autopsy benchmark import {rel}/runs.json
-       token-autopsy benchmark compare {rel}/manifest.json
+       token-autopsy benchmark compare
+
+   `verify` runs the task's frozen checks in each workspace. Agents often chain the done
+   command with others, and the log then cannot show that it passed.
 
 A run you skip or abort still counts: leave it out of `runs.json` and it is stored as cancelled.
 """

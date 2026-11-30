@@ -330,6 +330,8 @@ pub fn runs_file(
                 arm_id: r.arm_id.clone(),
                 session_id: Some(one.session_id.clone()),
                 trace: None,
+                workspace: Some(r.workspace.clone()),
+                verified: None,
             }),
             [] => notes.push(format!(
                 "run {} (arm {}): no session found for its workspace; scan the agent's logs first",

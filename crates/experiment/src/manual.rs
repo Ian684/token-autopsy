@@ -39,6 +39,80 @@ pub struct ManualRun {
     pub session_id: Option<String>,
     #[serde(default)]
     pub trace: Option<String>,
+    /// The folder the agent worked in, for `benchmark verify`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    /// Acceptance checked by the trusted runner in `workspace` after the
+    /// session (written by `benchmark verify`). It takes precedence over
+    /// checks observed in the log, which only match the exact command text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified: Option<Verified>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Verified {
+    /// RFC 3339 time of the runner check.
+    pub at: String,
+    /// check_id → passed (`null` = ran, outcome unknown).
+    pub checks: BTreeMap<String, Option<bool>>,
+}
+
+/// Replaces a run's acceptance status with the runner's. Runs that errored,
+/// were censored or cancelled keep their status: a later check does not
+/// undo a budget stop.
+pub fn apply_verified(
+    mut r: RunResult,
+    spec: &token_autopsy_analysis::progress::AcceptanceSpec,
+    v: &Verified,
+) -> RunResult {
+    use crate::replay::Status;
+    use token_autopsy_analysis::progress::{CheckResult, Provenance};
+    if !matches!(
+        r.status,
+        Status::Succeeded | Status::Failed | Status::Unverified
+    ) {
+        return r;
+    }
+    let results: Vec<CheckResult> = v
+        .checks
+        .iter()
+        .map(|(id, passed)| CheckResult {
+            check_id: id.clone(),
+            passed: *passed,
+            at: Some(v.at.clone()),
+            at_ms: token_autopsy_air::parse_rfc3339_ms(&v.at),
+            provenance: Provenance::Runner,
+            evidence: format!("runner:{}", v.at),
+        })
+        .collect();
+    // Any failed runner check fails the run, required or not: `frozen` is
+    // optional only because a log cannot show it, and a runner can.
+    let status = if v.checks.values().any(|p| *p == Some(false)) {
+        Status::Failed
+    } else {
+        crate::replay::final_status(spec, &results)
+    };
+    r.tokens_to_acceptance = match status {
+        // A pass seen in the log is earlier than the runner's; otherwise the
+        // whole session counts, since the runner checked after it ended.
+        Status::Succeeded => r.tokens_to_acceptance.or(Some(r.tokens_known)),
+        _ => None,
+    };
+    if status != r.status {
+        let msg = format!(
+            "acceptance verified by the runner after the session: {} (log alone: {})",
+            status.as_str(),
+            r.status.as_str()
+        );
+        r.note = if r.note.is_empty() {
+            msg
+        } else {
+            format!("{}; {msg}", r.note)
+        };
+    }
+    r.status = status;
+    r
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -227,6 +301,10 @@ fn import_runs(
             res.input_digest = Some(crate::digest_hex(&bytes, 16));
             res
         };
+        let result = match &r.verified {
+            Some(v) => apply_verified(result, &loaded.spec, v),
+            None => result,
+        };
         runs.push(result);
     }
     // Planned runs that were not done still count in the denominator.
@@ -329,4 +407,122 @@ pub fn register(store: &Store, loaded: &Loaded) -> Result<bool, String> {
             &manifest_record(loaded).to_string(),
         )
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::replay::Status;
+    use token_autopsy_analysis::progress::AcceptanceSpec;
+
+    const SPEC: &str = r#"{"schema":"token-autopsy-acceptance/1","task_id":"T",
+      "checks":[
+        {"check_id":"done","description":"d","weight":3,"required":true,
+         "observe":{"command":"python -m unittest"},
+         "runner":{"argv":["python","-m","unittest"],"timeout_s":60},"expected_exit_code":0},
+        {"check_id":"frozen","description":"f","weight":1,
+         "runner":{"argv":["python","tools/check_frozen.py"],"timeout_s":60},"expected_exit_code":0}]}"#;
+
+    fn spec() -> AcceptanceSpec {
+        AcceptanceSpec::parse(SPEC).unwrap()
+    }
+
+    fn run(status: Status) -> RunResult {
+        let slot = Slot {
+            seq: 0,
+            arm_id: "A".into(),
+            repeat: 0,
+        };
+        let mut r = RunResult::cancelled(&slot, "");
+        r.status = status;
+        r.note.clear();
+        r.tokens_known = 380_500;
+        r
+    }
+
+    fn verified(done: Option<bool>, frozen: Option<bool>) -> Verified {
+        let mut checks = BTreeMap::new();
+        checks.insert("done".into(), done);
+        if let Some(f) = frozen {
+            checks.insert("frozen".into(), Some(f));
+        }
+        Verified {
+            at: "2026-11-30T09:00:00Z".into(),
+            checks,
+        }
+    }
+
+    /// The T03 pilot: the agent chained the done command with others, so the
+    /// log alone left the run unverified although the tests passed.
+    #[test]
+    fn runner_pass_settles_a_chained_command() {
+        let r = apply_verified(
+            run(Status::Unverified),
+            &spec(),
+            &verified(Some(true), Some(true)),
+        );
+        assert_eq!(r.status, Status::Succeeded);
+        assert_eq!(r.tokens_to_acceptance, Some(380_500));
+        assert!(r.note.contains("verified by the runner"));
+    }
+
+    #[test]
+    fn runner_failure_overrides_an_observed_pass() {
+        let mut ok = run(Status::Succeeded);
+        ok.tokens_to_acceptance = Some(200_000);
+        let r = apply_verified(ok, &spec(), &verified(Some(false), Some(true)));
+        assert_eq!(r.status, Status::Failed);
+        assert_eq!(r.tokens_to_acceptance, None);
+    }
+
+    #[test]
+    fn edited_acceptance_files_fail_the_run() {
+        let r = apply_verified(
+            run(Status::Unverified),
+            &spec(),
+            &verified(Some(true), Some(false)),
+        );
+        assert_eq!(
+            r.status,
+            Status::Failed,
+            "frozen is optional for logs, not for the runner"
+        );
+    }
+
+    #[test]
+    fn an_earlier_observed_pass_keeps_its_tokens() {
+        let mut ok = run(Status::Succeeded);
+        ok.tokens_to_acceptance = Some(200_000);
+        let r = apply_verified(ok, &spec(), &verified(Some(true), Some(true)));
+        assert_eq!(r.status, Status::Succeeded);
+        assert_eq!(r.tokens_to_acceptance, Some(200_000));
+        assert!(r.note.is_empty(), "no note when the status is unchanged");
+    }
+
+    #[test]
+    fn unknown_outcome_stays_unverified() {
+        let r = apply_verified(run(Status::Unverified), &spec(), &verified(None, None));
+        assert_eq!(r.status, Status::Unverified);
+    }
+
+    #[test]
+    fn censored_and_cancelled_runs_keep_their_status() {
+        for st in [Status::Censored, Status::Cancelled, Status::Error] {
+            let r = apply_verified(run(st), &spec(), &verified(Some(true), Some(true)));
+            assert_eq!(r.status, st);
+        }
+    }
+
+    #[test]
+    fn runs_file_accepts_workspace_and_verified() {
+        let f = RunsFile::parse(
+            r#"{"schema":"token-autopsy-runs/1","manifest":"manifest.json","runs":[
+              {"arm_id":"A","session_id":"s1","workspace":"E:/ta-runs/A-01",
+               "verified":{"at":"2026-11-30T09:00:00Z","checks":{"done":true,"frozen":null}}}]}"#,
+        )
+        .unwrap();
+        let v = f.runs[0].verified.as_ref().unwrap();
+        assert_eq!(v.checks["done"], Some(true));
+        assert_eq!(v.checks["frozen"], None);
+    }
 }
