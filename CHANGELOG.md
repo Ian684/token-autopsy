@@ -6,6 +6,11 @@ Release binaries are on the GitHub Releases page; every archive is listed in SHA
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-30
+
+### Fixed
+- The Web Studio embedded in the crates.io package is rebuilt from current sources: its help text now names `token-autopsy` commands (0.1.0 shipped a pre-rename build saying `agentdoctor ...`).
+
 ### Added
 - **Task suite v1** (`benchmarks/tasks/`): 12 reproducible Python tasks (bugfix, feature, refactor, test writing, cross-file) with frozen acceptance specs, reference solutions, `verify_suite.py` (run in CI), `prepare.py` for clean workspaces and `new_experiment.py` for manual live A/B experiments.
 - Traditional Chinese README (`README.zh-TW.md`) and a step-by-step guide to the remaining manual work (`docs/guides/USER_TODO.zh-TW.md`).

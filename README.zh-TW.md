@@ -13,7 +13,7 @@
 不需要 API key、不需要帳號、沒有遙測。只讀你的 log，資料不會離開你的電腦。
 
 [![ci](https://github.com/Ian684/token-autopsy/actions/workflows/ci.yml/badge.svg)](https://github.com/Ian684/token-autopsy/actions/workflows/ci.yml)
-**狀態：v0.1.0，1.0 之前的版本。** Linux x86_64、macOS arm64、Windows x86_64 的執行檔放在 [Releases](https://github.com/Ian684/token-autopsy/releases)，附 SHA256SUMS；執行檔沒有程式碼簽章。有 Rust 工具鏈的話，可以用 `cargo install token-autopsy` 從 crates.io 安裝。也可以從原始碼建置，CI 在三個作業系統上都通過。
+**狀態：v0.1.1，1.0 之前的版本。** Linux x86_64、macOS arm64、Windows x86_64 的執行檔放在 [Releases](https://github.com/Ian684/token-autopsy/releases)，附 SHA256SUMS；執行檔沒有程式碼簽章。有 Rust 工具鏈的話，可以用 `cargo install token-autopsy` 從 crates.io 安裝。也可以從原始碼建置，CI 在三個作業系統上都通過。
 
 ![Demo：profiler、浪費偵測、行為圖、Arena 與分享卡（合成資料）](docs/images/demo.gif)
 
