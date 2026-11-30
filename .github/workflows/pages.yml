@@ -3,7 +3,7 @@ name: pages
 # It serves only bundled synthetic data: the snapshot is taken from
 # `token-autopsy dashboard --demo`, which never opens a database
 # (scripts/static-demo/snapshot.py). Needs Settings → Pages → Source:
-# "GitHub Actions".
+# "GitHub Actions" (enabled 2026-11-30).
 on:
   workflow_dispatch:
   push:
