@@ -128,6 +128,10 @@ pub struct CompareInput<'a> {
     pub notes: Vec<String>,
 }
 
+/// Runs per arm below which no CI is computed, whatever the manifest says:
+/// a bootstrap over one or two runs gives a zero-width interval.
+pub const MIN_RUNS_FOR_CI: usize = 5;
+
 pub fn compare(i: CompareInput) -> Comparison {
     const RESAMPLES: usize = 2000;
     let base = arm_stats(i.baseline_id, &i.baseline);
@@ -143,7 +147,8 @@ pub fn compare(i: CompareInput) -> Comparison {
         (Some(a), Some(b)) => Some(b - a),
         _ => None,
     };
-    let exploratory = base.runs < i.min_runs || cand.runs < i.min_runs;
+    let min_runs = i.min_runs.max(MIN_RUNS_FOR_CI);
+    let exploratory = base.runs < min_runs || cand.runs < min_runs;
     let ci = if exploratory {
         None
     } else {
@@ -154,10 +159,19 @@ pub fn compare(i: CompareInput) -> Comparison {
     reasons.extend(i.notes.iter().cloned());
     let rate = |s: &ArmStats| s.success_rate.unwrap_or(0.0);
     let per_run = |s: &ArmStats| s.regressions as f64 / s.runs.max(1) as f64;
+    // With no observed success in either arm, "quality maintained" would only
+    // mean both arms are equally unverified: not evidence of anything.
+    let any_success = base.successes + cand.successes > 0;
     let quality = comparable
+        && any_success
         && rate(&cand) + 1e-12 >= rate(&base) - i.margin
         && per_run(&cand) <= per_run(&base) + 1e-12;
-    if comparable && !quality {
+    if comparable && !any_success {
+        reasons.push(
+            "no run passed acceptance in either arm (failed or unverified): quality cannot be judged"
+                .into(),
+        );
+    } else if comparable && !quality {
         reasons.push(format!(
             "success rate {:.0}% vs baseline {:.0}% (margin {:.0} points), regressions per run {:.2} vs {:.2}",
             rate(&cand) * 100.0,
@@ -174,13 +188,12 @@ pub fn compare(i: CompareInput) -> Comparison {
     };
     let verdict = if !comparable {
         Verdict::NotComparable
+    } else if !any_success {
+        Verdict::ObservedTrend
     } else if !quality {
         Verdict::QualityNotMaintained
     } else if exploratory {
-        reasons.push(format!(
-            "fewer than {} runs per arm: exploratory",
-            i.min_runs
-        ));
+        reasons.push(format!("fewer than {min_runs} runs per arm: exploratory"));
         Verdict::ObservedTrend
     } else {
         match ci {
@@ -320,6 +333,45 @@ mod tests {
         // Failures stay in the denominator.
         assert_eq!(c.candidate.runs, 12);
         assert!((c.candidate.success_rate.unwrap() - 8.0 / 12.0).abs() < 1e-9);
+    }
+
+    /// The T03 pilot (2026-11-30): one unverified run per arm and a manifest
+    /// asking for only 1 run per arm was reported as a verified improvement.
+    #[test]
+    fn one_unverified_run_per_arm_never_verifies() {
+        let a = [run("A", Status::Unverified, 380_500, 0)];
+        let b = [run("B", Status::Unverified, 378_398, 0)];
+        let mut inp = input(&a, &b, "live", true);
+        inp.min_runs = 1;
+        let c = compare(inp);
+        assert_eq!(c.verdict, Verdict::ObservedTrend);
+        assert!(c.delta_ci95.is_none());
+        assert_eq!(c.savings_ratio, None);
+        assert!(c.reasons.iter().any(|r| r.contains("no run passed")));
+    }
+
+    #[test]
+    fn a_manifest_cannot_lower_the_runs_needed_for_a_ci() {
+        let (a, b) = arms(3, 6_000, 0);
+        let mut inp = input(&a, &b, "live", true);
+        inp.min_runs = 1;
+        let c = compare(inp);
+        assert_eq!(c.verdict, Verdict::ObservedTrend);
+        assert!(c.delta_ci95.is_none());
+        assert!(c.reasons.iter().any(|r| r.contains("fewer than 5 runs")));
+    }
+
+    #[test]
+    fn no_success_in_either_arm_never_verifies() {
+        let a: Vec<_> = (0..12)
+            .map(|i| run("A", Status::Failed, 10_000 + i * 100, 0))
+            .collect();
+        let b: Vec<_> = (0..12)
+            .map(|i| run("B", Status::Failed, 6_000 + i * 100, 0))
+            .collect();
+        let c = compare(input(&a, &b, "live", true));
+        assert_eq!(c.verdict, Verdict::ObservedTrend);
+        assert_eq!(c.savings_ratio, None);
     }
 
     #[test]

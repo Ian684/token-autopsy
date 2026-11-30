@@ -6,6 +6,9 @@ Release binaries are on the GitHub Releases page; every archive is listed in SHA
 
 ## [Unreleased]
 
+### Fixed
+- `benchmark compare` reported `verified_improvement` for the T03 pilot (1 run per arm, both unverified). A CI now needs at least 5 runs per arm whatever the manifest sets, and no verdict beyond `observed_trend` is given when no run passed acceptance in either arm.
+
 ## [0.1.1] - 2026-11-30
 
 ### Fixed

@@ -26,7 +26,10 @@ Open, needing the user (step by step in docs/guides/USER_TODO.zh-TW.md):
 - Recall pass completed: every eligible session reviewed (16), 0 with missed waste [0.00, 0.19].
 - crates.io 0.1.0: `cargo install` works and the Web Studio opens, but it embeds a pre-rename web build (help text says `agentdoctor …`). The publish script now refuses a stale web build. A 0.1.1 needs the maintainer's approval.
 - Second batch (held-out, 2026-11-30): the one new working session (409 tool calls) produced no shown finding, so there was nothing to label for precision (n=0). Its recall review found no missed waste. A pilot live A/B (T03, Claude Code, 1 run per arm) is registered and its workspaces are prepared; the maintainer runs it.
-- Next: keep collecting sessions for held-out labels; run the A/B pilot, then size the full A/B from its token use.
+- A/B pilot run (2026-11-30, T03, Claude desktop app, 1 run per arm). Both runs fixed the bug: frozen tests pass and the tests are untouched (checked with `progress run`). Per run, about 380k known tokens: about 30k cache writes, about 1.2k output, the rest cache reads of a roughly 75k-token base context. That is about $0.33 API-equivalent per run. B used 2,102 tokens fewer than A, which is noise at n=1.
+- Bug found and fixed: `benchmark compare` called this pilot a `verified_improvement`. It now needs at least 5 runs per arm and at least one success.
+- Open: the import only counts a run as succeeded when the agent ran exactly `python -m unittest`. Both pilot agents chained it with other commands, so both runs show as "unverified" although they passed. Runner-verified results (`progress run`) should feed the import before a full A/B.
+- Next: connect runner-verified acceptance to imported runs, then a full A/B (about 10 runs per arm, about 7.6M tokens, mostly cache reads).
 
 ## Update 2026-11-29 (twenty-third round): reference E8, task suite, live runner, crates.io dry run
 - E8 on GitHub's 4-vCPU/15 GiB runner (reference class): 100k events in 3.3 s, worst warm p95 64 ms, 61 MiB RSS at 1M; all §9 targets met.
