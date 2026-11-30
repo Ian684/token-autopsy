@@ -15,6 +15,8 @@ token-autopsy dashboard --demo    # the Web Studio, in your browser
 
 ![Demo: profiler, waste findings, behavior graph, arena and share card (synthetic data)](docs/images/demo.gif)
 
+**[Try the online demo](https://ian684.github.io/token-autopsy/)**: the Web Studio on synthetic data, read-only, nothing to install.
+
 ## In 30 seconds
 
 - **Problem.** Claude Code and Codex spend hundreds of thousands of tokens on a single task. Their logs do not say which tokens were wasted, or what progress they bought.

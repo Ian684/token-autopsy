@@ -1,13 +1,25 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import type { Client, DataLabel, Filters } from "./api";
+import { STATIC_DEMO, type Client, type DataLabel, type Filters } from "./api";
 import { numberLocale, translator, type Lang, type T } from "./i18n";
 
 // ---------- routing: path + query string (filters live in the URL) ----------
 
 export type Loc = { path: string; params: URLSearchParams };
 
+// The static online demo is served from a sub-path (GitHub Pages) with no
+// fallback for unknown paths, so it keeps the route in the hash: #/health?x=1.
+function current(): { path: string; search: string } {
+  if (STATIC_DEMO) {
+    const h = window.location.hash.slice(1);
+    const i = h.indexOf("?");
+    return { path: (i < 0 ? h : h.slice(0, i)) || "/", search: i < 0 ? "" : h.slice(i) };
+  }
+  return { path: window.location.pathname || "/", search: window.location.search };
+}
+
 function readLoc(): Loc {
-  return { path: window.location.pathname || "/", params: new URLSearchParams(window.location.search) };
+  const c = current();
+  return { path: c.path, params: new URLSearchParams(c.search) };
 }
 
 export function useLoc(): Loc {
@@ -15,9 +27,11 @@ export function useLoc(): Loc {
   useEffect(() => {
     const on = () => setLoc(readLoc());
     window.addEventListener("popstate", on);
+    window.addEventListener("hashchange", on);
     window.addEventListener("ad:navigate", on);
     return () => {
       window.removeEventListener("popstate", on);
+      window.removeEventListener("hashchange", on);
       window.removeEventListener("ad:navigate", on);
     };
   }, []);
@@ -28,12 +42,14 @@ const FILTER_KEYS = ["agent", "since", "until"] as const;
 
 /** Navigate, keeping the global filters unless overridden. */
 export function navigate(path: string, params: Record<string, string | null | undefined> = {}, keepFilters = true) {
-  const cur = new URLSearchParams(window.location.search);
+  const cur = new URLSearchParams(current().search);
   const next = new URLSearchParams();
   if (keepFilters) for (const k of FILTER_KEYS) { const v = cur.get(k); if (v) next.set(k, v); }
   for (const [k, v] of Object.entries(params)) { if (v) next.set(k, v); else next.delete(k); }
   const qs = next.toString();
-  window.history.pushState(null, "", path + (qs ? `?${qs}` : ""));
+  const target = path + (qs ? `?${qs}` : "");
+  if (STATIC_DEMO) window.history.pushState(null, "", `#${target}`);
+  else window.history.pushState(null, "", target);
   window.dispatchEvent(new Event("ad:navigate"));
 }
 

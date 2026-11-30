@@ -15,6 +15,8 @@ token-autopsy dashboard --demo    # 在瀏覽器打開 Web Studio
 
 ![Demo：profiler、浪費偵測、行為圖、Arena 與分享卡（合成資料）](docs/images/demo.gif)
 
+**[線上 demo](https://ian684.github.io/token-autopsy/)**：用合成資料的唯讀 Web Studio，不用安裝。
+
 ## 30 秒看懂
 
 - **問題：** Claude Code 和 Codex 做一個任務常常要花幾十萬 token。log 不會告訴你哪些 token 是浪費的，也不會告訴你換到了多少進度。
