@@ -25,7 +25,8 @@ Open, needing the user (step by step in docs/guides/USER_TODO.zh-TW.md):
 - R09 oversized tool output added (ADR-0028). A first version that flagged every truncation was wrong: it caught agents limiting their own output. As shipped, 35 findings remain; 20 sampled gave precision 0.65 overall and 0.71 at medium (AI-assisted).
 - Recall pass completed: every eligible session reviewed (16), 0 with missed waste [0.00, 0.19].
 - crates.io 0.1.0: `cargo install` works and the Web Studio opens, but it embeds a pre-rename web build (help text says `agentdoctor …`). The publish script now refuses a stale web build. A 0.1.1 needs the maintainer's approval.
-- Next: label new findings from later sessions as they appear (R01–R06 now flag very little), and the live A/B (maintainer).
+- Second batch (held-out, 2026-11-30): the one new working session (409 tool calls) produced no shown finding, so there was nothing to label for precision (n=0). Its recall review found no missed waste. A pilot live A/B (T03, Claude Code, 1 run per arm) is registered and its workspaces are prepared; the maintainer runs it.
+- Next: keep collecting sessions for held-out labels; run the A/B pilot, then size the full A/B from its token use.
 
 ## Update 2026-11-29 (twenty-third round): reference E8, task suite, live runner, crates.io dry run
 - E8 on GitHub's 4-vCPU/15 GiB runner (reference class): 100k events in 3.3 s, worst warm p95 64 ms, 61 MiB RSS at 1M; all §9 targets met.
