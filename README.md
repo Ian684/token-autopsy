@@ -159,6 +159,10 @@ Install from source and uninstall: [docs/release/INSTALL.md](docs/release/INSTAL
 
 Checks: `scripts/check.sh` or `scripts/check.ps1` (web: frozen-lockfile install, typecheck, tests, build; Rust: fmt, clippy `-D warnings`, tests).
 
+## Other work
+
+[Confsequence](https://github.com/Ian684/Confsequence) traces configuration values across Docker Compose, dotenv, Dockerfile and Python/Pydantic, and finds and verifies counterexamples and repairs offline.
+
 ## License
 
 Apache-2.0

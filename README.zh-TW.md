@@ -154,6 +154,10 @@ cargo build --release -p token-autopsy
 
 檢查：`scripts/check.sh` 或 `scripts/check.ps1`（web：frozen-lockfile 安裝、型別檢查、測試、建置；Rust：fmt、clippy `-D warnings`、測試）。
 
+## 其他作品
+
+[Confsequence](https://github.com/Ian684/Confsequence)：在 Docker Compose、dotenv、Dockerfile 和 Python/Pydantic 之間追蹤設定值的來源，並在離線狀態下找出、驗證反例與修正。
+
 ## 授權
 
 Apache-2.0
