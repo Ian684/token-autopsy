@@ -18,7 +18,7 @@ token-autopsy-report = { path = "crates/report", version = "0.1.1" }
 token-autopsy-experiment = { path = "crates/experiment", version = "0.1.1" }
 token-autopsy-server = { path = "crates/server", version = "0.1.1" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1.0.140"
+serde_json = "1.0.157"
 sha2 = "0.11"
 rusqlite = { version = "0.43", features = ["bundled"] }
 clap = { version = "4.6", features = ["derive"] }
