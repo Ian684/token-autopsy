@@ -1,33 +1,22 @@
-# Competition
+# Competition Materials
 
-This directory contains competition-related materials for the Fault-V project, including project proposals, technical reports, posters, presentation slides, and demonstration resources.
-
-## Overview
-
-Fault-V is a hardware-oriented research and development project. This directory documents its participation in academic, engineering, and technology competitions.
+This directory contains competition-related documents and presentation materials associated with this project.
 
 ## Contents
 
 - Project proposals
-- Technical documentation
+- Technical reports
 - Competition posters
 - Presentation slides
-- Demonstration materials
-- Competition results and awards
+- Supplementary demonstration materials
 
-## Purpose
+## Organization
 
-The purpose of this directory is to:
+Materials are organized by competition and year to document the project's development and technical presentation at different stages.
 
-- Document the development and evolution of Fault-V.
-- Organize competition submissions and presentation materials.
-- Provide references for technical demonstrations and evaluations.
-- Maintain a structured record of the project's achievements.
+## Notes
 
-## Notice
-
-Competition materials may differ from the latest development version of Fault-V due to submission deadlines and competition-specific requirements.
-
-Only publicly shareable materials are included in this directory.
-
-For the latest implementation, technical specifications, and development progress, please refer to the main repository.
+- Competition materials represent the project version at the time of submission.
+- Technical specifications and experimental results may differ from the latest implementation.
+- Materials are made publicly available after the relevant competition has concluded, subject to competition rules.
+- For the latest implementation and technical documentation, please refer to the main repository.
