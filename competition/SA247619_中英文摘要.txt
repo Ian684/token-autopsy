@@ -1,0 +1,3 @@
+﻿AI程式代理消耗大量Token，卻難以衡量實際進度。Token Autopsy整合守恆歸因、行為圖譜、浪費偵測、驗收進度及A/B實驗。支援Claude Code與Codex，經真實日誌及42組合成情境驗證，以本機化、證據導向分析協助開發者掌握資源與成果。
+
+Token Autopsy is a local-first profiler for AI coding agents. It combines conserved token accounting, behavior analysis, waste detection, acceptance tracking and A/B testing. Evaluated on real logs and 42 synthetic scenarios, it makes AI development measurable without additional model inference.
