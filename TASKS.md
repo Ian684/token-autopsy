@@ -3,6 +3,35 @@
 Status: TODO / IN_PROGRESS / BLOCKED / VERIFIED / DEFERRED. VERIFIED requires reproducible evidence (command + result).
 I/D/T/S = contribution to Innovation / Depth / Token efficiency / Stars (H/M/L).
 
+## P4-WINDOW · Phase 4 follow-up · VERIFIED · 2026-12-14
+
+Owner: Codex. Depends on P4-ORDER. I/D/T/S M/H/M/M. Keep recent attempts
+when an unfinished failure group expires. The two retry paths share the
+same boundary test. Completed findings must have disjoint evidence.
+See STATUS and the R06 labelled_false_positives regression tests.
+
+## P4-ORDER · Phase 4 follow-up · VERIFIED · 2026-12-14
+
+Owner: Codex. Depends on tool result pairing and markers. I/D/T/S M/H/H/M.
+Exclude initial in-flight calls from repeat impact and bound both R06 forms.
+Evidence: `cargo test -p token-autopsy-bench --test labelled_false_positives`
+and STATUS. Evaluation covers synthetic logs only.
+
+## P3-COST · Phase 3 follow-up · VERIFIED · 2026-12-13
+
+Owner: Codex. Depends on P3-07. I/D/T/S M/H/M/M. Show full coverage and
+four components across CLI, JSON and offline HTML. Evidence: pricing tests,
+`usage_cost_with_user_price_table_and_date_filter`, redacted report test,
+and README demo. STATUS lists verification and remaining limits.
+
+## P2-COUNTERS · Phase 2 follow-up · VERIFIED · 2026-12-13
+
+Owner: Codex. Depends on Codex ingestion and SQLite. I/D/T/S L/H/M/M.
+Distinct 12- and 22-token deltas survive incomplete counters, while repeated
+valid snapshots and copied files do not inflate totals. Evidence: adapter
+schema tests and store golden test `incomplete_codex_snapshots_survive_import_and_replay`.
+See STATUS for commands, results and the historical import limitation.
+
 ## Phase 0 — Discovery
 
 | ID | Task | I/D/T/S | Acceptance | Status | Evidence / gap |

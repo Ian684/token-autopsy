@@ -188,3 +188,39 @@ Goals: I high (profiler that refuses to invent numbers) · D high (conservation 
 ## ADR-0008 · 2026-11-27 · Accepted
 **Scan authorization** is recorded per (provider, canonical folder) in `authorized_roots`. The first scan needs `--allow`, and later scans of the same folder do not.
 Goals: I low · D med · T low · S high (trust, a privacy-first UX).
+
+## 2026-12-13 · Codex cumulative fingerprint eligibility
+
+An empty or partial snapshot can be constant while usage changes. Require
+an unsigned total or both input and output counts before hashing the original
+snapshot. This preserves existing keys for complete counters. Otherwise reuse
+the flagged line digest fallback. A timestamp change can defeat that fallback,
+so the data cannot establish an exact request count in every degraded log.
+I low (existing fallback), D high (cross-chunk and SQLite invariants),
+T medium (prevents hidden usage), S medium (trust in reported totals).
+
+## 2026-12-13 · Per-model coverage alongside priced totals
+
+Preserve the priced-only by_model map for existing readers. Use a separate
+array so missing names remain null and cannot collide with a named model.
+Calculate components once at the applicable rate and round after summation.
+I medium (coverage in comparisons), D high (exact arithmetic and missing data),
+T medium (cache visibility), S medium (reproducible demo). Cost: extra per-model
+aggregates. Time-dependent pricing remains outside this change.
+
+## 2026-12-14 · Use observed result order (rules 0.3)
+
+The first completed call can supply a baseline even when it started second.
+Use event positions already paired by the analyzer. No extra log data is
+stored. Bound R06 runs from their first call to avoid indefinitely chained
+gaps. I medium (reuse eligibility), D high (out-of-order evidence),
+T high (impact excludes the initial batch), S medium (explainable findings).
+Tradeoff: incomplete logs and boundary-spanning bursts can reduce recall.
+
+## 2026-12-14 · Slide unfinished R06 groups only
+
+Dropping all attempts on expiry hid short bursts close to the boundary.
+Keep the still-valid suffix until the group qualifies. Once a qualifying
+group expires, close it without sharing evidence with the next one.
+I medium (window policy), D high (both retry paths), T medium (missed retry
+evidence), S medium (explainable time bounds). No new persisted state.

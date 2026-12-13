@@ -1,6 +1,68 @@
 # STATUS
 
-_Last updated: 2026-11-29_
+_Last updated: 2026-12-14_
+
+## Retry window follow-up (P4-WINDOW, 2026-12-14)
+
+The new boundary test failed before the fix (zero findings instead of one).
+Both retry forms now report the last three attempts at 1795, 1805 and
+1815 seconds. A separate test checks that two completed groups share no
+event IDs. All 18 labelled_false_positives tests passed.
+
+Windows x64 exit 0: `cargo fmt --all -- --check`, `cargo test --workspace --offline --locked --no-fail-fast`
+(221 passed, one ignored helper), `cargo clippy --workspace --all-targets --offline --locked -- -D warnings`,
+`cargo build --release --locked --offline -p token-autopsy`, and
+`target/debug/token-autopsy-bench.exe` (unchanged synthetic output).
+CLI smoke checks and `pnpm run e2e` with TOKEN_AUTOPSY_BIN pointing to the
+extracted build passed (19 browser tests). Real-world recall remains unmeasured
+for this change. Next: validate against independently reviewed retry sequences.
+
+## Waste rules 0.3 (P4-ORDER)
+
+Windows x64, local synthetic verification only. Four parallel-call tests
+failed before the R01/R02 fix. Two additional R06 tests reproduced window
+and compaction errors. All 16 labelled_false_positives tests now pass,
+including two new controls for absent results and a short event window.
+
+Exit 0: `cargo fmt --all -- --check`, `cargo test --workspace --offline --locked --no-fail-fast`
+(219 passed, one intentionally ignored fake-agent entry), `cargo clippy --workspace --all-targets --offline --locked -- -D warnings`,
+`cargo build --release --offline --locked -p token-autopsy`, and
+`target/debug/token-autopsy-bench.exe`. E2/E5/E4 output matched the pre-change
+run byte for byte. E2 high confidence had TP/FP/FN 19/0/0 across 42 scenarios,
+7/0/0 on the 21 held out. These scenarios do not establish real-world precision.
+
+In apps/web: pnpm run typecheck, lint, test (8), build and e2e (19) exited 0.
+All 19 E2E cases also passed against the extracted optimized Windows binary.
+CLI scan and diagnose on synthetic parallel, mixed and serial traces returned
+0, 1 and 1 R01 findings respectively. No remote CI result assumed.
+Next: independently label authorized traces with overlapping calls.
+
+## Model cost breakdown (P3-COST, 2026-12-13)
+
+Verified locally on Windows. The README demo command priced 24/28 requests
+at fictional rates for a subtotal of USD 0.019455. Edge rendered all four
+groups at desktop width and the document fit a 390 px viewport with a
+scrollable table. No private data or live pricing calls. Remote CI unverified.
+
+Exit 0: `cargo fmt --all -- --check`, `cargo test --workspace --locked --offline --no-fail-fast`
+(211 passed, one ignored helper), `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`.
+In apps/web, pnpm run typecheck, lint, test (8), build and e2e (19) each exited 0.
+Next: evaluate dated price histories before comparing periods with rate changes.
+
+## Codex accounting follow-up (P2-COUNTERS)
+
+Base 1c5c40d, Windows, synthetic logs only. Before the fix the new chunk test
+failed on an empty cumulative object (one false duplicate). After the fix,
+two successive CLI scans of a synthetic folder returned 2 requests and 34
+tokens (30 input + 4 output) each. A copied file also passes the SQLite test.
+
+Local verification (exit 0 each):
+- `cargo fmt --all -- --check`, `cargo test --workspace --locked --offline` (209 passed, one intentionally ignored fake-agent entry point), `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`.
+- In apps/web: `pnpm install --frozen-lockfile --ignore-scripts`, `pnpm run typecheck`, `pnpm run lint`, `pnpm run test` (8), `pnpm run build`, `pnpm run e2e` (19).
+
+No historical database migration. Previously skipped records are not backfilled
+by incremental scans. Next check: compare a fresh import with a prior database
+on an authorized sample. Remote CI and real logs were not exercised here.
 
 ## Current phase
 Spec AGENTS.md v1.1. All coding tasks that need nothing from the user are done:

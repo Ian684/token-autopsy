@@ -132,11 +132,28 @@ token-autopsy dashboard          # 你掃描進來的資料
 
 在作者自己的 log 上，Codex（47 天，含壓縮與封存的 session）與 Claude Code（14 天）的每日總量，每個可比較欄位都與 [ccusage](https://github.com/ccusage/ccusage) 20.1.2 相同。方法以及這次比對抓出的三個 bug 寫在 [benchmarks/results/E1-ccusage-2026-11-27.md](benchmarks/results/E1-ccusage-2026-11-27.md)。
 
+## 平行呼叫如何計算
+
+同時送出三次讀檔，在第一個結果回來前不會被判為重複讀取。若結果回來後又讀了兩次相同且未變動的內容，只有後兩次會列入估算。失敗重試也會在上下文壓縮或超出時間與事件範圍後重新計算。詳見[偵測規則](docs/algorithms/waste-rules.md)。
+
+## 比較各模型費用
+
+在專案根目錄執行以下指令，即可用內附的虛構費率產生離線報告。
+
+```sh
+token-autopsy report --demo --prices pricing/demo.json --out cost-demo.html
+```
+
+範例的 28 筆請求中有 24 筆可估價，其餘 4 筆缺少用量、模型名稱或價格。比較小計前，請先查看報告或 `usage --cost` 列出的估價比例。輸入欄只計未快取的部分，快取寫入合併兩種保存期限的金額。各欄獨立四捨五入。
+
+JSON 的 `cost.model_breakdown` 列出所有模型、請求數、無法估價的原因與美元明細。如果某個模型完全無法估價，該列的 `usd` 為 null。原有的 `by_model` 仍只計入可估價的請求。
+
 ## 計算規則
 
 - token 拆成互斥的幾部分：未快取輸入、cache read、cache write、輸出。reasoning 視為輸出的**子集**，不會另外加上去。
 - 缺少的欄位是 **Unknown**，不是 0。總量顯示為 `已知值 + N 筆 unknown`。
 - 重複寫入的 log、每個 content block 各寫一次的重複、串流更新，都依 request key 去重。
+- Codex 的 `token_count` 若缺少有效的累計總數，且累計輸入與輸出不齊全，會改用整行紀錄的雜湊值去重，並標記 `no_cumulative_fingerprint`。完全相同的行仍會合併，但同一筆用量若以不同時間戳重送，可能重複計算。
 - 各家的 log 格式不是穩定 API。見 [docs/adapters/observed-formats-2026-11.md](docs/adapters/observed-formats-2026-11.md)。
 
 ## 隱私

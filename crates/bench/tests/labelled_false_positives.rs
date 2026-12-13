@@ -69,6 +69,9 @@ impl Log {
         );
     }
     fn findings(&self) -> Vec<Finding> {
+        self.findings_with(&Config::default())
+    }
+    fn findings_with(&self, cfg: &Config) -> Vec<Finding> {
         // Tests run in parallel: every trace gets its own folder.
         static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let k = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -98,7 +101,7 @@ impl Log {
             .collect();
         let rows = store.usage_rows(&f).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
-        diagnose_session("s", &evs, &rows, &Config::default())
+        diagnose_session("s", &evs, &rows, cfg)
     }
 }
 
@@ -412,5 +415,196 @@ fn r09_oversized_output_needs_a_large_shown_part() {
             format!("Warning: truncated output (original token count: 60000)\n{big}")
         ),
         Some(Level::Low)
+    );
+}
+
+// Calls in the initial batch cannot reuse an answer that has not arrived yet.
+fn repeat_trace(name: &str, input: Value, followups: u64) -> Vec<Finding> {
+    let mut log = Log::default();
+    let ids: Vec<_> = (0..3).map(|at| log.call(at, name, input.clone())).collect();
+    // Completions deliberately arrive in a different order from dispatch.
+    for (at, i) in [1, 2, 0].into_iter().enumerate() {
+        log.result(4 + at as u64, &ids[i], json!("same"), false);
+    }
+    for n in 0..followups {
+        log.step(10 + 5 * n, name, input.clone(), "same", false);
+    }
+    log.findings()
+}
+
+#[test]
+fn parallel_reads_are_not_sequential_retries() {
+    for n in 0..=1 {
+        let f = repeat_trace("Read", json!({"file_path":"/w/lib.rs"}), n);
+        assert!(!rules(&f).contains(&"R01"), "{f:?}");
+    }
+}
+
+#[test]
+fn parallel_commands_are_not_sequential_retries() {
+    for n in 0..=1 {
+        let f = repeat_trace("Bash", json!({"command":"git status"}), n);
+        assert!(!rules(&f).contains(&"R02"), "{f:?}");
+    }
+}
+
+#[test]
+fn only_calls_after_the_first_result_contribute_to_repeat_impact() {
+    for (rule, name, input) in [
+        ("R01", "Read", json!({"file_path":"/w/lib.rs"})),
+        ("R02", "Bash", json!({"command":"git status"})),
+    ] {
+        let findings = repeat_trace(name, input, 2);
+        let f = findings.iter().find(|f| f.rule_id == rule).unwrap();
+        assert_eq!(f.event_ids.len(), 6);
+        assert_eq!(f.redundant_event_ids.len(), 4);
+        assert_eq!(f.impact.estimated_context_tokens, Some(2));
+        assert!(
+            f.counterevidence
+                .iter()
+                .any(|e| e.contains("2 overlapping"))
+        );
+    }
+}
+
+#[test]
+fn a_fast_second_call_can_supply_the_first_reusable_result() {
+    let mut log = Log::default();
+    let input = json!({"file_path":"/w/lib.rs"});
+    let slow = log.call(0, "Read", input.clone());
+    let fast = log.call(1, "Read", input.clone());
+    log.result(2, &fast, json!("same"), false);
+    log.step(3, "Read", input.clone(), "same", false);
+    log.step(6, "Read", input, "same", false);
+    log.result(9, &slow, json!("same"), false);
+    let findings = log.findings();
+    let f = findings.iter().find(|f| f.rule_id == "R01").unwrap();
+    assert_eq!(f.time_window.0, Some(ts(1)));
+    assert_eq!(f.redundant_event_ids.len(), 4);
+}
+
+#[test]
+fn r06_separate_work_is_not_one_failure_storm() {
+    for (times, compact, expected) in [
+        ([0, 10, 20], false, true),
+        ([0, 10, 20], true, false),
+        ([0, 10, 7200], false, false),
+        ([0, 900, 1800], false, true),
+        ([0, 900, 1801], false, false),
+    ] {
+        let mut log = Log::default();
+        for (i, at) in times.into_iter().enumerate() {
+            if compact && i == 2 {
+                log.lines.push(
+                    json!({"type":"system","subtype":"compact_boundary",
+                    "sessionId":"s","uuid":"compact","timestamp":ts(at-1)})
+                    .to_string(),
+                );
+            }
+            log.bash(
+                at,
+                "git status",
+                "Exit code 128\nfatal: not a git repository",
+                true,
+            );
+        }
+        assert_eq!(
+            rules(&log.findings()).contains(&"R06"),
+            expected,
+            "times={times:?} compact={compact}"
+        );
+    }
+}
+
+#[test]
+fn r06_interleaved_failures_cannot_extend_the_window_indefinitely() {
+    let mut log = Log::default();
+    for at in [0, 1000, 2000] {
+        log.bash(
+            at,
+            "git status",
+            "Exit code 128\nfatal: not a git repository",
+            true,
+        );
+        log.bash(at + 5, "ls src", "ok", false);
+    }
+    assert!(!rules(&log.findings()).contains(&"R06"));
+}
+
+#[test]
+fn calls_without_a_recorded_result_have_no_reuse_evidence() {
+    let mut log = Log::default();
+    for at in [0, 5, 10] {
+        log.call(at, "Read", json!({"file_path":"/w/lib.rs"}));
+    }
+    assert!(!rules(&log.findings()).contains(&"R01"));
+}
+
+#[test]
+fn event_budget_limits_both_retry_forms_even_when_close_in_time() {
+    for interleaved in [false, true] {
+        let mut log = Log::default();
+        for t in [0, 10, 20] {
+            log.bash(
+                t,
+                "git status",
+                "Exit code 128\nfatal: not a git repository",
+                true,
+            );
+            if interleaved {
+                log.bash(t + 4, "ls src", "ok", false);
+            }
+        }
+        assert!(rules(&log.findings()).contains(&"R06"));
+        let short = Config {
+            window_events: 3,
+            ..Config::default()
+        };
+        assert!(!rules(&log.findings_with(&short)).contains(&"R06"));
+    }
+}
+
+#[test]
+fn r06_expired_attempt_does_not_hide_a_new_burst() {
+    for interleaved in [false, true] {
+        let mut log = Log::default();
+        for at in [0, 1795, 1805, 1815] {
+            log.bash(
+                at,
+                "git status",
+                "Exit code 128\nfatal: not a git repository",
+                true,
+            );
+            if interleaved {
+                log.bash(at + 3, "ls src", "ok", false);
+            }
+        }
+        let findings = log.findings();
+        let storms: Vec<_> = findings.iter().filter(|f| f.rule_id == "R06").collect();
+        assert_eq!(storms.len(), 1, "interleaved={interleaved}");
+        assert_eq!(storms[0].time_window, (Some(ts(1795)), Some(ts(1815))));
+        assert_eq!(storms[0].redundant_event_ids.len(), 4);
+    }
+}
+
+#[test]
+fn r06_completed_windows_do_not_reuse_evidence() {
+    let mut log = Log::default();
+    for at in [0, 1790, 1800, 1810, 1820, 1830] {
+        log.bash(
+            at,
+            "git status",
+            "Exit code 128\nfatal: not a git repository",
+            true,
+        );
+    }
+    let findings = log.findings();
+    let storms: Vec<_> = findings.iter().filter(|f| f.rule_id == "R06").collect();
+    assert_eq!(storms.len(), 2);
+    assert!(
+        storms[0]
+            .event_ids
+            .iter()
+            .all(|id| !storms[1].event_ids.contains(id))
     );
 }

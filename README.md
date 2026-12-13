@@ -137,11 +137,37 @@ Security:
 
 On the author's own logs, per-day totals for Codex (47 days, including compressed and archived sessions) and Claude Code (14 days) equal [ccusage](https://github.com/ccusage/ccusage) 20.1.2 on every comparable field. The method and the three bugs the comparison exposed are in [benchmarks/results/E1-ccusage-2026-11-27.md](benchmarks/results/E1-ccusage-2026-11-27.md).
 
+## How parallel calls are counted
+
+Three reads launched together produce no repeat warning. If two more reads
+of the same unchanged content start after the first result, only those two
+contribute to estimated impact. Failure retries are grouped within one
+context epoch and a bounded window. See [the rules](docs/algorithms/waste-rules.md).
+
+## Compare model costs
+
+Run this from the repository root with the included fictional rates.
+
+```sh
+token-autopsy report --demo --prices pricing/demo.json --out cost-demo.html
+```
+
+The demo prices 24 of 28 requests. The remaining four have missing usage,
+an unknown model or no rate. In the report and `usage --cost`, check the
+priced fraction before comparing subtotals. Input excludes cache reads and
+writes. Cache writes include both TTL tiers. Components are rounded separately.
+
+JSON adds `cost.model_breakdown` for all models. Each row has a nullable
+model, request counts, unpriced reasons and decimal USD amounts. When no
+request can be priced, the row's `usd` is null. The original `by_model`
+still includes only priced requests.
+
 ## Accounting rules
 
 - Tokens are split into mutually exclusive parts: uncached input, cache read, cache write and output. Reasoning is shown as a **subset** of output and never added on top.
 - A missing field is **Unknown**, not 0. Totals are shown as `known + N unknown`.
 - Repeated log emissions, per-content-block duplicates and stream updates are deduplicated by request key.
+- For Codex `token_count`, a cumulative snapshot needs a numeric total or both input and output counts. Otherwise the adapter uses a digest of the log line and flags `no_cumulative_fingerprint`. Identical lines still collapse, but a repeated emission with a different timestamp can count twice.
 - Provider log formats are not a stable API. See [docs/adapters/observed-formats-2026-11.md](docs/adapters/observed-formats-2026-11.md).
 
 ## Privacy

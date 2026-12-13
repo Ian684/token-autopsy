@@ -19,7 +19,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use token_autopsy_air::{Usage, parse_rfc3339_ms};
 
-pub const RULE_VERSION: &str = "0.2";
+pub const RULE_VERSION: &str = "0.3";
 
 /// Thresholds are configurable starting points, not validated constants (§6.3).
 #[derive(Debug, Clone, Serialize)]
@@ -262,9 +262,11 @@ fn est_tokens(calls: &[&Call]) -> Impact {
 }
 
 fn markers_between(s: &Session, a: usize, b: usize, kind: Marker) -> usize {
-    s.markers
+    let start = s.markers.partition_point(|m| m.0 <= a);
+    s.markers[start..]
         .iter()
-        .filter(|(p, k, _)| *k == kind && *p > a && *p < b)
+        .take_while(|m| m.0 < b)
+        .filter(|(_, k, _)| *k == kind)
         .count()
 }
 
@@ -316,6 +318,16 @@ fn make(
         recommendation_id,
         limitations,
     }
+}
+
+/// Anchor the window at the first call. A chain of short gaps must not
+/// keep a finding alive across unrelated work. Positions are in log order.
+fn within_window(first: &Call, current: &Call, cfg: &Config) -> bool {
+    current.pos - first.pos <= cfg.window_events
+        && match (first.ts_ms, current.ts_ms) {
+            (Some(a), Some(b)) => (0..=cfg.window_ms).contains(&b.saturating_sub(a)),
+            _ => true,
+        }
 }
 
 /// R01 (reads) and R02 (commands/searches): identical repeats with no state change.
@@ -405,14 +417,10 @@ fn repeats(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
             let entry = groups
                 .entry(target.clone())
                 .or_insert_with(|| (state.clone(), vec![]));
-            let within = entry.1.first().is_none_or(|&f| {
-                let first = &s.calls[f];
-                c.pos - first.pos <= cfg.window_events
-                    && match (first.ts_ms, c.ts_ms) {
-                        (Some(a), Some(b)) => b - a <= cfg.window_ms,
-                        _ => true,
-                    }
-            });
+            let within = entry
+                .1
+                .first()
+                .is_none_or(|&f| within_window(&s.calls[f], c, cfg));
             if entry.0 != state || !within {
                 let old = std::mem::take(&mut entry.1);
                 if !old.is_empty() {
@@ -439,7 +447,23 @@ fn repeats(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
         );
         done.sort();
         for g in done.into_iter().filter(|g| g.len() >= cfg.min_repeats) {
-            let members: Vec<&Call> = g.iter().map(|&i| &s.calls[i]).collect();
+            // Dispatch order can differ from completion order. Only requests
+            // started after an equivalent result arrived could have reused it.
+            let Some((ready, anchor)) = g
+                .iter()
+                .filter_map(|&i| s.calls[i].result_pos.map(|pos| (pos, i)))
+                .min()
+            else {
+                continue;
+            };
+            let split = g.partition_point(|&i| s.calls[i].pos <= ready);
+            let later = &g[split..];
+            if later.is_empty() || 1 + later.len() < cfg.min_repeats {
+                continue;
+            }
+            let members: Vec<&Call> = std::iter::once(&s.calls[anchor])
+                .chain(later.iter().map(|&i| &s.calls[i]))
+                .collect();
             let unknown_result = members.iter().any(|c| c.result_fp.is_none());
             let mut evidence = vec![format!(
                 "{} identical {} calls (same salted target fingerprint)",
@@ -463,7 +487,12 @@ fn repeats(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
             if !checks.is_empty() {
                 evidence.push(format!("state unchanged: {}", checks.join(", ")));
             }
+            evidence
+                .push("A result for this target was recorded before each flagged repeat.".into());
             let mut counter = vec![];
+            if split > 1 {
+                counter.push(format!("{} overlapping call(s) excluded from the count and impact because no matching result was available yet.", split - 1));
+            }
             let mut conf = if unknown_result || !cfg.use_result_fp {
                 Level::Medium
             } else {
@@ -476,18 +505,15 @@ fn repeats(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
                     .to_owned()
             };
             // Polling: spaced identical runs with nothing else in between.
-            let gaps: Vec<Option<i64>> = members
-                .windows(2)
-                .map(|w| w[0].ts_ms.zip(w[1].ts_ms).map(|(a, b)| b - a))
-                .collect();
-            let nothing_between = members.windows(2).all(|w| {
-                s.calls
-                    .iter()
-                    .all(|c| c.pos <= w[0].pos || c.pos >= w[1].pos)
-            });
+            // Consecutive indices rule out intervening tool calls without
+            // scanning the session again for every pair.
             if rule_id == "R02"
-                && nothing_between
-                && gaps.iter().all(|g| g.is_some_and(|g| g >= cfg.poll_gap_ms))
+                && later.iter().enumerate().all(|(n, &i)| i == anchor + n + 1)
+                && members.windows(2).all(|w| {
+                    w[0].ts_ms
+                        .zip(w[1].ts_ms)
+                        .is_some_and(|(a, b)| b.saturating_sub(a) >= cfg.poll_gap_ms)
+                })
             {
                 counter.push(
                     "runs are spaced out with nothing in between: may be deliberate polling".into(),
@@ -523,7 +549,7 @@ fn repeats(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
                 conf,
                 basis,
                 rec,
-                vec!["The first call is assumed necessary; later identical calls are counted as redundant.".into()],
+                vec!["Log order establishes when a result was recorded. It cannot prove the agent saw it or that reuse was appropriate.".into()],
             ));
         }
     }
@@ -857,6 +883,22 @@ fn context_bloat(s: &Session, sid: &str, usages: &[Usage], cfg: &Config, out: &m
     }
 }
 
+/// Slide only an unfinished failure group. Once it reaches the threshold,
+/// close it as a unit so two findings cannot charge the same attempts.
+fn expire_attempts(group: &mut Vec<usize>, s: &Session, current: &Call, cfg: &Config) -> bool {
+    if group
+        .first()
+        .is_none_or(|&i| within_window(&s.calls[i], current, cfg))
+    {
+        return false;
+    }
+    if group.len() >= cfg.storm_min {
+        return true;
+    }
+    group.retain(|&i| within_window(&s.calls[i], current, cfg));
+    group.is_empty()
+}
+
 /// R06: the same tool keeps failing with no change in between.
 fn failure_storms(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) {
     let mut streak: Vec<usize> = Vec::new();
@@ -923,6 +965,14 @@ fn failure_storms(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<Finding>) 
         streak.clear();
     };
     for (ci, c) in s.calls.iter().enumerate() {
+        let compacted = cfg.use_epoch
+            && streak.first().is_some_and(|&first| {
+                markers_between(s, s.calls[first].pos, c.pos, Marker::Compaction) > 0
+            });
+        if compacted || expire_attempts(&mut streak, s, c, cfg) {
+            flush(&mut streak, None, out);
+            key = None;
+        }
         if matches!(c.class.as_str(), "edit" | "write") {
             flush(&mut streak, None, out);
             key = None;
@@ -1001,18 +1051,14 @@ fn repeated_known_failures(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<F
                     continue; // abstain: cannot tell it is the same error
                 };
                 let key = (target, sig);
-                let fresh = match runs.get(&key) {
+                let fresh = match runs.get_mut(&key) {
                     Some(r) => {
                         let prev = &s.calls[*r.members.last().expect("non-empty")];
                         let after_result = prev.result_pos.is_some_and(|rp| c.pos > rp);
-                        let in_time = match (prev.ts_ms, c.ts_ms) {
-                            (Some(a), Some(b)) => b - a <= cfg.window_ms,
-                            _ => true,
-                        };
                         if !after_result {
                             continue; // parallel copy, not a retry
                         }
-                        !in_time
+                        expire_attempts(&mut r.members, s, c, cfg)
                     }
                     None => true,
                 };
@@ -1045,10 +1091,9 @@ fn repeated_known_failures(s: &Session, sid: &str, cfg: &Config, out: &mut Vec<F
         let (first, last) = (members[0].pos, members[members.len() - 1].pos);
         // Successes of other commands in between are what makes this form
         // different; without any, the consecutive form already reports it.
-        let others_succeeded = s
-            .calls
+        let others_succeeded = s.calls[g[0] + 1..=g[g.len() - 1]]
             .iter()
-            .any(|o| o.pos > first && o.pos < last && o.failed == Some(false));
+            .any(|o| o.failed == Some(false));
         if !others_succeeded {
             continue;
         }
