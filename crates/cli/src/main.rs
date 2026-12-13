@@ -3111,8 +3111,29 @@ fn print_cost(c: &CostSummary) {
         c.priced_requests,
         c.unpriced_requests
     );
-    for (m, mc) in &c.by_model {
-        println!("    {m:<24} ${}  ({} requests)", mc.usd, mc.requests);
+    for row in &c.model_breakdown {
+        let name = row
+            .model
+            .as_deref()
+            .unwrap_or("(unknown model)")
+            .escape_debug();
+        let total = row
+            .usd
+            .as_ref()
+            .map_or_else(|| "N/A".to_owned(), |p| format!("${}", p.total));
+        println!(
+            "    {name}  {total}  ({}/{} priced)",
+            row.priced_requests, row.requests
+        );
+        if let Some(p) = &row.usd {
+            println!(
+                "      input ${} · cache read ${} · cache write ${} · output ${}",
+                p.input, p.cache_read, p.cache_write, p.output
+            );
+        }
+        if !row.unpriced_reasons.is_empty() {
+            println!("      N/A: {}", row.reasons());
+        }
     }
     for (r, n) in &c.unpriced_reasons {
         println!("    N/A: {r} ×{n}");

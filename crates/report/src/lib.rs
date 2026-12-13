@@ -234,7 +234,7 @@ main{max-width:1120px;margin:0 auto;padding:24px 16px}h1{font-size:22px;margin:0
 .muted{color:var(--muted)}.demo{color:var(--demo);font-weight:700}.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.kpi b{display:block;font-size:18px}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
-td.n,th.n{text-align:right}.scroll{overflow-x:auto}svg{max-width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:6px}
+progress{width:90px;accent-color:#188373}td.n,th.n{text-align:right}.scroll{overflow-x:auto}svg{max-width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:6px}
 ul{margin:4px 0;padding-left:20px}code{font-family:ui-monospace,Consolas,monospace;white-space:nowrap}
 "#;
 
@@ -398,17 +398,34 @@ Conservation check: <b>{}</b> (tree {} = direct sum {}); {} requests with unknow
     if let Some(c) = &r.cost {
         let _ = write!(
             h,
-            "<h2>Cost estimate</h2><p class=\"muted\">{}</p><div class=\"scroll\"><table><thead><tr><th>Model</th><th class=\"n\">Requests</th><th class=\"n\">USD</th></tr></thead><tbody>",
+            r#"<h2>Cost estimate</h2><p class="muted">{}</p>
+<p>USD for priced requests only. Bars show the fraction of requests priced. Components are rounded independently.</p>
+<div class="scroll"><table><thead><tr><th>Model</th><th>Priced</th><th class="n">Input</th><th class="n">Cache read</th><th class="n">Cache write</th><th class="n">Output</th><th class="n">Subtotal</th></tr></thead><tbody>"#,
             escape(c.basis)
         );
-        for (m, mc) in &c.by_model {
+        for row in &c.model_breakdown {
+            let name = escape(row.model.as_deref().unwrap_or("(unknown model)"));
             let _ = write!(
                 h,
-                "<tr><td>{}</td><td class=\"n\">{}</td><td class=\"n\">${}</td></tr>",
-                escape(m),
-                mc.requests,
-                escape(&mc.usd)
+                r#"<tr><th scope="row">{name}</th><td>{}/{}<br><progress aria-label="Requests priced" value="{}" max="{}"></progress></td>"#,
+                row.priced_requests, row.requests, row.priced_requests, row.requests
             );
+            if let Some(p) = &row.usd {
+                for value in [&p.input, &p.cache_read, &p.cache_write, &p.output, &p.total] {
+                    let _ = write!(h, r#"<td class="n">${}</td>"#, escape(value));
+                }
+            } else {
+                h.push_str(r#"<td colspan="5" class="n">N/A</td>"#);
+            }
+            h.push_str("</tr>");
+            if !row.unpriced_reasons.is_empty() {
+                let _ = write!(
+                    h,
+                    r#"<tr><td colspan="7" class="muted">N/A · {} · {}</td></tr>"#,
+                    name,
+                    escape(&row.reasons())
+                );
+            }
         }
         h.push_str("</tbody></table></div>");
         if !c.unpriced_reasons.is_empty() {
@@ -523,7 +540,10 @@ mod tests {
             filter: "all".into(),
             usages: &us,
             timelines: BTreeMap::new(),
-            cost: None,
+            cost: Some(token_autopsy_analysis::pricing::summarize(
+                &token_autopsy_analysis::pricing::PriceTable::builtin(),
+                &us,
+            )),
             import_health: serde_json::json!({"corrupt_lines": 0}),
         });
         let html = render_html(&r);
@@ -546,6 +566,9 @@ mod tests {
             "model name must be escaped"
         );
         assert!(html.contains("m&lt;script&gt;"));
+        assert!(html.contains("no_price_for_model"));
+        assert!(html.contains("Requests priced"));
+        assert!(html.contains("class=\"n\">N/A</td>"));
         assert!(html.contains("Content-Security-Policy"));
         assert!(
             !html.contains("http://")

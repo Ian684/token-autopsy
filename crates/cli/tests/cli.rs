@@ -314,6 +314,22 @@ fn usage_cost_with_user_price_table_and_date_filter() {
     // msg_C (no cache_creation split, write 0): 5×1 + 1000×0.1 + 60×2 = 225   → 5310 µUSD
     assert_eq!(j["cost"]["usd"], "0.005310");
     assert_eq!(j["cost"]["priced_requests"], 3);
+    let rows = &j["cost"]["model_breakdown"];
+    assert_eq!(rows[0]["requests"], 2);
+    assert_eq!(rows[0]["usd"]["total"], "0.005085");
+    assert_eq!(rows[1]["usd"]["total"], "0.000225");
+    let report = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "report",
+        "--format",
+        "json",
+        "--prices",
+        prices.to_str().unwrap(),
+    ]));
+    assert_eq!(&report["cost"]["model_breakdown"], rows);
+    let text = run(&["--db", db_s, "usage", "--prices", prices.to_str().unwrap()]);
+    assert!(String::from_utf8_lossy(&text.stdout).contains("2/2 priced"));
     let none = stdout_json(&run(&[
         "--db",
         db_s,

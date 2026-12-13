@@ -174,6 +174,10 @@ impl PriceTable {
 
     /// Cost of one request in femto-USD, or why it cannot be priced.
     pub fn price(&self, u: &Usage) -> Result<u128, &'static str> {
+        self.components(u)?.total()
+    }
+
+    fn components(&self, u: &Usage) -> Result<Components, &'static str> {
         let model = u.model.as_deref().ok_or("unknown_model")?;
         let mp = self.models.get(model).ok_or("no_price_for_model")?;
         if let Some(s) = &u.speed
@@ -197,28 +201,77 @@ impl PriceTable {
             u.cache_write_1h.ok_or("cache_ttl_split_unknown")?
         };
         let w5m = write.checked_sub(w1h).ok_or("cache_ttl_split_unknown")?;
-        let prompt = uncached + read + write;
+        let prompt = u128::from(uncached) + u128::from(read) + u128::from(write);
         let r = match &mp.long_prompt {
-            Some((threshold, long)) if prompt > *threshold => long,
+            Some((threshold, long)) if prompt > u128::from(*threshold) => long,
             _ => &mp.base,
         };
-        let pico: u128 = [
-            (uncached, r.input),
-            (read, r.cache_read),
-            (w5m, r.cache_write_5m),
-            (w1h, r.cache_write_1h),
-            (out, r.output),
-        ]
-        .iter()
-        .map(|&(t, rate)| u128::from(t) * u128::from(rate))
-        .sum();
-        Ok(pico * u128::from(geo)) // pico-USD × permille = femto-USD
+        let charge = |tokens: u64, rate: Rate| {
+            (u128::from(tokens) * u128::from(rate))
+                .checked_mul(u128::from(geo))
+                .ok_or("cost_overflow")
+        };
+        Ok(Components {
+            input: charge(uncached, r.input)?,
+            cache_read: charge(read, r.cache_read)?,
+            cache_write: charge(w5m, r.cache_write_5m)?
+                .checked_add(charge(w1h, r.cache_write_1h)?)
+                .ok_or("cost_overflow")?,
+            output: charge(out, r.output)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct Components {
+    input: u128,
+    cache_read: u128,
+    cache_write: u128,
+    output: u128,
+}
+
+impl Components {
+    fn total(&self) -> Result<u128, &'static str> {
+        self.input
+            .checked_add(self.cache_read)
+            .and_then(|v| v.checked_add(self.cache_write))
+            .and_then(|v| v.checked_add(self.output))
+            .ok_or("cost_overflow")
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CostParts {
+    pub input: String,
+    pub cache_read: String,
+    pub cache_write: String,
+    pub output: String,
+    pub total: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ModelBreakdown {
+    pub model: Option<String>,
+    pub requests: u64,
+    pub priced_requests: u64,
+    pub unpriced_reasons: BTreeMap<String, u64>,
+    /// None when no requests were priced, including for an unknown model.
+    pub usd: Option<CostParts>,
+}
+
+impl ModelBreakdown {
+    pub fn reasons(&self) -> String {
+        self.unpriced_reasons
+            .iter()
+            .map(|(reason, n)| format!("{reason} ×{n}"))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
 /// Formats femto-USD as dollars with 6 decimals (round half up).
 pub fn format_usd(femto: u128) -> String {
-    let micro = (femto + 500_000_000) / 1_000_000_000;
+    let micro = femto / 1_000_000_000 + u128::from(femto % 1_000_000_000 >= 500_000_000);
     format!("{}.{:06}", micro / 1_000_000, micro % 1_000_000)
 }
 
@@ -226,8 +279,6 @@ pub fn format_usd(femto: u128) -> String {
 pub struct ModelCost {
     pub requests: u64,
     pub usd: String,
-    #[serde(skip)]
-    femto: u128,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -240,6 +291,7 @@ pub struct CostSummary {
     pub priced_requests: u64,
     pub unpriced_requests: u64,
     pub unpriced_reasons: BTreeMap<String, u64>,
+    pub model_breakdown: Vec<ModelBreakdown>,
     pub by_model: BTreeMap<String, ModelCost>,
     /// Requests priced at the base rate because no region was reported.
     pub geo_not_reported: u64,
@@ -256,26 +308,60 @@ pub fn summarize(table: &PriceTable, usages: &[Usage]) -> CostSummary {
         notes: table.notes.clone(),
         ..Default::default()
     };
+    // Keep missing model names separate from any literal model identifier.
+    let mut rows = BTreeMap::<Option<&str>, (ModelBreakdown, Components)>::new();
     for u in usages {
-        match table.price(u) {
-            Ok(f) => {
+        let (row, sums) = rows.entry(u.model.as_deref()).or_default();
+        row.requests += 1;
+        let priced = table.components(u).and_then(|parts| {
+            let next = s
+                .femto_usd
+                .checked_add(parts.total()?)
+                .ok_or("cost_overflow")?;
+            Ok((parts, next))
+        });
+        match priced {
+            Ok((parts, next)) => {
                 s.priced_requests += 1;
-                s.femto_usd += f;
+                s.femto_usd = next;
                 if u.inference_geo.is_none() {
                     s.geo_not_reported += 1;
                 }
-                let m = s
-                    .by_model
-                    .entry(u.model.clone().unwrap_or_default())
-                    .or_default();
-                m.requests += 1;
-                m.femto += f;
+                // Every component is nonnegative and bounded by the checked global sum.
+                row.priced_requests += 1;
+                sums.input += parts.input;
+                sums.cache_read += parts.cache_read;
+                sums.cache_write += parts.cache_write;
+                sums.output += parts.output;
             }
             Err(reason) => {
                 s.unpriced_requests += 1;
                 *s.unpriced_reasons.entry(reason.to_owned()).or_default() += 1;
+                *row.unpriced_reasons.entry(reason.to_owned()).or_default() += 1;
             }
         }
+    }
+    for (name, (mut row, sums)) in rows {
+        row.model = name.map(str::to_owned);
+        if let Some(model) = name.filter(|_| row.priced_requests > 0) {
+            let femto = sums.total().expect("model subtotal bounded by global sum");
+            let total = format_usd(femto);
+            s.by_model.insert(
+                model.to_owned(),
+                ModelCost {
+                    requests: row.priced_requests,
+                    usd: total.clone(),
+                },
+            );
+            row.usd = Some(CostParts {
+                input: format_usd(sums.input),
+                cache_read: format_usd(sums.cache_read),
+                cache_write: format_usd(sums.cache_write),
+                output: format_usd(sums.output),
+                total,
+            });
+        }
+        s.model_breakdown.push(row);
     }
     s.usd = format_usd(s.femto_usd);
     s.coverage = match (s.priced_requests, s.unpriced_requests) {
@@ -283,9 +369,6 @@ pub fn summarize(table: &PriceTable, usages: &[Usage]) -> CostSummary {
         (_, 0) => "complete",
         _ => "partial",
     };
-    for m in s.by_model.values_mut() {
-        m.usd = format_usd(m.femto);
-    }
     s
 }
 
@@ -486,5 +569,61 @@ mod tests {
         assert_eq!(s.display(), "$1.523540");
         assert_eq!(s.sources.len(), 2);
         assert!(PriceTable::from_json(&user.replace("USD", "EUR")).is_err());
+    }
+
+    #[test]
+    fn breakdown_preserves_partial_coverage_zero_and_missing_models() {
+        let a = u(
+            "claude-opus-5-5",
+            [Some(10), Some(5000), Some(2000), Some(400)],
+            Some(1500),
+        );
+        let mut missing = a.clone();
+        missing.cache_write_1h = None;
+        let zero = u("claude-haiku-5-5", [Some(0); 4], None);
+        let unknown = Usage {
+            model: None,
+            ..a.clone()
+        };
+        let unlisted = Usage {
+            model: Some("unlisted".into()),
+            ..a.clone()
+        };
+        let s = summarize(
+            &PriceTable::builtin(),
+            &[a, missing, zero, unknown, unlisted],
+        );
+        assert_eq!(s.model_breakdown.len(), 4);
+        assert_eq!(s.by_model.len(), 2);
+        assert_eq!(s.by_model["claude-opus-5-5"].requests, 1);
+        let rows = &s.model_breakdown;
+        assert!(rows[0].model.is_none() && rows[0].usd.is_none());
+        assert_eq!(rows[1].usd.as_ref().unwrap().total, "0.000000");
+        assert_eq!((rows[2].priced_requests, rows[2].requests), (1, 2));
+        assert_eq!(rows[2].unpriced_reasons["cache_ttl_split_unknown"], 1);
+        let p = rows[2].usd.as_ref().unwrap();
+        assert_eq!(
+            [&p.input, &p.cache_read, &p.cache_write, &p.output, &p.total].map(String::as_str),
+            ["0.000040", "0.001000", "0.014500", "0.008000", "0.023540"]
+        );
+        assert_eq!(p.total, s.usd);
+        assert!(rows[3].usd.is_none());
+        assert_eq!(rows[3].unpriced_reasons["no_price_for_model"], 1);
+    }
+
+    #[test]
+    fn excessive_rate_is_unpriced_instead_of_wrapping() {
+        let mut t = PriceTable::builtin();
+        t.models.get_mut("claude-opus-5-5").unwrap().base.output = u64::MAX;
+        let huge = u(
+            "claude-opus-5-5",
+            [Some(0), Some(0), Some(0), Some(u64::MAX)],
+            None,
+        );
+        assert_eq!(t.price(&huge), Err("cost_overflow"));
+        let s = summarize(&t, &[huge]);
+        assert_eq!(s.display(), "N/A");
+        assert_eq!(s.model_breakdown[0].unpriced_reasons["cost_overflow"], 1);
+        assert_eq!(format_usd(u128::MAX), "340282366920938463463374.607432");
     }
 }

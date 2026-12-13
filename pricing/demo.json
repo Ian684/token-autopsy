@@ -1,0 +1,25 @@
+{
+  "schema": "token-autopsy-prices/1",
+  "currency": "USD",
+  "unit": "per_million_tokens",
+  "source": "DEMO only. Fictional rates for synthetic models.",
+  "verified_on": "2026-12-13",
+  "models": [
+    {
+      "model": "claude-synthetic",
+      "input": "1",
+      "output": "2",
+      "cache_read": "0.1",
+      "cache_write_5m": "1.25",
+      "cache_write_1h": "2"
+    },
+    {
+      "model": "gpt-synthetic",
+      "input": "2",
+      "output": "8",
+      "cache_read": "0.2",
+      "cache_write_5m": "0",
+      "cache_write_1h": "0"
+    }
+  ]
+}
