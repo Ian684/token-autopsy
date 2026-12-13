@@ -207,7 +207,13 @@ impl CodexAdapter {
             return; // `info: null` carries no usage (rate-limit only update)
         };
         let last = info.get("last_token_usage").unwrap_or(&Value::Null);
-        let total = info.get("total_token_usage").filter(|v| v.is_object());
+        // An empty object or an isolated cache counter can stay unchanged
+        // across unrelated requests. Require a total or both additive parts
+        // before using the snapshot as a deduplication key.
+        let total = info.get("total_token_usage").filter(|t| {
+            get_u64(t, "total_tokens").is_some()
+                || (get_u64(t, "input_tokens").is_some() && get_u64(t, "output_tokens").is_some())
+        });
         let sid = session(state, ctx);
         let mut flags = Vec::new();
 
@@ -348,7 +354,7 @@ fn split_usage(u: &Value, flags: &mut Vec<String>) -> Parts {
         flags.push("cache_write_missing".into());
     }
     if let (Some(i), Some(o), Some(t)) = (input, output, raw_total)
-        && t != i + o
+        && i.checked_add(o) != Some(t)
     {
         flags.push("raw_total_mismatch".into());
     }
@@ -374,4 +380,17 @@ fn usage_fingerprint(u: &Value) -> String {
         f("reasoning_output_tokens"),
         f("total_tokens")
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn impossible_usage_sum_is_flagged_without_wrapping() {
+        let mut flags = Vec::new();
+        let record = json!({"input_tokens":u64::MAX, "output_tokens":1, "total_tokens":0});
+        split_usage(&record, &mut flags);
+        assert!(flags.iter().any(|f| f == "raw_total_mismatch"));
+    }
 }

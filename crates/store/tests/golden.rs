@@ -913,3 +913,32 @@ fn codex_subagent_thread_links_to_its_parent() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn incomplete_codex_snapshots_survive_import_and_replay() {
+    let dir = tmpdir("incomplete-codex");
+    let path = dir.join("session.jsonl");
+    let mut log = String::from("{\"type\":\"session_meta\",\"payload\":{\"id\":\"synthetic\"}}\n");
+    for input in [10, 20] {
+        let record = serde_json::json!({
+            "type":"event_msg", "payload":{"type":"token_count","info":{
+                "total_token_usage":{},
+                "last_token_usage":{"input_tokens":input,"cached_input_tokens":0,
+                    "cache_write_input_tokens":0,"output_tokens":2,"total_tokens":input+2}
+            }}
+        });
+        log.push_str(&format!("{record}\n"));
+    }
+    std::fs::write(&path, &log).unwrap();
+    let copy = dir.join("copy.jsonl");
+    std::fs::write(&copy, &log).unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    for file in [&path, &path, &copy] {
+        store.ingest_file(Provider::Codex, file).unwrap();
+        let totals = store.usage_totals(&Filter::default()).unwrap();
+        assert_eq!(totals.requests, 2);
+        assert_eq!(totals.total.known, 34);
+        assert_eq!(totals.total.unknown_count, 0);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

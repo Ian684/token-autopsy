@@ -83,3 +83,82 @@ fn schema_rejects_bad_records() {
         "missing (not null) fields must be rejected"
     );
 }
+
+fn count_record(total: Value, input: u64) -> String {
+    let record = serde_json::json!({
+        "type": "event_msg",
+        "payload": {"type": "token_count", "info": {
+            "total_token_usage": total,
+            "last_token_usage": {
+                "input_tokens": input, "cached_input_tokens": 0,
+                "cache_write_input_tokens": 0, "output_tokens": 2,
+                "total_tokens": input + 2
+            }
+        }}
+    });
+    format!("{record}\n")
+}
+
+#[test]
+fn incomplete_counters_do_not_merge_distinct_requests_across_chunks() {
+    use serde_json::json;
+    let adapter = adapter_for(Provider::Codex).unwrap();
+    for total in [
+        json!({}),
+        json!({"total_tokens": "unknown"}),
+        json!({"cached_input_tokens": 0}),
+    ] {
+        let mut state = AdapterState::default();
+        let mut out = Output::default();
+        let mut offset = 0;
+        for input in [10, 20] {
+            let line = count_record(total.clone(), input);
+            offset += parse_chunk(
+                adapter.as_ref(),
+                line.as_bytes(),
+                offset,
+                "src",
+                false,
+                &mut state,
+                &mut out,
+            ) as u64;
+        }
+        assert_eq!(out.diagnostics.duplicate_records, 0, "{total}");
+        assert_eq!(out.usages.len(), 2);
+        assert_ne!(out.usages[0].request_key, out.usages[1].request_key);
+        assert_eq!(
+            out.usages.iter().map(|u| u.raw_total).collect::<Vec<_>>(),
+            [Some(12), Some(22)]
+        );
+        assert!(out.usages.iter().all(|u| {
+            u.quality_flags
+                .iter()
+                .any(|f| f == "no_cumulative_fingerprint")
+        }));
+    }
+}
+
+#[test]
+fn valid_repeated_counters_still_deduplicate() {
+    use serde_json::json;
+    for total in [
+        json!({"total_tokens":12}),
+        json!({"input_tokens":10,"output_tokens":2}),
+    ] {
+        let line = count_record(total, 10);
+        let adapter = adapter_for(Provider::Codex).unwrap();
+        let mut out = Output::default();
+        parse_chunk(
+            adapter.as_ref(),
+            line.repeat(2).as_bytes(),
+            0,
+            "src",
+            true,
+            &mut AdapterState::default(),
+            &mut out,
+        );
+        assert_eq!(out.diagnostics.duplicate_records, 1);
+        assert_eq!(out.usages.len(), 1);
+        assert_eq!(out.usages[0].raw_total, Some(12));
+    }
+}
