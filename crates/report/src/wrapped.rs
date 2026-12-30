@@ -313,7 +313,7 @@ pub fn build(inp: Inputs) -> Wrapped {
         sessions: sessions.len() as u64,
         active_days: daily.iter().filter(|d| d.requests > 0).count() as u64,
         untimed_requests_excluded: untimed,
-        cache_read_share: (basis > 0 && inp_total > 0).then(|| cr as f64 / inp_total as f64),
+        cache_read_share: (basis > 0 && inp_total > 0).then_some(cr as f64 / inp_total as f64),
         cache_share_basis_requests: basis,
         usage,
         daily,
