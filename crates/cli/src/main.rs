@@ -2776,7 +2776,7 @@ fn labels_report_cmd(store: &Store, f: &Filter, compare: Option<&Path>, json: bo
     }
     for c in cells.values_mut() {
         let judged = c.accept + c.reject;
-        c.precision = (judged > 0).then(|| c.accept as f64 / judged as f64);
+        c.precision = (judged > 0).then_some(c.accept as f64 / judged as f64);
         c.ci95 = wilson(c.accept, judged);
         c.exploratory = judged < 10;
     }
@@ -2792,7 +2792,7 @@ fn labels_report_cmd(store: &Store, f: &Filter, compare: Option<&Path>, json: bo
     let recall = json!({
         "reviewed_sessions": reviews.len(),
         "sessions_with_missed_waste": missed_sessions,
-        "miss_rate": (!reviews.is_empty()).then(|| missed_sessions as f64 / reviews.len() as f64),
+        "miss_rate": (!reviews.is_empty()).then_some(missed_sessions as f64 / reviews.len() as f64),
         "ci95": wilson(missed_sessions, reviews.len() as u64),
         "missed_by_rule": by_rule,
         "exploratory": reviews.len() < 10,

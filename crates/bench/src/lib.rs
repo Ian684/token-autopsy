@@ -75,15 +75,15 @@ pub struct Counts {
 impl Counts {
     pub fn precision(&self) -> Option<f64> {
         let d = self.tp + self.fp;
-        (d > 0).then(|| f64::from(self.tp) / f64::from(d))
+        (d > 0).then_some(f64::from(self.tp) / f64::from(d))
     }
     pub fn recall(&self) -> Option<f64> {
         let d = self.tp + self.fn_;
-        (d > 0).then(|| f64::from(self.tp) / f64::from(d))
+        (d > 0).then_some(f64::from(self.tp) / f64::from(d))
     }
     pub fn f1(&self) -> Option<f64> {
         let (p, r) = (self.precision()?, self.recall()?);
-        (p + r > 0.0).then(|| 2.0 * p * r / (p + r))
+        (p + r > 0.0).then_some(2.0 * p * r / (p + r))
     }
     fn add(&mut self, o: Counts) {
         self.tp += o.tp;

@@ -89,7 +89,7 @@ pub fn measure(name: &str, store: &Store) -> Row {
         session_coverage: if usages.is_empty() { 0.0 } else { 1.0 },
         turn_coverage: ratio(known - rec.unattributed_known, known),
         category_coverage: ratio(known - cats.categories["unknown"].tokens.known, known),
-        graph_linked_tool_calls: (calls > 0).then(|| (linked.min(calls)) as f64 / calls as f64),
+        graph_linked_tool_calls: (calls > 0).then_some((linked.min(calls)) as f64 / calls as f64),
         tree_conserved: rec.conserved,
         categories_conserved: cat_sum == known && cat_req == rec.requests,
     }

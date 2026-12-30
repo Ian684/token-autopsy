@@ -66,7 +66,7 @@ pub fn arm_stats(arm_id: &str, runs: &[&RunResult]) -> ArmStats {
         runs: runs.len(),
         status_counts: counts,
         successes,
-        success_rate: (!runs.is_empty()).then(|| successes as f64 / runs.len() as f64),
+        success_rate: (!runs.is_empty()).then_some(successes as f64 / runs.len() as f64),
         success_ci95: wilson(successes, runs.len()),
         tokens_total: dist(&tokens),
         tokens_to_acceptance: dist(&tta),
