@@ -102,6 +102,18 @@ enum Cmd {
         /// Cache-read share floor for `--guard` alerts (0.0–1.0).
         #[arg(long, default_value_t = 0.30)]
         min_cache_share: f64,
+        /// Minimum requests per session before checking cache-read share.
+        #[arg(long, default_value_t = 4)]
+        min_requests_for_cache: u64,
+        /// Optional per-session token budget ceiling for `--guard`.
+        #[arg(long)]
+        max_tokens: Option<u64>,
+        /// Optional per-session API-equivalent cost ceiling (USD) for `--guard`.
+        #[arg(long)]
+        max_cost_usd: Option<f64>,
+        /// Exit non-zero if any `--guard` alert fires (for CI / scripts).
+        #[arg(long)]
+        fail_on_alert: bool,
         /// Minimum finding confidence for `--guard` alerts.
         #[arg(long, value_enum, default_value_t = ConfArg::Medium)]
         min_confidence: ConfArg,
@@ -459,6 +471,10 @@ fn run(cli: Cli) -> R<()> {
             interval,
             guard: enable_guard,
             min_cache_share,
+            min_requests_for_cache,
+            max_tokens,
+            max_cost_usd,
+            fail_on_alert,
             min_confidence,
             json,
             polls,
@@ -473,6 +489,10 @@ fn run(cli: Cli) -> R<()> {
                 Some(guard::GuardConfig {
                     min_confidence: min,
                     min_cache_share,
+                    min_requests_for_cache,
+                    max_tokens,
+                    max_cost_usd,
+                    fail_on_alert,
                 })
             } else {
                 None
@@ -1042,8 +1062,12 @@ fn scan(store: &mut Store, agent: Agent, roots: &[PathBuf], allow: bool, json: b
         )
         .into());
     }
-    for r in &missing {
-        store.authorize_root(provider, r)?;
+    // Always record/refresh adapter_name on authorized roots so watch routes
+    // gemini/opencode/aider through their named adapter instead of AirAdapter.
+    for r in &canon {
+        if missing.contains(&r) || agent.adapter_name().is_some() {
+            store.authorize_root_with_adapter(provider, r, agent.adapter_name())?;
+        }
     }
     let mut files = Vec::new();
     for r in &canon {
@@ -1128,14 +1152,20 @@ fn watch(
         return Err("--min-cache-share must be between 0.0 and 1.0".into());
     }
     let provider = agent.map(Agent::provider);
-    let roots: Vec<(String, String)> = store
-        .authorized_roots()?
+    let adapter_filter = agent.and_then(Agent::adapter_name).map(str::to_owned);
+    let roots: Vec<(String, String, Option<String>)> = store
+        .authorized_roots_with_adapters()?
         .into_iter()
-        .filter(|(p, _)| provider.is_none_or(|x| x.as_str() == p))
+        .filter(|(p, _, a)| {
+            provider.is_none_or(|x| x.as_str() == p)
+                && adapter_filter
+                    .as_deref()
+                    .is_none_or(|want| a.as_deref() == Some(want))
+        })
         .collect();
     if roots.is_empty() {
         return Err(format!(
-            "no allowed log folders yet. Run `{APP} scan --agent codex|claude --allow` first."
+            "no allowed log folders yet. Run `{APP} scan --agent codex|claude|gemini|opencode|aider --allow` first."
         )
         .into());
     }
@@ -1144,13 +1174,23 @@ fn watch(
             "Watching {} folder(s) every {interval}s. Press Ctrl-C to stop.",
             roots.len()
         );
-        for (p, r) in &roots {
-            println!("  {p}: {r}");
+        for (p, r, a) in &roots {
+            match a {
+                Some(name) => println!("  {p} ({name}): {r}"),
+                None => println!("  {p}: {r}"),
+            }
         }
     }
-    let mut w = Watcher::new(provider);
+    let fail_on_alert = guard_cfg.as_ref().is_some_and(|g| g.fail_on_alert);
+    if let Some(ref g) = guard_cfg
+        && g.max_cost_usd.is_some_and(|c| c < 0.0 || !c.is_finite())
+    {
+        return Err("--max-cost-usd must be a non-negative finite number".into());
+    }
+    let mut w = Watcher::for_adapter(provider, adapter_filter);
     let mut seen_alerts = std::collections::BTreeSet::new();
     let mut n = 0u64;
+    let mut total_alerts = 0usize;
     loop {
         let t = w.poll(store)?;
         n += 1;
@@ -1160,6 +1200,7 @@ fn watch(
                 .as_ref()
                 .map(|cfg| guard::evaluate_guard(store, &r.sessions_touched, &mut seen_alerts, cfg))
                 .unwrap_or_default();
+            total_alerts += alerts.len();
             if json {
                 println!(
                     "{}",
@@ -1214,8 +1255,14 @@ fn watch(
             }
             use std::io::Write;
             std::io::stdout().flush()?;
+            if fail_on_alert && !alerts.is_empty() {
+                return Err(format!("guard raised {} alert(s)", alerts.len()).into());
+            }
         }
         if polls.is_some_and(|p| n >= p) {
+            if fail_on_alert && total_alerts > 0 {
+                return Err(format!("guard raised {total_alerts} alert(s)").into());
+            }
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_secs_f64(interval));

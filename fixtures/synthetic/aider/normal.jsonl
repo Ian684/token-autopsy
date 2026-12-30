@@ -1,0 +1,6 @@
+{"session_id":"syn-aider-0001","event":"tool_call","cwd":"/repo/demo","timestamp":"2026-12-30T12:00:00Z","properties":{"call_id":"ac1","tool":"read_file","args":{"file_path":"app.py"}}}
+{"session_id":"syn-aider-0001","event":"tool_result","timestamp":"2026-12-30T12:00:01Z","properties":{"call_id":"ac1","output":"def main(): pass"}}
+{"session_id":"syn-aider-0001","id":"ae1","event":"message_send","timestamp":"2026-12-30T12:00:02Z","properties":{"model":"gpt-4.1","prompt_tokens":500,"completion_tokens":150,"cache_read_tokens":200,"cache_write_tokens":50}}
+{"session_id":"syn-aider-0001","event":"tool_call","timestamp":"2026-12-30T12:00:04Z","properties":{"call_id":"ac2","tool":"read_file","args":{"file_path":"app.py"}}}
+{"session_id":"syn-aider-0001","event":"tool_result","timestamp":"2026-12-30T12:00:05Z","properties":{"call_id":"ac2","output":"def main(): pass"}}
+{"session_id":"syn-aider-0001","id":"ae2","event":"message_send","timestamp":"2026-12-30T12:00:06Z","properties":{"model":"gpt-4.1","prompt_tokens":300,"completion_tokens":100,"cache_read_tokens":400,"cache_write_tokens":0}}

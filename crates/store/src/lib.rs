@@ -171,6 +171,12 @@ CREATE INDEX usage_session ON usage(provider, session_id);
            provider TEXT NOT NULL, session_id TEXT NOT NULL, missed_json TEXT NOT NULL,
            reviewed_at INTEGER NOT NULL, PRIMARY KEY(provider, session_id));",
     ),
+    (
+        12,
+        // Remember which named adapter (e.g. gemini, opencode, aider) owns
+        // an authorized root whose canonical provider is "other".
+        "ALTER TABLE authorized_roots ADD COLUMN adapter_name TEXT;",
+    ),
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -674,9 +680,21 @@ impl Store {
     // ---- authorization ----
 
     pub fn authorize_root(&self, provider: Provider, root: &Path) -> Result<()> {
+        self.authorize_root_with_adapter(provider, root, None)
+    }
+
+    pub fn authorize_root_with_adapter(
+        &self,
+        provider: Provider,
+        root: &Path,
+        adapter_name: Option<&str>,
+    ) -> Result<()> {
+        let name = adapter_name.filter(|n| !n.is_empty() && *n != "air" && *n != "other");
         self.conn.execute(
-            "INSERT OR IGNORE INTO authorized_roots(path, provider, granted_at) VALUES (?1, ?2, ?3)",
-            params![root.to_string_lossy(), provider.as_str(), now()],
+            "INSERT INTO authorized_roots(path, provider, granted_at, adapter_name)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(provider, path) DO UPDATE SET adapter_name = COALESCE(excluded.adapter_name, authorized_roots.adapter_name)",
+            params![root.to_string_lossy(), provider.as_str(), now(), name],
         )?;
         Ok(())
     }
@@ -694,6 +712,14 @@ impl Store {
             .conn
             .prepare("SELECT provider, path FROM authorized_roots ORDER BY provider, path")?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn authorized_roots_with_adapters(&self) -> Result<Vec<(String, String, Option<String>)>> {
+        let mut st = self.conn.prepare(
+            "SELECT provider, path, adapter_name FROM authorized_roots ORDER BY provider, path",
+        )?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 

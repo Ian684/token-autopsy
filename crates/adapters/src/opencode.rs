@@ -114,13 +114,73 @@ impl Adapter for OpenCodeAdapter {
                 push_event(self, &sid, ctx, state, out, spec);
             }
             "tool" => {
-                let tool = get_str(rec, "tool").unwrap_or("unknown");
+                let state_obj = rec.get("state").unwrap_or(rec);
+                let tool = get_str(rec, "tool")
+                    .or_else(|| get_str(state_obj, "tool"))
+                    .unwrap_or("unknown");
+                let call_id = get_str(rec, "callID")
+                    .or_else(|| get_str(rec, "call_id"))
+                    .or_else(|| get_str(rec, "id"))
+                    .map(str::to_owned);
+                let args = state_obj
+                    .get("input")
+                    .or_else(|| rec.get("args"))
+                    .or_else(|| rec.get("arguments"))
+                    .unwrap_or(&Value::Null);
+                let mut payload =
+                    fingerprint::call_payload(&state.salt, tool, args, state.cwd_fp.as_deref());
+                payload.insert("source_agent".into(), Value::String("opencode".into()));
                 let mut spec = EventSpec::new(EventType::ToolCall);
-                spec.tool_call_id = get_str(rec, "callID").map(str::to_owned);
-                spec.payload = json!({
-                    "source_agent": "opencode",
-                    "tool_name": tool.chars().take(64).collect::<String>(),
-                });
+                spec.tool_call_id = call_id.clone();
+                spec.payload = Value::Object(payload);
+                push_event(self, &sid, ctx, state, out, spec);
+
+                let status = get_str(state_obj, "status");
+                let output_val = state_obj
+                    .get("output")
+                    .or_else(|| rec.get("output"))
+                    .or_else(|| rec.get("content"));
+                if output_val.is_some() || matches!(status, Some("completed" | "error")) {
+                    let content = output_val.unwrap_or(&Value::Null);
+                    let (text, images) = fingerprint::result_text(content);
+                    let img_digest = fingerprint::image_digest(content);
+                    let is_err = rec
+                        .get("is_error")
+                        .and_then(Value::as_bool)
+                        .or_else(|| status.map(|s| s == "error"));
+                    let mut rpayload = fingerprint::result_payload(
+                        &state.salt,
+                        &text,
+                        is_err,
+                        images,
+                        &img_digest,
+                    );
+                    rpayload.insert("source_agent".into(), Value::String("opencode".into()));
+                    let mut rspec = EventSpec::new(EventType::ToolResult);
+                    rspec.tool_call_id = call_id;
+                    rspec.payload = Value::Object(rpayload);
+                    push_event(self, &sid, ctx, state, out, rspec);
+                }
+            }
+            "tool_result" => {
+                let call_id = get_str(rec, "callID")
+                    .or_else(|| get_str(rec, "call_id"))
+                    .or_else(|| get_str(rec, "id"))
+                    .map(str::to_owned);
+                let content = rec
+                    .get("output")
+                    .or_else(|| rec.get("result"))
+                    .or_else(|| rec.get("content"))
+                    .unwrap_or(&Value::Null);
+                let (text, images) = fingerprint::result_text(content);
+                let img_digest = fingerprint::image_digest(content);
+                let is_err = rec.get("is_error").and_then(Value::as_bool);
+                let mut payload =
+                    fingerprint::result_payload(&state.salt, &text, is_err, images, &img_digest);
+                payload.insert("source_agent".into(), Value::String("opencode".into()));
+                let mut spec = EventSpec::new(EventType::ToolResult);
+                spec.tool_call_id = call_id;
+                spec.payload = Value::Object(payload);
                 push_event(self, &sid, ctx, state, out, spec);
             }
             _ => {}
@@ -163,5 +223,41 @@ mod tests {
                 .unwrap()
                 .contains("never store")
         );
+    }
+
+    #[test]
+    fn fingerprints_opencode_tool_calls_and_results() {
+        let log = concat!(
+            r#"{"sessionID":"oc-fp","type":"tool","callID":"c1","tool":"read_file","state":{"status":"completed","input":{"file_path":"secret.rs"},"output":"secret contents"}}"#,
+            "\n",
+            r#"{"sessionID":"oc-fp","type":"tool","callID":"c2","tool":"read_file","state":{"status":"completed","input":{"file_path":"secret.rs"},"output":"secret contents"}}"#,
+            "\n"
+        );
+        let mut st = AdapterState {
+            salt: "s".into(),
+            ..Default::default()
+        };
+        let mut out = Output::default();
+        parse_chunk(
+            &OpenCodeAdapter,
+            log.as_bytes(),
+            0,
+            "osrc",
+            true,
+            &mut st,
+            &mut out,
+        );
+        assert_eq!(out.events.len(), 4);
+        assert_eq!(
+            out.events[0].payload["target_fp"],
+            out.events[2].payload["target_fp"]
+        );
+        assert_eq!(
+            out.events[1].payload["result_fp"],
+            out.events[3].payload["result_fp"]
+        );
+        let raw = serde_json::to_string(&out.events).unwrap();
+        assert!(!raw.contains("secret.rs"));
+        assert!(!raw.contains("secret contents"));
     }
 }

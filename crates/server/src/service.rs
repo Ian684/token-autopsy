@@ -533,7 +533,7 @@ pub fn rescan_authorized(
 ) -> R<(u64, u64, token_autopsy_store::ImportReport, u64)> {
     let mut total = token_autopsy_store::ImportReport::default();
     let (mut files, mut failures) = (0, 0);
-    for (prov, root) in store.authorized_roots()? {
+    for (prov, root, adapter_name) in store.authorized_roots_with_adapters()? {
         let provider = Provider::parse(&prov);
         let Ok(list) = token_autopsy_store::discover(Path::new(&root)) else {
             failures += 1;
@@ -541,7 +541,13 @@ pub fn rescan_authorized(
         };
         for f in list {
             files += 1;
-            match store.ingest_file(provider, &f) {
+            let res = match adapter_name.as_deref() {
+                Some(name) if !name.is_empty() && name != "air" && name != "other" => {
+                    store.ingest_file_agent(name, &f)
+                }
+                _ => store.ingest_file(provider, &f),
+            };
+            match res {
                 Ok(r) => total.merge(&r),
                 Err(_) => failures += 1,
             }

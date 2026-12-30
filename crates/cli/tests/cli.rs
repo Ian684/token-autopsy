@@ -1488,3 +1488,169 @@ fn recall_pass_samples_sessions_without_findings_and_reports_a_miss_rate() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn scan_and_watch_named_adapters_gemini_opencode_aider() {
+    let dir = tmpdir("named-adapters");
+    let db = dir.join("t.db");
+    let db_s = db.to_str().unwrap();
+
+    // OpenCode: scan + exact usage total (1420 + 1280 = 2700)
+    let oc_dir = dir.join("opencode");
+    std::fs::create_dir_all(&oc_dir).unwrap();
+    std::fs::copy(
+        fixtures().join("opencode/normal.jsonl"),
+        oc_dir.join("normal.jsonl"),
+    )
+    .unwrap();
+    let rep = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "scan",
+        "--agent",
+        "opencode",
+        "--path",
+        oc_dir.to_str().unwrap(),
+        "--allow",
+        "--json",
+    ]));
+    assert_eq!(rep["report"]["usage_inserted"], 2);
+
+    // Aider: scan + exact usage total (900 + 800 = 1700)
+    let ai_dir = dir.join("aider");
+    std::fs::create_dir_all(&ai_dir).unwrap();
+    std::fs::copy(
+        fixtures().join("aider/normal.jsonl"),
+        ai_dir.join("normal.jsonl"),
+    )
+    .unwrap();
+    let rep = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "scan",
+        "--agent",
+        "aider",
+        "--path",
+        ai_dir.to_str().unwrap(),
+        "--allow",
+        "--json",
+    ]));
+    assert_eq!(rep["report"]["usage_inserted"], 2);
+
+    // Gemini: scan an empty folder first to authorize it, then copy a file and
+    // verify `watch --agent gemini --guard --max-tokens --fail-on-alert` routes
+    // through GeminiCliAdapter (not AirAdapter) and exits non-zero on alert.
+    let g_dir = dir.join("gemini");
+    std::fs::create_dir_all(&g_dir).unwrap();
+    let init = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "scan",
+        "--agent",
+        "gemini",
+        "--path",
+        g_dir.to_str().unwrap(),
+        "--allow",
+        "--json",
+    ]));
+    assert_eq!(init["files"], 0);
+
+    std::fs::copy(
+        fixtures().join("gemini/normal.jsonl"),
+        g_dir.join("normal.jsonl"),
+    )
+    .unwrap();
+    let w = run(&[
+        "--db",
+        db_s,
+        "watch",
+        "--agent",
+        "gemini",
+        "--guard",
+        "--max-tokens",
+        "1000",
+        "--fail-on-alert",
+        "--json",
+        "--polls",
+        "1",
+        "--interval",
+        "0.2",
+    ]);
+    assert_eq!(
+        w.status.code(),
+        Some(1),
+        "expected --fail-on-alert exit 1, stdout={}, stderr={}",
+        String::from_utf8_lossy(&w.stdout),
+        String::from_utf8_lossy(&w.stderr)
+    );
+    let line: serde_json::Value = serde_json::from_slice(&w.stdout).unwrap();
+    assert_eq!(line["new_requests"], 2);
+    assert!(
+        line["alerts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["rule_id"] == "BUDGET_TOKENS"),
+        "expected BUDGET_TOKENS alert: {line}"
+    );
+    let g_usage = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "usage",
+        "--session",
+        "syn-gemini-0001",
+        "--json",
+    ]));
+    assert_eq!(g_usage["usage"]["input_uncached"]["known"], 1400);
+    assert_eq!(g_usage["usage"]["input_cache_read"]["known"], 800);
+    assert_eq!(g_usage["usage"]["output_total"]["known"], 250);
+    assert_eq!(g_usage["usage"]["reasoning_subset"]["known"], 60);
+
+    let oc_usage = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "usage",
+        "--session",
+        "syn-opencode-0001",
+        "--json",
+    ]));
+    assert_eq!(oc_usage["usage"]["total"]["known"], 2700);
+
+    let ai_usage = stdout_json(&run(&[
+        "--db",
+        db_s,
+        "usage",
+        "--session",
+        "syn-aider-0001",
+        "--json",
+    ]));
+    assert_eq!(ai_usage["usage"]["total"]["known"], 1700);
+
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn optimize_plan_writes_out_diff() {
+    let dir = tmpdir("opt-diff");
+    let agents_md = dir.join("AGENTS.md");
+    std::fs::write(&agents_md, "# Rules\nAlways run tests before finishing.\n").unwrap();
+    let diff_path = dir.join("patch.diff");
+    let out = run(&[
+        "optimize",
+        "plan",
+        "--file",
+        agents_md.to_str().unwrap(),
+        "--demo",
+        "--out-diff",
+        diff_path.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(diff_path.exists());
+    let diff = std::fs::read_to_string(&diff_path).unwrap();
+    assert!(!diff.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}

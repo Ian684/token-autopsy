@@ -1,12 +1,14 @@
 //! Live waste guard for `token-autopsy watch --guard`.
 //!
-//! Runs state-aware waste diagnosis (R01–R06) and rolling cache-read ratio
-//! checks on sessions touched by each poll, deduplicating alerts by finding ID.
+//! Runs state-aware waste diagnosis (R01–R06), rolling cache-read ratio
+//! checks (after warmup), and optional token/cost budget checks on sessions
+//! touched by each poll, deduplicating alerts by key.
 
 use std::collections::BTreeSet;
 
 use serde::Serialize;
 use token_autopsy_analysis::diagnose::Level;
+use token_autopsy_analysis::pricing::{self, PriceTable};
 use token_autopsy_server::service::run_diagnosis;
 use token_autopsy_store::{Filter, Store};
 
@@ -14,6 +16,14 @@ use token_autopsy_store::{Filter, Store};
 pub struct GuardConfig {
     pub min_confidence: Level,
     pub min_cache_share: f64,
+    /// Minimum request count before checking cache-read share (warmup guard).
+    pub min_requests_for_cache: u64,
+    /// Optional per-session token budget ceiling (sum of known token parts).
+    pub max_tokens: Option<u64>,
+    /// Optional per-session list-price API-equivalent cost ceiling in USD.
+    pub max_cost_usd: Option<f64>,
+    /// Exit non-zero when any guard alert fires (for CI / scripts).
+    pub fail_on_alert: bool,
 }
 
 impl Default for GuardConfig {
@@ -21,6 +31,10 @@ impl Default for GuardConfig {
         GuardConfig {
             min_confidence: Level::Medium,
             min_cache_share: 0.30,
+            min_requests_for_cache: 4,
+            max_tokens: None,
+            max_cost_usd: None,
+            fail_on_alert: false,
         }
     }
 }
@@ -36,8 +50,9 @@ pub struct GuardAlert {
     pub estimated_context_tokens: Option<u64>,
 }
 
-/// Evaluate touched sessions against waste rules and cache-read ratio floor.
-/// Inserts newly reported keys into `seen` so each alert fires once.
+/// Evaluate touched sessions against waste rules, cache-read ratio floor,
+/// and optional token/cost budgets. Inserts newly reported keys into `seen`
+/// so each alert fires once.
 pub fn evaluate_guard(
     store: &Store,
     sessions: &[String],
@@ -45,6 +60,7 @@ pub fn evaluate_guard(
     cfg: &GuardConfig,
 ) -> Vec<GuardAlert> {
     let mut alerts = Vec::new();
+    let table = cfg.max_cost_usd.map(|_| PriceTable::builtin());
     for sid in sessions {
         let f = Filter {
             session_id: Some(sid.clone()),
@@ -72,7 +88,8 @@ pub fn evaluate_guard(
             let inp = totals.input_uncached.known
                 + totals.input_cache_read.known
                 + totals.input_cache_write.known;
-            if totals.requests >= 2 && inp > 0 {
+            let known_total = inp + totals.output_total.known;
+            if totals.requests >= cfg.min_requests_for_cache && inp > 0 {
                 let share = totals.input_cache_read.known as f64 / inp as f64;
                 let key = format!("cache_drop:{sid}");
                 if share < cfg.min_cache_share && seen.insert(key) {
@@ -90,6 +107,41 @@ pub fn evaluate_guard(
                     });
                 }
             }
+            if let Some(limit) = cfg.max_tokens {
+                let key = format!("budget_tokens:{sid}");
+                if known_total > limit && seen.insert(key) {
+                    alerts.push(GuardAlert {
+                        kind: "token_budget_exceeded",
+                        session_id: sid.clone(),
+                        rule_id: "BUDGET_TOKENS".to_owned(),
+                        severity: "high".to_owned(),
+                        summary: format!("session tokens reached {known_total} (budget {limit})"),
+                        estimated_context_tokens: Some(known_total),
+                    });
+                }
+            }
+        }
+        if let (Some(limit), Some(tbl)) = (cfg.max_cost_usd, &table)
+            && let Ok(rows) = store.usage_rows(&f)
+        {
+            let cost = pricing::summarize(tbl, &rows);
+            if cost.coverage != "none"
+                && let Ok(usd) = cost.usd.parse::<f64>()
+                && usd > limit
+                && seen.insert(format!("budget_cost:{sid}"))
+            {
+                alerts.push(GuardAlert {
+                    kind: "cost_budget_exceeded",
+                    session_id: sid.clone(),
+                    rule_id: "BUDGET_COST".to_owned(),
+                    severity: "high".to_owned(),
+                    summary: format!(
+                        "estimated cost reached ${usd:.4} (budget ${limit:.4}, coverage: {})",
+                        cost.coverage
+                    ),
+                    estimated_context_tokens: None,
+                });
+            }
         }
     }
     alerts
@@ -99,10 +151,9 @@ pub fn evaluate_guard(
 mod tests {
     use super::*;
 
-    #[test]
-    fn guard_flags_low_cache_share_once() {
+    fn temp_store(tag: &str, lines: &str) -> (std::path::PathBuf, Store) {
         let dir = std::env::temp_dir().join(format!(
-            "ta-guard-test-{}",
+            "ta-guard-{tag}-{}",
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
@@ -111,26 +162,96 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let db = dir.join("test.db");
         let log = dir.join("s.jsonl");
+        std::fs::write(&log, lines).unwrap();
+        let mut store = Store::open(&db).unwrap();
+        store.ingest_file_agent("gemini", &log).unwrap();
+        (dir, store)
+    }
+
+    #[test]
+    fn guard_suppresses_early_warmup_and_flags_after_threshold() {
         let lines = concat!(
             r#"{"sessionId":"gs-low","id":"r1","type":"gemini","model":"gemini-2.5-pro","timestamp":"2026-12-30T10:00:00Z","usageMetadata":{"promptTokenCount":1000,"cachedContentTokenCount":50,"candidatesTokenCount":100}}"#,
             "\n",
             r#"{"sessionId":"gs-low","id":"r2","type":"gemini","model":"gemini-2.5-pro","timestamp":"2026-12-30T10:00:05Z","usageMetadata":{"promptTokenCount":1000,"cachedContentTokenCount":50,"candidatesTokenCount":100}}"#,
             "\n"
         );
-        std::fs::write(&log, lines).unwrap();
-        let mut store = Store::open(&db).unwrap();
-        let rep = store.ingest_file_agent("gemini", &log).unwrap();
-        assert_eq!(rep.usage_inserted, 2);
-
+        let (dir, store) = temp_store("warmup", lines);
         let mut seen = BTreeSet::new();
+
+        // Default warmup threshold is 4 requests: 2 requests must stay silent.
         let cfg = GuardConfig::default();
-        let first = evaluate_guard(&store, &["gs-low".into()], &mut seen, &cfg);
+        assert!(
+            evaluate_guard(&store, &["gs-low".into()], &mut seen, &cfg)
+                .iter()
+                .all(|a| a.kind != "cache_read_drop")
+        );
+
+        // Lowering min_requests_for_cache to 2 fires the alert once.
+        let active_cfg = GuardConfig {
+            min_requests_for_cache: 2,
+            ..cfg
+        };
+        let first = evaluate_guard(&store, &["gs-low".into()], &mut seen, &active_cfg);
         assert!(first.iter().any(|a| a.kind == "cache_read_drop"));
 
         // Second evaluation with same `seen` must not re-fire the same alert.
-        let second = evaluate_guard(&store, &["gs-low".into()], &mut seen, &cfg);
+        let second = evaluate_guard(&store, &["gs-low".into()], &mut seen, &active_cfg);
         assert!(second.iter().all(|a| a.kind != "cache_read_drop"));
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn guard_flags_token_budget_even_with_unknown_cache_write() {
+        let lines = concat!(
+            r#"{"sessionId":"gs-bud","id":"r1","type":"gemini","model":"gemini-2.5-pro","timestamp":"2026-12-30T10:00:00Z","usageMetadata":{"promptTokenCount":1000,"cachedContentTokenCount":900,"candidatesTokenCount":200}}"#,
+            "\n"
+        );
+        let (dir, store) = temp_store("budget", lines);
+        let mut seen = BTreeSet::new();
+        let cfg = GuardConfig {
+            max_tokens: Some(1000),
+            ..Default::default()
+        };
+        let alerts = evaluate_guard(&store, &["gs-bud".into()], &mut seen, &cfg);
+        assert!(alerts.iter().any(|a| a.kind == "token_budget_exceeded"));
+        let again = evaluate_guard(&store, &["gs-bud".into()], &mut seen, &cfg);
+        assert!(again.iter().all(|a| a.kind != "token_budget_exceeded"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn guard_flags_cost_budget_on_priced_claude_usage() {
+        let dir = std::env::temp_dir().join(format!(
+            "ta-guard-cost-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("test.db");
+        let log = dir.join("claude.jsonl");
+        let line = concat!(
+            r#"{"sessionId":"cs-cost","type":"assistant","timestamp":"2026-12-30T10:00:00Z","message":{"id":"msg_1","model":"claude-sonnet-5-5","usage":{"input_tokens":100000,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":10000}}}"#,
+            "\n"
+        );
+        std::fs::write(&log, line).unwrap();
+        let mut store = Store::open(&db).unwrap();
+        store
+            .ingest_file(token_autopsy_air::Provider::ClaudeCode, &log)
+            .unwrap();
+        let mut seen = BTreeSet::new();
+        let cfg = GuardConfig {
+            max_cost_usd: Some(0.01),
+            ..Default::default()
+        };
+        let alerts = evaluate_guard(&store, &["cs-cost".into()], &mut seen, &cfg);
+        assert!(
+            alerts.iter().any(|a| a.kind == "cost_budget_exceeded"),
+            "expected cost alert, got {alerts:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

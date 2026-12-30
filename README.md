@@ -75,6 +75,9 @@ Compared with [ccusage](https://github.com/ccusage/ccusage) 20.1.2, the tool cro
 |---|---|
 | Claude Code logs (`~/.claude/projects`) | supported, golden-tested |
 | Codex CLI logs (`sessions`, `archived_sessions`, `.jsonl.zst`) | supported, golden-tested, cross-checked with ccusage |
+| Gemini CLI JSONL logs (`--agent gemini`) | synthetic-tested; not yet cross-checked on real logs |
+| OpenCode JSONL logs (`--agent opencode`) | synthetic-tested; not yet cross-checked on real logs |
+| Aider JSONL logs (`--agent aider`) | synthetic-tested; not yet cross-checked on real logs |
 | Any other agent | via canonical **AIR JSONL** and the SDK ([docs/adapters/air-jsonl.md](docs/adapters/air-jsonl.md)) |
 
 ## Web Studio
@@ -107,8 +110,8 @@ Security:
 ## Commands
 
 - `token-autopsy demo`: analyses bundled **synthetic** logs in memory and reads none of your data.
-- `token-autopsy scan --agent codex|claude`: imports local logs read-only. The first scan of a folder requires `--allow`. Imports are incremental: re-running never double-counts, and copied, truncated or partially written files are handled.
-- `token-autopsy watch [--agent codex|claude] [--interval 2]`: keeps importing new lines from folders you already allowed with `scan`, and prints what changed. Ctrl-C stops it. `token-autopsy dashboard --watch` does the same inside the **Live Monitor** page, which shows active and idle sessions and non-blocking waste hints, and has a Pause button.
+- `token-autopsy scan --agent codex|claude|gemini|opencode|aider`: imports local logs read-only. The first scan of a folder requires `--allow`. Imports are incremental: re-running never double-counts, and copied, truncated or partially written files are handled.
+- `token-autopsy watch [--agent codex|claude|gemini|opencode|aider] [--interval 2] [--guard] [--min-cache-share 0.30] [--min-requests-for-cache 4] [--max-tokens N] [--max-cost-usd USD] [--fail-on-alert]`: keeps importing new lines from folders you already allowed with `scan`, and prints what changed. Ctrl-C stops it. With `--guard`, it raises deduplicated waste, cache-read drop (after warmup), token-budget, and list-price cost-budget alerts; `--fail-on-alert` exits non-zero for scripts/CI. `token-autopsy dashboard --watch` does the same inside the **Live Monitor** page, which shows active and idle sessions and non-blocking waste hints, and has a Pause button.
 - `token-autopsy scan --agent air --path DIR`: imports canonical **AIR JSONL** from any producer. The `token-autopsy-sdk` crate has the schemas, a converter trait, a writer and a checker that runs the real importer; see [docs/adapters/air-jsonl.md](docs/adapters/air-jsonl.md).
 - `token-autopsy sessions` / `usage` / `projects` / `doctor`, all with `--json`. Projects group sessions by a salted fingerprint of the working directory, so paths are never stored. The local API is described in [crates/server/openapi.json](crates/server/openapi.json).
 - `token-autopsy data purge|rebuild|retention`: delete Token Autopsy's own data (by date, agent, session, or all), always previewed first and deleted only with `--yes`; re-import from scratch; keep only the last N days. Your log files are never touched.
@@ -126,7 +129,7 @@ Security:
 
 - `token-autopsy progress …`: progress against an acceptance spec you write (frozen, versioned). It shows lower/upper bounds and keeps the agent's own observed test runs, your trusted runner (`--yes`, no shell) and manual marks apart. It detects regressions, reports tokens-to-acceptance and finds R08 stalls. No spec, no percentage ([how](docs/algorithms/progress.md)).
 - `token-autopsy prompt audit AGENTS.md`: a read-only check of instruction files for size, duplicates and candidate conflicts (R07).
-- `token-autopsy optimize plan|apply|rollback|experiment --file AGENTS.md`: rule-based instruction patches derived from your findings (no model or API key). Safety and test rules are protected. Patches are applied to a copy, or in place with a safe rollback. Each comes with an Arena experiment to check whether it really helps ([how](docs/algorithms/optimizer.md)).
+- `token-autopsy optimize plan|apply|rollback|experiment --file AGENTS.md`: rule-based instruction patches derived from your findings (no model or API key). Safety and test rules are protected. `plan --out-diff FILE` writes a standalone unified diff of the top Pareto patch combination. Patches are applied to a copy, or in place with a safe rollback. Each comes with an Arena experiment to check whether it really helps ([how](docs/algorithms/optimizer.md)).
 - `token-autopsy benchmark plan|run|compare MANIFEST`: Agent Arena. It compares strategies on one frozen task, using a seeded interleaved schedule, all runs in the success-rate denominator, median/IQR and a bootstrap CI. The free **replay** runner measures recorded traces and never claims more than an observed trend. `token-autopsy benchmark demo` replays a bundled synthetic experiment in seconds. For real comparisons, `benchmark register` freezes the manifest. You then run your own agent, by hand or with the optional `benchmark live … --yes`, which starts your agent CLI once per planned run in a fresh workspace. `benchmark verify` re-runs the frozen checks in each workspace, and `benchmark import runs.json` measures the sessions from your scanned logs. No API key is needed, and nothing starts a model unless you pass `--yes` to `live` ([how](docs/algorithms/experiments.md)).
 
 ![Demo flame graph (synthetic data)](docs/images/demo-flamegraph.svg)

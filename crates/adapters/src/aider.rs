@@ -62,6 +62,53 @@ impl Adapter for AiderAdapter {
         }
 
         let props = rec.get("properties").unwrap_or(rec);
+        let kind = get_str(rec, "type")
+            .or_else(|| get_str(rec, "event"))
+            .unwrap_or("");
+        match kind {
+            "tool_call" => {
+                let tool = get_str(props, "tool")
+                    .or_else(|| get_str(props, "name"))
+                    .unwrap_or("unknown");
+                let call_id = get_str(props, "call_id")
+                    .or_else(|| get_str(rec, "id"))
+                    .map(str::to_owned);
+                let args = props
+                    .get("args")
+                    .or_else(|| props.get("arguments"))
+                    .or_else(|| props.get("input"))
+                    .unwrap_or(&Value::Null);
+                let mut payload =
+                    fingerprint::call_payload(&state.salt, tool, args, state.cwd_fp.as_deref());
+                payload.insert("source_agent".into(), Value::String("aider".into()));
+                let mut spec = EventSpec::new(EventType::ToolCall);
+                spec.tool_call_id = call_id;
+                spec.payload = Value::Object(payload);
+                push_event(self, &sid, ctx, state, out, spec);
+            }
+            "tool_result" => {
+                let call_id = get_str(props, "call_id")
+                    .or_else(|| get_str(rec, "id"))
+                    .map(str::to_owned);
+                let content = props
+                    .get("output")
+                    .or_else(|| props.get("result"))
+                    .or_else(|| props.get("content"))
+                    .unwrap_or(&Value::Null);
+                let (text, images) = fingerprint::result_text(content);
+                let img_digest = fingerprint::image_digest(content);
+                let is_err = props.get("is_error").and_then(Value::as_bool);
+                let mut payload =
+                    fingerprint::result_payload(&state.salt, &text, is_err, images, &img_digest);
+                payload.insert("source_agent".into(), Value::String("aider".into()));
+                let mut spec = EventSpec::new(EventType::ToolResult);
+                spec.tool_call_id = call_id;
+                spec.payload = Value::Object(payload);
+                push_event(self, &sid, ctx, state, out, spec);
+            }
+            _ => {}
+        }
+
         let input_uncached =
             get_u64(props, "prompt_tokens").or_else(|| get_u64(props, "input_tokens"));
         let output_total =
@@ -138,5 +185,45 @@ mod tests {
         assert_eq!(u.input_cache_read, Some(200));
         assert_eq!(u.input_cache_write, Some(50));
         assert_eq!(u.model.as_deref(), Some("gpt-4.1"));
+    }
+
+    #[test]
+    fn fingerprints_optional_aider_tool_events() {
+        let log = concat!(
+            r#"{"session_id":"ai-fp","event":"tool_call","properties":{"call_id":"t1","tool":"read_file","args":{"file_path":"private.py"}}}"#,
+            "\n",
+            r#"{"session_id":"ai-fp","event":"tool_result","properties":{"call_id":"t1","output":"private code"}}"#,
+            "\n",
+            r#"{"session_id":"ai-fp","event":"tool_call","properties":{"call_id":"t2","tool":"read_file","args":{"file_path":"private.py"}}}"#,
+            "\n",
+            r#"{"session_id":"ai-fp","event":"tool_result","properties":{"call_id":"t2","output":"private code"}}"#,
+            "\n"
+        );
+        let mut st = AdapterState {
+            salt: "s".into(),
+            ..Default::default()
+        };
+        let mut out = Output::default();
+        parse_chunk(
+            &AiderAdapter,
+            log.as_bytes(),
+            0,
+            "asrc",
+            true,
+            &mut st,
+            &mut out,
+        );
+        assert_eq!(out.events.len(), 4);
+        assert_eq!(
+            out.events[0].payload["target_fp"],
+            out.events[2].payload["target_fp"]
+        );
+        assert_eq!(
+            out.events[1].payload["result_fp"],
+            out.events[3].payload["result_fp"]
+        );
+        let raw = serde_json::to_string(&out.events).unwrap();
+        assert!(!raw.contains("private.py"));
+        assert!(!raw.contains("private code"));
     }
 }

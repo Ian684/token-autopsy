@@ -52,6 +52,8 @@ pub struct Watcher {
     seen: HashMap<PathBuf, (u64, Option<SystemTime>)>,
     /// Only watch this provider (None = all authorized folders).
     pub provider: Option<Provider>,
+    /// Only watch roots registered for this named adapter (e.g. `gemini`, `opencode`, `aider`).
+    pub adapter_filter: Option<String>,
 }
 
 impl Watcher {
@@ -59,6 +61,15 @@ impl Watcher {
         Watcher {
             seen: HashMap::new(),
             provider,
+            adapter_filter: None,
+        }
+    }
+
+    pub fn for_adapter(provider: Option<Provider>, adapter: Option<String>) -> Self {
+        Watcher {
+            seen: HashMap::new(),
+            provider,
+            adapter_filter: adapter,
         }
     }
 
@@ -67,9 +78,14 @@ impl Watcher {
     pub fn poll(&mut self, store: &mut Store) -> Result<Tick> {
         let mut tick = Tick::default();
         let mut now_seen = HashMap::new();
-        for (prov, root) in store.authorized_roots()? {
+        for (prov, root, adapter_name) in store.authorized_roots_with_adapters()? {
             let provider = Provider::parse(&prov);
             if self.provider.is_some_and(|p| p != provider) {
+                continue;
+            }
+            if let Some(ref want) = self.adapter_filter
+                && adapter_name.as_deref() != Some(want.as_str())
+            {
                 continue;
             }
             let root = PathBuf::from(root);
@@ -83,7 +99,13 @@ impl Watcher {
                 tick.files += 1;
                 if self.seen.get(&f) != Some(&stamp) {
                     tick.changed += 1;
-                    match store.ingest_file(provider, &f) {
+                    let res = match adapter_name.as_deref() {
+                        Some(name) if !name.is_empty() && name != "air" && name != "other" => {
+                            store.ingest_file_agent(name, &f)
+                        }
+                        _ => store.ingest_file(provider, &f),
+                    };
+                    match res {
                         Ok(r) => {
                             if r.source_reset {
                                 tick.resets.push(f.display().to_string());

@@ -6,7 +6,14 @@ Release binaries are on the GitHub Releases page; every archive is listed in SHA
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
 ### Added
+- Multi-agent adapters (synthetic-tested; not yet cross-checked on real logs): `--agent gemini` (`GeminiCliAdapter`), `--agent opencode` (`OpenCodeAdapter`), and `--agent aider` (`AiderAdapter`), emitting canonical AIR v1 metadata with salted tool-call and tool-result fingerprints (`target_fp`, `result_fp`) and no raw prompts/arguments/outputs.
+- Schema migration 12 (`authorized_roots.adapter_name`) so `watch` and `rescan_authorized` route named-agent folders through their owning adapter instead of falling back to `AirAdapter`.
+- `watch --guard` upgrades: cache-read warmup guard (`--min-requests-for-cache`, default 4), per-session token budget (`--max-tokens`), API-equivalent cost ceiling (`--max-cost-usd`), and `--fail-on-alert` non-zero exit code for CI/scripts.
+- `optimize plan --out-diff FILE` to write a standalone unified diff of the top Pareto patch combination.
+- Synthetic fixtures under `fixtures/synthetic/{gemini,opencode,aider}/` and CLI end-to-end tests covering named-agent routing, guard budget alerts, and `--out-diff`.
 - Read-only online demo of the Web Studio: a `static-demo` build mode (snapshots in place of the API; writes and downloads that were not snapshotted say so), `scripts/static-demo/snapshot.py`, and a GitHub Pages workflow.
 - Second live A/B (T11, normal permissions): both arms 10/10, −1.3%, no difference detected. The T03 gap was mostly denied tool calls under restricted permissions. See `docs/research/AB-T11-2026-11-30.md`.
 - README first screen: one-line install, a 30-second summary, and real-data results.
@@ -14,6 +21,7 @@ Release binaries are on the GitHub Releases page; every archive is listed in SHA
 - `benchmark verify RUNS --yes` runs the task's frozen checks in each run's `workspace` and writes the results into the runs file. `benchmark import` then uses them in place of checks observed in the log. Any failed runner check fails the run, including the optional `frozen` check. In the T03 pilot both agents chained the done command with other commands, so the log alone left both runs unverified although both had passed.
 
 ### Fixed
+- `watch` previously routed `gemini`, `opencode`, and `aider` roots through `AirAdapter` because all three store `provider = "other"` in `authorized_roots`.
 - `benchmark compare` reported `verified_improvement` for the T03 pilot (1 run per arm, both unverified). A CI now needs at least 5 runs per arm whatever the manifest sets, and no verdict beyond `observed_trend` is given when no run passed acceptance in either arm.
 
 ## [0.1.1] - 2026-11-30

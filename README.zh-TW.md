@@ -75,6 +75,9 @@ token-autopsy dashboard
 |---|---|
 | Claude Code log（`~/.claude/projects`） | 支援，有 golden test |
 | Codex CLI log（`sessions`、`archived_sessions`、`.jsonl.zst`） | 支援，有 golden test，並與 ccusage 交叉比對 |
+| Gemini CLI JSONL log（`--agent gemini`） | 僅合成資料驗證；尚未在真實 log 上交叉比對 |
+| OpenCode JSONL log（`--agent opencode`） | 僅合成資料驗證；尚未在真實 log 上交叉比對 |
+| Aider JSONL log（`--agent aider`） | 僅合成資料驗證；尚未在真實 log 上交叉比對 |
 | 其他 agent | 透過標準 **AIR JSONL** 與 SDK（[docs/adapters/air-jsonl.md](docs/adapters/air-jsonl.md)） |
 
 ## Web Studio
@@ -107,8 +110,8 @@ token-autopsy dashboard          # 你掃描進來的資料
 ## 指令
 
 - `token-autopsy demo`：在記憶體中分析內附的**合成** log，不讀你的資料。
-- `token-autopsy scan --agent codex|claude`：以唯讀方式匯入本機 log。第一次掃描某資料夾需要 `--allow`。匯入是增量的：重跑不會重複計算，複製、截斷或寫到一半的檔案都能處理。
-- `token-autopsy watch [--agent codex|claude] [--interval 2]`：持續匯入已用 `scan` 允許過的資料夾中的新行，並印出變化，Ctrl-C 停止。`token-autopsy dashboard --watch` 在 **Live Monitor** 頁面做同樣的事，顯示活躍與閒置的 session、不打斷工作的浪費提示，並有暫停鍵。
+- `token-autopsy scan --agent codex|claude|gemini|opencode|aider`：以唯讀方式匯入本機 log。第一次掃描某資料夾需要 `--allow`。匯入是增量的：重跑不會重複計算，複製、截斷或寫到一半的檔案都能處理。
+- `token-autopsy watch [--agent codex|claude|gemini|opencode|aider] [--interval 2] [--guard] [--min-cache-share 0.30] [--min-requests-for-cache 4] [--max-tokens N] [--max-cost-usd USD] [--fail-on-alert]`：持續匯入已用 `scan` 允許過的資料夾中的新行，並印出變化，Ctrl-C 停止。加上 `--guard` 後，會針對浪費發現、暖機後的快取讀取比例驟降、token 預算與 API 牌價成本上限發出不重複的警示；`--fail-on-alert` 會在觸發警示時回傳非零結束碼，方便腳本或 CI 使用。`token-autopsy dashboard --watch` 在 **Live Monitor** 頁面做同樣的事，顯示活躍與閒置的 session、不打斷工作的浪費提示，並有暫停鍵。
 - `token-autopsy scan --agent air --path DIR`：匯入任何來源產生的標準 **AIR JSONL**。`token-autopsy-sdk` crate 提供 schema、轉換器 trait、writer，以及用真實匯入器驗證的 checker；見 [docs/adapters/air-jsonl.md](docs/adapters/air-jsonl.md)。
 - `token-autopsy sessions` / `usage` / `projects` / `doctor`，都支援 `--json`。專案是依工作目錄的加鹽指紋分組，所以不會儲存路徑。本機 API 規格在 [crates/server/openapi.json](crates/server/openapi.json)。
 - `token-autopsy data purge|rebuild|retention`：刪除 Token Autopsy 自己的資料（依日期、agent、session 或全部），一定先預覽，加 `--yes` 才真的刪；從頭重新匯入；只保留最近 N 天。你的 log 檔永遠不會被動到。
@@ -121,7 +124,7 @@ token-autopsy dashboard          # 你掃描進來的資料
 - `token-autopsy graph [--session ID] [--format text|json|dot]`：工具呼叫、request、檔案版本與錯誤群組構成的行為圖。每條邊都標明是觀察到的還是推論的，並附證據。也會列出**狀態循環**，也就是 session 回到之前出現過的狀態，例如改了、撤銷、又改回去（[原理](docs/algorithms/behavior-graph.md)）。
 - `token-autopsy progress …`：對照你寫的驗收規格（凍結、有版本）計算進度。顯示上下界，並把 agent 自己跑的測試、你信任的 runner（`--yes`，不經 shell）和手動標記分開。會偵測退步、回報達到驗收所需的 token，並找出 R08 停滯。沒有規格就沒有百分比（[原理](docs/algorithms/progress.md)）。
 - `token-autopsy prompt audit AGENTS.md`：唯讀檢查指令檔的大小、重複內容與可能的衝突（R07）。
-- `token-autopsy optimize plan|apply|rollback|experiment --file AGENTS.md`：從你的浪費發現推導出的規則式指令 patch（不用模型、不用 API key）。安全與測試相關規則受保護。patch 可套用在副本上，或直接套用並可安全回滾。每個 patch 都附一個 Arena 實驗，用來確認它是否真的有用（[原理](docs/algorithms/optimizer.md)）。
+- `token-autopsy optimize plan|apply|rollback|experiment --file AGENTS.md`：從你的浪費發現推導出的規則式指令 patch（不用模型、不用 API key）。安全與測試相關規則受保護。`plan --out-diff FILE` 可輸出最佳 Pareto patch 組合的獨立 unified diff。patch 可套用在副本上，或直接套用並可安全回滾。每個 patch 都附一個 Arena 實驗，用來確認它是否真的有用（[原理](docs/algorithms/optimizer.md)）。
 - `token-autopsy benchmark plan|run|compare MANIFEST`：Agent Arena。在同一個凍結任務上比較不同策略：有種子的交錯排程、所有 run 都算進成功率分母、中位數與 IQR、bootstrap 信賴區間。免費的 **replay** runner 量測已錄下的軌跡，結論最多只到觀察到的趨勢。`token-autopsy benchmark demo` 幾秒內重播一個內附的合成實驗。要做真正的比較：先用 `benchmark register` 凍結 manifest。接著跑你自己的 agent，可以手動跑，也可以用選用的 `benchmark live … --yes`，它會依計畫每次在全新的工作資料夾啟動你的 agent CLI。`benchmark verify` 在每個工作資料夾重跑凍結的檢查，最後用 `benchmark import runs.json` 從掃描進來的 log 量測那些 session。不需要 API key；除非你對 `live` 加上 `--yes`，否則不會啟動任何模型（[原理](docs/algorithms/experiments.md)）。
 
 ![Demo 火焰圖（合成資料）](docs/images/demo-flamegraph.svg)

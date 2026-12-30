@@ -91,17 +91,32 @@ impl Adapter for GeminiCliAdapter {
                 let call_id = get_str(rec, "id")
                     .or_else(|| get_str(rec, "call_id"))
                     .map(str::to_owned);
-                let target_fp = get_str(rec, "path")
-                    .or_else(|| get_str(rec, "target"))
-                    .map(|p| fingerprint::fp(&state.salt, "path", &[&fingerprint::norm_path(p)]));
+                let fallback_args;
+                let args = match rec
+                    .get("args")
+                    .or_else(|| rec.get("arguments"))
+                    .or_else(|| rec.get("input"))
+                {
+                    Some(v) => v,
+                    None => {
+                        fallback_args =
+                            match get_str(rec, "path").or_else(|| get_str(rec, "target")) {
+                                Some(p) => json!({ "path": p }),
+                                None => Value::Null,
+                            };
+                        &fallback_args
+                    }
+                };
+                let mut payload =
+                    fingerprint::call_payload(&state.salt, tool, args, state.cwd_fp.as_deref());
+                payload.insert("source_agent".into(), Value::String("gemini_cli".into()));
+                payload.insert(
+                    "tool_class".into(),
+                    Value::String(classify_tool(tool).into()),
+                );
                 let mut spec = EventSpec::new(EventType::ToolCall);
                 spec.tool_call_id = call_id;
-                spec.payload = json!({
-                    "source_agent": "gemini_cli",
-                    "tool_name": tool.chars().take(64).collect::<String>(),
-                    "tool_class": classify_tool(tool),
-                    "target_fp": target_fp,
-                });
+                spec.payload = Value::Object(payload);
                 push_event(self, &sid, ctx, state, out, spec);
             }
             "tool_result" | "function_response" => {
@@ -112,12 +127,25 @@ impl Adapter for GeminiCliAdapter {
                     .get("is_error")
                     .and_then(Value::as_bool)
                     .or_else(|| rec.get("error").map(|v| !v.is_null()));
+                let content = rec
+                    .get("response")
+                    .or_else(|| rec.get("result"))
+                    .or_else(|| rec.get("content"))
+                    .or_else(|| rec.get("output"))
+                    .unwrap_or(&Value::Null);
+                let (text, images) = fingerprint::result_text(content);
+                let text = if text.is_empty() && content.is_object() {
+                    content.to_string()
+                } else {
+                    text
+                };
+                let img_digest = fingerprint::image_digest(content);
+                let mut payload =
+                    fingerprint::result_payload(&state.salt, &text, is_err, images, &img_digest);
+                payload.insert("source_agent".into(), Value::String("gemini_cli".into()));
                 let mut spec = EventSpec::new(EventType::ToolResult);
                 spec.tool_call_id = call_id;
-                spec.payload = json!({
-                    "source_agent": "gemini_cli",
-                    "is_error": is_err,
-                });
+                spec.payload = Value::Object(payload);
                 push_event(self, &sid, ctx, state, out, spec);
             }
             "error" => {
@@ -251,5 +279,45 @@ mod tests {
         assert_eq!(u.model.as_deref(), Some("gemini-2.5-pro"));
         let raw_events = serde_json::to_string(&out.events).unwrap();
         assert!(!raw_events.contains("secret prompt"));
+    }
+
+    #[test]
+    fn fingerprints_repeated_gemini_tool_calls_without_leaking_args() {
+        let log = concat!(
+            r#"{"sessionId":"gs-fp","type":"tool_call","id":"c1","name":"read_file","args":{"file_path":"src/secret_name.rs"}}"#,
+            "\n",
+            r#"{"sessionId":"gs-fp","type":"tool_result","id":"c1","response":"secret body contents"}"#,
+            "\n",
+            r#"{"sessionId":"gs-fp","type":"tool_call","id":"c2","name":"read_file","args":{"file_path":"src/secret_name.rs"}}"#,
+            "\n",
+            r#"{"sessionId":"gs-fp","type":"tool_result","id":"c2","response":"secret body contents"}"#,
+            "\n"
+        );
+        let mut st = AdapterState {
+            salt: "fp-salt".into(),
+            ..Default::default()
+        };
+        let mut out = Output::default();
+        parse_chunk(
+            &GeminiCliAdapter,
+            log.as_bytes(),
+            0,
+            "gsrc",
+            true,
+            &mut st,
+            &mut out,
+        );
+        assert_eq!(out.events.len(), 4);
+        assert_eq!(
+            out.events[0].payload["target_fp"],
+            out.events[2].payload["target_fp"]
+        );
+        assert_eq!(
+            out.events[1].payload["result_fp"],
+            out.events[3].payload["result_fp"]
+        );
+        let raw = serde_json::to_string(&out.events).unwrap();
+        assert!(!raw.contains("secret_name"));
+        assert!(!raw.contains("secret body"));
     }
 }

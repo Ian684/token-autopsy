@@ -1,0 +1,5 @@
+{"sessionID":"syn-opencode-0001","role":"user","cwd":"/repo/demo","timestamp":"2026-12-30T11:00:00Z","text":"check router"}
+{"sessionID":"syn-opencode-0001","type":"tool","callID":"oc1","tool":"read_file","timestamp":"2026-12-30T11:00:01Z","state":{"status":"completed","input":{"file_path":"src/router.rs"},"output":"pub fn route() {}"}}
+{"sessionID":"syn-opencode-0001","id":"om1","role":"assistant","modelID":"claude-sonnet-4","timestamp":"2026-12-30T11:00:03Z","text":"checked","tokens":{"input":300,"output":120,"reasoning":40,"cache":{"read":900,"write":100}}}
+{"sessionID":"syn-opencode-0001","type":"tool","callID":"oc2","tool":"read_file","timestamp":"2026-12-30T11:00:05Z","state":{"status":"completed","input":{"file_path":"src/router.rs"},"output":"pub fn route() {}"}}
+{"sessionID":"syn-opencode-0001","id":"om2","role":"assistant","modelID":"claude-sonnet-4","timestamp":"2026-12-30T11:00:08Z","text":"done","tokens":{"input":200,"output":80,"reasoning":10,"cache":{"read":1000,"write":0}}}
