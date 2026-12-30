@@ -10,10 +10,13 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use token_autopsy_air::{Event, EventType, Provenance, Provider, SCHEMA_VERSION, SourceRef, Usage};
 
+pub mod aider;
 pub mod air;
 pub mod claude;
 pub mod codex;
 pub mod fingerprint;
+pub mod gemini;
+pub mod opencode;
 
 /// Lines longer than this are skipped and counted (JSON-bomb / memory guard).
 /// Real logs had compaction / tool-result lines up to ~10.6 MiB (2026-11-27),
@@ -108,6 +111,20 @@ pub fn adapter_for(provider: Provider) -> Option<Box<dyn Adapter>> {
         Provider::ClaudeCode => Some(Box::new(claude::ClaudeAdapter)),
         // "other" sources are canonical AIR JSONL (any producer).
         Provider::Other => Some(Box::new(air::AirAdapter)),
+    }
+}
+
+/// Resolve an adapter by CLI agent name, including adapters that emit
+/// canonical AIR v1 records under `Provider::Other`.
+pub fn adapter_for_agent(name: &str) -> Option<Box<dyn Adapter>> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "codex" => Some(Box::new(codex::CodexAdapter)),
+        "claude" | "claude_code" => Some(Box::new(claude::ClaudeAdapter)),
+        "air" | "other" => Some(Box::new(air::AirAdapter)),
+        "gemini" | "gemini_cli" | "gemini-cli" => Some(Box::new(gemini::GeminiCliAdapter)),
+        "opencode" | "open_code" => Some(Box::new(opencode::OpenCodeAdapter)),
+        "aider" => Some(Box::new(aider::AiderAdapter)),
+        _ => None,
     }
 }
 

@@ -28,6 +28,9 @@ pub enum OptCmd {
         /// Largest combination size searched (1–3).
         #[arg(long, default_value_t = 2)]
         max_k: usize,
+        /// Write a standalone unified diff of the top Pareto patch combination.
+        #[arg(long)]
+        out_diff: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -142,10 +145,33 @@ pub fn opt_cmd(db: &Option<PathBuf>, cmd: OptCmd) -> R<()> {
             session,
             demo,
             max_k,
+            out_diff,
             json,
         } => {
             let (text, cands) = plan_for(db, &file, session.as_deref(), demo)?;
             let combos = search(&cands, max_k);
+            let mut exported_diff: Option<String> = None;
+            if let (Some(diff_path), Some(top)) =
+                (out_diff.as_deref(), combos.iter().find(|c| c.pareto))
+            {
+                let mut parts = Vec::new();
+                for pid in &top.patch_ids {
+                    if let Some(p) = cands.iter().find(|c| &c.patch_id == pid) {
+                        parts.push(format!(
+                            "--- a/{}\n+++ b/{}\n# patch {} ({})\n{}\n",
+                            file.display(),
+                            file.display(),
+                            p.patch_id,
+                            p.title,
+                            p.diff
+                        ));
+                    }
+                }
+                if !parts.is_empty() {
+                    std::fs::write(diff_path, parts.join("\n"))?;
+                    exported_diff = Some(diff_path.display().to_string());
+                }
+            }
             if json {
                 println!(
                     "{}",
@@ -154,6 +180,7 @@ pub fn opt_cmd(db: &Option<PathBuf>, cmd: OptCmd) -> R<()> {
                         "file_sha256": optimize::sha16(&text),
                         "candidates": cands,
                         "combinations": combos,
+                        "exported_diff": exported_diff,
                         "note": "Estimates, not savings. Test a candidate with `optimize experiment` and the Arena before calling it an improvement.",
                     }))?
                 );
@@ -200,9 +227,26 @@ pub fn opt_cmd(db: &Option<PathBuf>, cmd: OptCmd) -> R<()> {
                     c.instruction_token_delta
                 );
             }
-            println!(
-                "\nNext: `optimize apply --file F --patch ID --out COPY` to preview the result, or `optimize experiment` to test it."
-            );
+            if let Some(dp) = exported_diff {
+                println!("\nExported unified patch diff -> {dp}");
+            }
+            if let Some(top) = combos.iter().find(|c| c.pareto) {
+                let pflags = top
+                    .patch_ids
+                    .iter()
+                    .map(|id| format!("--patch {id}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                println!(
+                    "\nNext:\n  token-autopsy optimize apply --file {} {pflags} --in-place\n  token-autopsy optimize experiment --file {} {pflags} --spec SPEC.json --baseline HEAD --out-dir exp-out",
+                    file.display(),
+                    file.display()
+                );
+            } else {
+                println!(
+                    "\nNext: `optimize apply --file F --patch ID --out COPY` to preview the result, or `optimize experiment` to test it."
+                );
+            }
             Ok(())
         }
         OptCmd::Apply {

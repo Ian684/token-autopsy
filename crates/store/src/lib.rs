@@ -14,7 +14,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
 use token_autopsy_adapters::{
-    AdapterState, Diagnostics, MAX_LINE_BYTES, Output, adapter_for, hex_digest, parse_chunk,
+    Adapter, AdapterState, Diagnostics, MAX_LINE_BYTES, Output, adapter_for, adapter_for_agent,
+    hex_digest, parse_chunk,
 };
 use token_autopsy_air::{Provider, SourceMode, SourceRef, Usage, UsageTotals};
 
@@ -700,11 +701,27 @@ impl Store {
 
     /// Imports new bytes of one log file. Safe to call repeatedly.
     pub fn ingest_file(&mut self, provider: Provider, path: &Path) -> Result<ImportReport> {
+        let adapter = adapter_for(provider).ok_or(StoreError::NoAdapter(provider.as_str()))?;
+        self.ingest_with(provider.as_str(), adapter, path)
+    }
+
+    /// Imports new bytes using a named adapter (e.g. `gemini`, `opencode`, `aider`).
+    pub fn ingest_file_agent(&mut self, agent_name: &str, path: &Path) -> Result<ImportReport> {
+        let adapter = adapter_for_agent(agent_name).ok_or(StoreError::NoAdapter("unknown"))?;
+        let label = adapter.provider().as_str();
+        self.ingest_with(label, adapter, path)
+    }
+
+    fn ingest_with(
+        &mut self,
+        provider_label: &'static str,
+        adapter: Box<dyn Adapter>,
+        path: &Path,
+    ) -> Result<ImportReport> {
         let meta = std::fs::symlink_metadata(path)?;
         if meta.file_type().is_symlink() {
             return Err(StoreError::Symlink(path.display().to_string()));
         }
-        let adapter = adapter_for(provider).ok_or(StoreError::NoAdapter(provider.as_str()))?;
         let path_str = path.to_string_lossy().to_string();
         let source_id = hex_digest(path_str.as_bytes());
         let size = meta.len();
@@ -732,7 +749,7 @@ impl Store {
 
         let mut report = ImportReport {
             path: path_str.clone(),
-            provider: provider.as_str(),
+            provider: provider_label,
             ..Default::default()
         };
         // Compressed archives are immutable: their identity is the digest of
@@ -780,7 +797,7 @@ impl Store {
                 params![
                     source_id,
                     path_str,
-                    provider.as_str(),
+                    provider_label,
                     adapter.version(),
                     head_len as i64,
                     head_digest,
@@ -856,7 +873,7 @@ impl Store {
             diag_total.merge(&out.diagnostics);
             report.diagnostics.merge(&out.diagnostics);
             let tx = self.conn.transaction()?;
-            commit_output(&tx, provider, &out, &mut report)?;
+            commit_output(&tx, adapter.provider(), &out, &mut report)?;
             tx.execute(
                 "INSERT INTO import_cursors(source_id, byte_offset, state_json, diagnostics_json, complete)
                  VALUES (?1, ?2, ?3, ?4, ?5)

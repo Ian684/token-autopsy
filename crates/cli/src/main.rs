@@ -3,6 +3,7 @@
 //! Machine-readable output goes to stdout (`--json`); errors go to stderr.
 
 mod benchmark;
+mod guard;
 mod optimize;
 
 use std::path::{Path, PathBuf};
@@ -37,6 +38,12 @@ struct Cli {
 enum Agent {
     Codex,
     Claude,
+    /// Gemini CLI JSONL session logs (emits AIR v1 `other`).
+    Gemini,
+    /// OpenCode JSONL message logs (emits AIR v1 `other`).
+    Opencode,
+    /// Aider JSONL analytics/session logs (emits AIR v1 `other`).
+    Aider,
     /// Canonical AIR v1 JSONL written by any producer (see crates/sdk).
     Air,
 }
@@ -46,7 +53,16 @@ impl Agent {
         match self {
             Agent::Codex => Provider::Codex,
             Agent::Claude => Provider::ClaudeCode,
-            Agent::Air => Provider::Other,
+            Agent::Gemini | Agent::Opencode | Agent::Aider | Agent::Air => Provider::Other,
+        }
+    }
+
+    fn adapter_name(self) -> Option<&'static str> {
+        match self {
+            Agent::Gemini => Some("gemini"),
+            Agent::Opencode => Some("opencode"),
+            Agent::Aider => Some("aider"),
+            _ => None,
         }
     }
 }
@@ -80,6 +96,15 @@ enum Cmd {
         /// Seconds between polls.
         #[arg(long, default_value_t = 2.0)]
         interval: f64,
+        /// Live waste guard: alert on new findings or cache-read hit ratio drops.
+        #[arg(long)]
+        guard: bool,
+        /// Cache-read share floor for `--guard` alerts (0.0–1.0).
+        #[arg(long, default_value_t = 0.30)]
+        min_cache_share: f64,
+        /// Minimum finding confidence for `--guard` alerts.
+        #[arg(long, value_enum, default_value_t = ConfArg::Medium)]
+        min_confidence: ConfArg,
         /// Print one JSON object per change.
         #[arg(long)]
         json: bool,
@@ -386,6 +411,9 @@ fn default_roots(agent: Agent) -> R<Vec<PathBuf>> {
             None => home()?.join(".claude").join("projects"),
         }],
         Agent::Air => return Err("AIR files have no default folder; pass --path DIR".into()),
+        Agent::Gemini => vec![home()?.join(".gemini").join("tmp")],
+        Agent::Opencode => vec![home()?.join(".local").join("share").join("opencode")],
+        Agent::Aider => return Err("Aider logs have no default folder; pass --path DIR".into()),
     };
     let found: Vec<PathBuf> = roots.iter().filter(|p| p.is_dir()).cloned().collect();
     if found.is_empty() {
@@ -429,11 +457,27 @@ fn run(cli: Cli) -> R<()> {
         Cmd::Watch {
             agent,
             interval,
+            guard: enable_guard,
+            min_cache_share,
+            min_confidence,
             json,
             polls,
         } => {
             let (mut store, _) = open_db(&cli.db)?;
-            watch(&mut store, agent, interval, json, polls)
+            let min = match min_confidence {
+                ConfArg::Low => Level::Low,
+                ConfArg::Medium => Level::Medium,
+                ConfArg::High => Level::High,
+            };
+            let gcfg = if enable_guard {
+                Some(guard::GuardConfig {
+                    min_confidence: min,
+                    min_cache_share,
+                })
+            } else {
+                None
+            };
+            watch(&mut store, agent, interval, gcfg, json, polls)
         }
         Cmd::Projects { agent, json } => {
             let (store, _) = open_db(&cli.db)?;
@@ -1017,7 +1061,11 @@ fn scan(store: &mut Store, agent: Agent, roots: &[PathBuf], allow: bool, json: b
     };
     let mut failures = Vec::new();
     for f in &files {
-        match store.ingest_file(provider, f) {
+        let res = match agent.adapter_name() {
+            Some(name) => store.ingest_file_agent(name, f),
+            None => store.ingest_file(provider, f),
+        };
+        match res {
             Ok(rep) => total.merge(&rep),
             Err(e) => {
                 failures.push(json!({ "file": f.display().to_string(), "error": e.to_string() }))
@@ -1066,12 +1114,18 @@ fn watch(
     store: &mut Store,
     agent: Option<Agent>,
     interval: f64,
+    guard_cfg: Option<guard::GuardConfig>,
     json: bool,
     polls: Option<u64>,
 ) -> R<()> {
     use token_autopsy_store::watch::Watcher;
     if !(0.2..=3600.0).contains(&interval) {
         return Err("--interval must be between 0.2 and 3600 seconds".into());
+    }
+    if let Some(ref g) = guard_cfg
+        && !(0.0..=1.0).contains(&g.min_cache_share)
+    {
+        return Err("--min-cache-share must be between 0.0 and 1.0".into());
     }
     let provider = agent.map(Agent::provider);
     let roots: Vec<(String, String)> = store
@@ -1095,12 +1149,17 @@ fn watch(
         }
     }
     let mut w = Watcher::new(provider);
+    let mut seen_alerts = std::collections::BTreeSet::new();
     let mut n = 0u64;
     loop {
         let t = w.poll(store)?;
         n += 1;
         if t.is_news() {
             let r = &t.report;
+            let alerts = guard_cfg
+                .as_ref()
+                .map(|cfg| guard::evaluate_guard(store, &r.sessions_touched, &mut seen_alerts, cfg))
+                .unwrap_or_default();
             if json {
                 println!(
                     "{}",
@@ -1115,6 +1174,7 @@ fn watch(
                         "failures": t.failures.len(),
                         "vanished": t.vanished,
                         "sessions": r.sessions_touched,
+                        "alerts": alerts,
                     })
                 );
             } else {
@@ -1130,6 +1190,15 @@ fn watch(
                         r.sessions_touched.join(", ")
                     }
                 );
+                for a in &alerts {
+                    println!(
+                        "  [GUARD ALERT] [{}] {} ({}): {}",
+                        a.severity.to_ascii_uppercase(),
+                        a.rule_id,
+                        a.session_id,
+                        a.summary
+                    );
+                }
                 if !t.resets.is_empty() {
                     println!(
                         "  {} file(s) were truncated or rewritten and read again from the start",

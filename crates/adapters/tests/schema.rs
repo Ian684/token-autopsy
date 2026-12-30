@@ -162,3 +162,65 @@ fn valid_repeated_counters_still_deduplicate() {
         assert_eq!(out.usages[0].raw_total, Some(12));
     }
 }
+
+#[test]
+fn new_adapters_validate_against_air_v1_schemas() {
+    use token_autopsy_adapters::adapter_for_agent;
+    let ev_schema = schema("air-v1.event.schema.json");
+    let us_schema = schema("air-v1.usage.schema.json");
+    let samples = [
+        (
+            "gemini",
+            concat!(
+                r#"{"sessionId":"gs1","type":"user","timestamp":"2026-12-30T10:00:00Z","content":"secret"}"#,
+                "\n",
+                r#"{"sessionId":"gs1","id":"r1","type":"gemini","model":"gemini-2.5-pro","timestamp":"2026-12-30T10:00:02Z","usageMetadata":{"promptTokenCount":1000,"cachedContentTokenCount":600,"candidatesTokenCount":200,"thoughtsTokenCount":50,"totalTokenCount":1200}}"#,
+                "\n"
+            ),
+        ),
+        (
+            "opencode",
+            concat!(
+                r#"{"sessionID":"oc1","id":"m1","role":"assistant","modelID":"claude-sonnet-4","timestamp":"2026-12-30T11:00:00Z","tokens":{"input":300,"output":120,"reasoning":40,"cache":{"read":900,"write":100}}}"#,
+                "\n"
+            ),
+        ),
+        (
+            "aider",
+            concat!(
+                r#"{"session_id":"ai1","event":"message_send","timestamp":"2026-12-30T12:00:00Z","properties":{"model":"gpt-4.1","prompt_tokens":500,"completion_tokens":150,"cache_read_tokens":200,"cache_write_tokens":50}}"#,
+                "\n"
+            ),
+        ),
+    ];
+    for (agent, bytes) in samples {
+        let adapter = adapter_for_agent(agent).expect("adapter registered");
+        let mut out = Output::default();
+        let mut st = AdapterState {
+            salt: "schema-test".into(),
+            ..Default::default()
+        };
+        parse_chunk(
+            adapter.as_ref(),
+            bytes.as_bytes(),
+            0,
+            "src",
+            true,
+            &mut st,
+            &mut out,
+        );
+        assert!(!out.usages.is_empty(), "{agent} should emit usage");
+        for e in &out.events {
+            let v = serde_json::to_value(e).unwrap();
+            if let Err(err) = ev_schema.validate(&v) {
+                panic!("{agent}: event invalid: {err}\n{v}");
+            }
+        }
+        for u in &out.usages {
+            let v = serde_json::to_value(u).unwrap();
+            if let Err(err) = us_schema.validate(&v) {
+                panic!("{agent}: usage invalid: {err}\n{v}");
+            }
+        }
+    }
+}
